@@ -12,10 +12,10 @@ import { notHidden } from '../state/teams.ts';
 import { markIcon } from './AgentMark.tsx';
 import { scheduleLabel } from './AutomataDialog.tsx';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { AutomatonIcon, EnterIcon, ModsIcon, PipelineIcon, PlayIcon, PlusIcon, RailIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
+import { AutomatonIcon, EnterIcon, ModsIcon, MoreIcon, PipelineIcon, PlayIcon, PlusIcon, RailIcon, SearchIcon, SessionsIcon, TerminalIcon, UnpinIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { Modal } from './Modal.tsx';
-import { useRailPageItems } from './RailPages.tsx';
+import { useHiddenPageItems, useRailPageItems } from './RailPages.tsx';
 import { Submenu } from './Submenu.tsx';
 import { useCan, useCanSet } from './useCan.ts';
 import { ModMark } from './ModLogo.tsx';
@@ -114,14 +114,14 @@ export function RailShortcuts() {
   );
 }
 
-export function useRailMenu() {
-  const { menu, close, triggers } = useContextMenu<string>();
+export function useRailMenu(pages: Parameters<typeof useHiddenPageItems>[0]) {
+  const { menu, close, triggers, openBeside } = useContextMenu<string>();
   const [adding, setAdding] = useState<RailShortcutKind | null>(null);
   const pins = useSessions((s) => s.preferences.railMods ?? NO_PINS);
   const count = useSessions((s) => s.preferences.railShortcuts?.length ?? 0);
   const mods = useSessions((s) => s.mods ?? NO_MODS);
   const pinsMods = useCanSet('railMods'), addsShortcuts = useCanSet('railShortcuts'), creates = useCan('createMod'), hidesPages = useCanSet('railHidden');
-  const pageItems = useRailPageItems();
+  const pageItems = useRailPageItems(), hiddenItems = useHiddenPageItems(pages);
   const allowed = useAllowed();
   const small = useMedia(SMALL_SCREEN);
   const { openAddons, setPreferences } = useSessions.getState();
@@ -136,15 +136,22 @@ export function useRailMenu() {
   const full = count >= MAX_RAIL_SHORTCUTS;
   const { onContextMenu, onKeyDown, ...press } = triggers('rail', 'focused');
   const inPopup = (target: EventTarget) => !!(target as Element).closest(POPUPS);
-  const railTriggers = small || !(pinsMods || addsShortcuts || hidesPages) ? {} : {
+  const still = small || !(pinsMods || addsShortcuts || hidesPages);
+  const railTriggers = still ? {} : {
     ...press,
     onContextMenu: (event: Parameters<typeof onContextMenu>[0]) => { if (!inPopup(event.target)) onContextMenu(event); },
     onKeyDown: (event: Parameters<typeof onKeyDown>[0]) => { if (!inPopup(event.target)) onKeyDown(event); },
   };
+  const railMore = still ? null : (
+    <Tooltip text={t.mods.railMore}>
+      <button type="button" className="cp-header__tab" aria-label={t.mods.railMore} aria-haspopup="menu" aria-expanded={menu !== null} {...openBeside('rail')}><MoreIcon /></button>
+    </Tooltip>
+  );
   const railMenu = (
     <>
       {menu && (
         <ContextMenu key={menu.id} menu={menu} label={words.menu} onClose={close}>
+          {hidesPages && hiddenItems.length > 0 && <><MenuItems close={close} items={hiddenItems} /><hr className="cp-list__menu-line" /></>}
           {hidesPages && <Submenu icon={<RailIcon />} label={t.mods.railPages}><MenuItems close={close} items={pageItems} /></Submenu>}
           {pinsMods && <Submenu icon={<ModsIcon />} label={words.addMod}><MenuItems close={close} items={modItems} /></Submenu>}
           {addsShortcuts && !full && (
@@ -159,7 +166,7 @@ export function useRailMenu() {
       {adding && <ShortcutPicker kind={adding} onClose={() => setAdding(null)} />}
     </>
   );
-  return { railTriggers, railMenu };
+  return { railTriggers, railMenu, railMore };
 }
 
 function ShortcutPicker({ kind, onClose }: { kind: RailShortcutKind; onClose: () => void }) {

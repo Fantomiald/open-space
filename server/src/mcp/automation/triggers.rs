@@ -218,7 +218,7 @@ pub(super) async fn delete(call: ToolCall<'_>) -> ToolResult {
     if !call.api.delete_trigger(id, author_of(call.api, call.caller, calling.as_ref())).await? {
         return Err(st().triggers.errors.unknown.to_owned());
     }
-    Ok(text("deleted: the user is told and can restore it from the Automatons panel"))
+    Ok(text("deleted: the user is told and can restore it from the Automations panel"))
 }
 
 pub(super) async fn run(call: ToolCall<'_>) -> ToolResult {

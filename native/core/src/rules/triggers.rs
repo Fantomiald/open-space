@@ -57,7 +57,7 @@ impl TriggerError {
 const OWN_SERVERS: [&str; 4] = ["open-space", "playwright", "shared-browser", "claude-in-chrome"];
 const DEFAULT_SPAWNED: &str = "close";
 
-pub const MAX_TRIGGERS: usize = 50;
+pub const MAX_TRIGGERS: usize = 200;
 
 pub const MAX_TRIGGER_NAME: usize = 60;
 

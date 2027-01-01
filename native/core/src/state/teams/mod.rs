@@ -7,8 +7,11 @@ pub mod agents;
 pub mod board;
 pub mod edit;
 pub mod graph;
+pub mod live;
+pub mod run_list;
 pub mod runs;
 pub mod sections;
+pub mod templates;
 pub mod triggers;
 pub mod writer;
 
@@ -22,13 +25,14 @@ use serde_json::json;
 use super::Effects;
 use super::store::{Connection, Store};
 use crate::protocol::{
-    AgentRole, AutomataState, Background, ClientMessage, LibraryAgent, LogLevel, Message, Session, SessionOptions, TeamInput, TeamsState, TriggerInput, TriggersState,
+    Agent, AgentRole, AutomataState, Background, ClientMessage, Dashboard, LibraryAgent, LogLevel, Logged, Message, Session, SessionOptions, TeamInput, TeamsState, TriggerInput,
+    TriggersState,
 };
 use crate::rules::teams::{TeamError, parse_team_input};
 use crate::rules::triggers::{TriggerError, default_trigger, parse_trigger_input};
 use crate::words::t;
 use agents::{MAX_RUN_EVENTS, RunLog, append_run_events};
-use writer::{Sent, Step, TeamWriter, busy, writer_end, written_team};
+use writer::{Sent, Step, TeamWriter, busy, last_said, writer_end, written_agent, written_team};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NoticeKind {
@@ -55,10 +59,34 @@ pub enum Change {
     Launched(String),
     /// the launch of this pipeline was refused
     LaunchRefused(String),
-    /// what Claude was asked to write for this pipeline ("" for a new one) moved
+    /// an agent of the library was written up, to review ([`Teams::written_agent`])
+    AgentWritten,
+    /// what an agent was asked to write for this pipeline ("" for a new one, [`NEW_AUTOMATION`] for an automation) moved
     Writer(String),
     /// something to say once, in a toast
     Notice(NoticeKind, String),
+}
+
+/// The automation an agent is asked to make, among what it writes: by pipeline else.
+pub const NEW_AUTOMATION: &str = ":automation";
+
+/// The agent of the library an agent is asked to write up: it saves nothing, its answer is read and reviewed first.
+pub const NEW_AGENT: &str = ":agent";
+
+/// The dashboard an agent is asked to make, and before its id ([`dashboard_key`]) the one it is asked to change.
+pub const NEW_DASHBOARD: &str = ":dashboard";
+
+pub fn dashboard_key(id: &str) -> String {
+    format!("{NEW_DASHBOARD}:{id}")
+}
+
+/// What the session that writes it is started for.
+pub fn background_of(team: &str) -> Background {
+    match team {
+        NEW_AUTOMATION => Background::Automation,
+        team if team.starts_with(NEW_DASHBOARD) => Background::Dashboard,
+        _ => Background::Pipeline,
+    }
 }
 
 /// Why a save was not sent. Nothing is lost: the draft stays in its editor.
@@ -141,11 +169,14 @@ fn not_saved(name: &str, effects: &mut Effects) {
 
 #[derive(Default)]
 pub struct Teams {
+    written_agent: Option<Agent>,
     pipelines: TeamsState,
     automations: Box<TriggersState>,
     automata: AutomataState,
     logs: BTreeMap<String, RunLog>,
     agents: Vec<LibraryAgent>,
+    /// as the settings last said them
+    dashboards: Vec<Dashboard>,
     roles: (String, Vec<AgentRole>),
     team_error: Option<String>,
     trigger_error: Option<String>,
@@ -158,6 +189,11 @@ pub struct Teams {
 }
 
 impl Teams {
+    /// The agent an agent wrote up, which nothing holds yet.
+    pub fn written_agent(&self) -> Option<&Agent> {
+        self.written_agent.as_ref()
+    }
+
     pub fn pipelines(&self) -> &TeamsState {
         &self.pipelines
     }
@@ -251,11 +287,16 @@ impl Teams {
         Ok(())
     }
 
-    /// Launches a pipeline; its lead is shown once the run is there.
-    pub fn launch_team(&mut self, store: &Store, id: &str, task: &str, account: Option<&str>, effects: &mut Effects) -> bool {
+    /// Launches a pipeline from its page, which shows the run itself: its lead is not shown in its place.
+    pub fn launch_from_page(&mut self, store: &Store, id: &str, task: &str, account: Option<&str>, effects: &mut Effects) -> bool {
         self.team_error = None;
         let message = ClientMessage::LaunchTeam { id: id.to_owned(), task: task.to_owned(), account: account.map(str::to_owned) };
-        let sent = self.tell(store, message, effects);
+        self.tell(store, message, effects)
+    }
+
+    /// Launches a pipeline; its lead is shown once the run is there.
+    pub fn launch_team(&mut self, store: &Store, id: &str, task: &str, account: Option<&str>, effects: &mut Effects) -> bool {
+        let sent = self.launch_from_page(store, id, task, account, effects);
         if sent {
             self.launching = Some(id.to_owned());
         }
@@ -269,13 +310,13 @@ impl Teams {
         self.tell(store, message, effects)
     }
 
-    /// Asks Claude, in a session of its own, to write or change a pipeline ("" for a new one). False when it is at it
-    /// already, or the server is away.
+    /// Asks an agent, in a session of its own, to write or change a pipeline ("" for a new one), or to make an automation
+    /// ([`NEW_AUTOMATION`]). False when it is at it already, or the server is away.
     pub fn describe_team(&mut self, store: &Store, team: &str, request: &str, mut options: SessionOptions, effects: &mut Effects) -> bool {
         if self.writers.get(team).is_some_and(|writer| writer.step == Step::Writing) {
             return false;
         }
-        options.extras.background = Some(Background::Pipeline);
+        options.extras.background = Some(background_of(team));
         if !self.tell(store, ClientMessage::Create { options: Box::new(options), machine: None }, effects) {
             return false;
         }
@@ -283,7 +324,12 @@ impl Teams {
             session_id: None,
             request: request.to_owned(),
             step: Step::Writing,
-            known_teams: self.pipelines.teams.iter().map(|each| each.id.clone()).collect(),
+            known_teams: match background_of(team) {
+                Background::Automation => self.automations.triggers.iter().map(|each| each.id.clone()).collect(),
+                Background::Dashboard => self.dashboards.iter().map(|each| each.id.clone()).collect(),
+                _ => self.pipelines.teams.iter().map(|each| each.id.clone()).collect(),
+            },
+            made: None,
             known_sessions: store.sessions().iter().map(|session| session.id.clone()).collect(),
             busy: false,
             changed: false,
@@ -356,12 +402,27 @@ impl Teams {
                 self.roles = (cwd.clone(), roles.clone());
                 effects.changed(Change::Roles);
             }
+            Message::Log { session_id, events, before: None, .. } => self.read_agent(session_id, events, effects),
             Message::Session { session } if session.machine.is_none() => self.follow(session, effects),
+            Message::Preferences { preferences, .. } => self.heard_dashboards(preferences.dashboards.as_deref()),
             Message::Forgotten { session_id } => self.drop_writers(|writer| writer.session_id.as_ref() == Some(session_id), effects),
             Message::Toast { kind: LogLevel::Error, machine: None, .. } => self.give_up_writing(effects),
-            Message::Hello { sessions, .. } => self.reconnected(sessions, effects),
+            Message::Hello { sessions, preferences, .. } => {
+                self.heard_dashboards(preferences.as_ref().and_then(|preferences| preferences.dashboards.as_deref()));
+                self.reconnected(sessions, effects);
+            }
             _ => {}
         }
+    }
+
+    fn heard_dashboards(&mut self, next: Option<&[Dashboard]>) {
+        let next = next.unwrap_or_default();
+        for each in next.iter().filter(|each| !self.dashboards.contains(each)) {
+            if let Some(writer) = self.writers.get_mut(&dashboard_key(&each.id)) {
+                writer.changed = true;
+            }
+        }
+        self.dashboards = next.to_vec();
     }
 
     fn heard_pipelines(&mut self, state: &TeamsState, effects: &mut Effects) {
@@ -405,16 +466,66 @@ impl Teams {
             effects.changed(Change::Writer(team.clone()));
             return;
         };
-        let written = written_team(team, writer, &self.pipelines.teams);
-        let words = &t().teams.describe;
-        let (step, kind, text) = match (end, written) {
-            (Step::Failed, _) => (Step::Failed, NoticeKind::Error, words.failed.to_owned()),
-            (_, Some(made)) => (Step::Done, NoticeKind::Success, (if team.is_empty() { words.created } else { words.updated })(&made.input.name)),
-            (_, None) => (Step::Unchanged, NoticeKind::Info, words.unchanged.to_owned()),
+        if team == NEW_AGENT {
+            if end == Step::Failed {
+                writer.step = Step::Failed;
+                effects.changed(Change::Notice(NoticeKind::Error, t().teams.agents.describe.failed.to_owned()));
+            } else {
+                effects.send.push(json!(ClientMessage::Log { session_id: session.id.clone(), after: 0, before: None }));
+            }
+            effects.changed(Change::Writer(team.clone()));
+            return;
+        }
+        let (pipeline, automation) = (&t().teams.describe, &t().automata.board.describe);
+        let (made, failed, unchanged) = match team.as_str() {
+            NEW_AUTOMATION => {
+                let made = self.automations.triggers.iter().find(|each| !writer.known_teams.contains(&each.id));
+                (made.map(|made| (automation.created)(&made.input.name)), automation.failed, automation.unchanged)
+            }
+            key if key.starts_with(NEW_DASHBOARD) => {
+                let (words, new) = (&t().mods.dashboards, key == NEW_DASHBOARD);
+                let is_made = |each: &&Dashboard| if new { !writer.known_teams.contains(&each.id) } else { writer.changed && dashboard_key(&each.id) == key };
+                let made = self.dashboards.iter().find(is_made);
+                let said = if new { words.created } else { words.updated };
+                writer.made = made.map(|made| made.id.clone());
+                (made.map(|made| said(&made.name)), words.failed, words.unchanged)
+            }
+            _ => {
+                let said = if team.is_empty() { pipeline.created } else { pipeline.updated };
+                (written_team(team, writer, &self.pipelines.teams).map(|made| said(&made.input.name)), pipeline.failed, pipeline.unchanged)
+            }
+        };
+        let (step, kind, text) = match (end, made) {
+            (Step::Failed, _) => (Step::Failed, NoticeKind::Error, failed.to_owned()),
+            (_, Some(made)) => (Step::Done, NoticeKind::Success, made),
+            (_, None) => (Step::Unchanged, NoticeKind::Info, unchanged.to_owned()),
         };
         writer.step = step;
         effects.changed(Change::Writer(team.clone()));
         effects.changed(Change::Notice(kind, text));
+    }
+
+    /// The whole answer of the session that writes up an agent: what it ends with is the agent.
+    fn read_agent(&mut self, session: &str, events: &[Logged], effects: &mut Effects) {
+        let Some(writer) = self.writers.get_mut(NEW_AGENT).filter(|writer| writer.step == Step::Writing && !writer.busy && writer.session_id.as_deref() == Some(session)) else {
+            return;
+        };
+        if events.is_empty() {
+            return;
+        }
+        let words = &t().teams.agents.describe;
+        let written = written_agent(last_said(events));
+        writer.step = if written.is_some() { Step::Done } else { Step::Unchanged };
+        let notice = match &written {
+            Some(agent) => Change::Notice(NoticeKind::Success, (words.created)(&agent.name)),
+            None => Change::Notice(NoticeKind::Info, words.unchanged.to_owned()),
+        };
+        effects.changed(Change::Writer(NEW_AGENT.to_owned()));
+        effects.changed(notice);
+        if written.is_some() {
+            self.written_agent = written;
+            effects.changed(Change::AgentWritten);
+        }
     }
 
     /// Everything is said again: what ended or never started while the server was away is closed here.

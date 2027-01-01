@@ -143,7 +143,7 @@ impl<'a> ToolCall<'a> {
     }
 
     /// Whether a session calls about a session that is neither itself nor one it started.
-    /// Whether the caller is a session that works without the user: an automaton's run or a pipeline's agent.
+    /// Whether the caller is a session that works without the user: an automation's run or a pipeline's agent.
     fn runs_alone(&self) -> bool {
         self.own_id().is_some() && self.calling().is_none_or(|calling| from_automation(Some(&calling)))
     }

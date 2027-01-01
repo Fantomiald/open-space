@@ -1440,7 +1440,7 @@
    "This trigger no longer exists."
   ],
   "finish_run: refused": [
-   "Only an automaton's run ends this way: a session opened by hand is closed in Snowkite."
+   "Only an automation's run ends this way: a session opened by hand is closed in Snowkite."
   ],
   "finish_run: good": [
    "The session will close at the end of this turn, and the bots will not be told it finished."
@@ -1470,7 +1470,7 @@
    "Unknown tool: keep_signed_in"
   ],
   "delete_trigger: good": [
-   "deleted: the user is told and can restore it from the Automatons panel"
+   "deleted: the user is told and can restore it from the Automations panel"
   ],
   "delete_trigger: refused": [
    "This trigger no longer exists."
@@ -2255,16 +2255,16 @@
    "The agent a trigger, one of its runs or a pipeline agent works on is set in Snowkite or by the external program, not from a session."
   ],
   "update_trigger: refused, the message of a trigger with rights": [
-   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automatons panel), not from a session."
+   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automations panel), not from a session."
   ],
   "update_trigger: refused, to a pipeline with rights": [
-   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automatons panel), not from a session."
+   "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automations panel), not from a session."
   ],
   "update_trigger: refused, to a freer pipeline": [
-   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automatons panel)."
+   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automations panel)."
   ],
   "update_trigger: refused, a mode up": [
-   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automatons panel)."
+   "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automations panel)."
   ],
   "create_trigger: refused, for a pipeline with rights": [
    "\"Trusted\" has rights the user gave (allowedTools rules, their Chrome, keys, their CLAUDE.md left out, another agent) or a freer permission mode than your session's: with_approval starts it, or creates its trigger, once the user says yes."
@@ -2397,27 +2397,27 @@
    "Codex is turned off in Settings > Accounts: turn “Use Codex” back on to start a session on it. Nothing was started. Ready now: claude, opencode."
   ],
   "create_session: refused, a bot choosing the agent": [
-   "Another agent than Claude for a new session is never chosen by an automaton’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude."
+   "Another agent than Claude for a new session is never chosen by an automation’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude."
   ]
  },
  "runs": {
   "create_trigger: refused, from a run": [
-   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automation's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "update_trigger: refused, from a run": [
-   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automation's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "update_trigger: refused, places of a webhook": [
    "Only the user, or a session they talk to, can change this number."
   ],
   "delete_trigger: refused, another one than its own": [
-   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automation's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "delete_trigger: refused, from a test": [
-   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automation's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "run_trigger: refused, one its trigger does not list": [
-   "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
+   "An automation's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite)."
   ],
   "run_trigger: good, one its trigger lists": [
    {
@@ -2435,37 +2435,37 @@
    "Only the user, or a session they talk to, can change this number."
   ],
   "update_settings: refused, pause, from a run": [
-   "An automaton's run, or a session it started, never pauses nor resumes the automatons."
+   "An automation's run, or a session it started, never pauses nor resumes the automations."
   ],
   "create_pipeline: refused, from a run": [
-   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+   "A pipeline session or an automation run does not create, change or launch pipelines, nor create agents."
   ],
   "create_agent: refused, from a run": [
-   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+   "A pipeline session or an automation run does not create, change or launch pipelines, nor create agents."
   ],
   "create_session: refused, a run choosing the agent": [
-   "Another agent than Claude for a new session is never chosen by an automaton’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude."
+   "Another agent than Claude for a new session is never chosen by an automation’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude."
   ],
   "launch_pipeline: refused, from a test": [
-   "An automaton's run in plan mode launches no pipeline."
+   "An automation's run in plan mode launches no pipeline."
   ],
   "create_trigger: refused, from a pipeline": [
-   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+   "A pipeline session or an automation run does not create, change or launch pipelines, nor create agents."
   ],
   "update_settings: refused, places, from a pipeline": [
    "Only the user, or a session they talk to, can change this number."
   ],
   "create_pipeline: refused, from a pipeline": [
-   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+   "A pipeline session or an automation run does not create, change or launch pipelines, nor create agents."
   ],
   "create_agent: refused, from a pipeline": [
-   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+   "A pipeline session or an automation run does not create, change or launch pipelines, nor create agents."
   ],
   "launch_pipeline: refused, from a pipeline": [
-   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+   "A pipeline session or an automation run does not create, change or launch pipelines, nor create agents."
   ],
   "pipeline_run: refused, from a pipeline": [
-   "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents."
+   "A pipeline session or an automation run does not create, change or launch pipelines, nor create agents."
   ]
  },
  "added": {

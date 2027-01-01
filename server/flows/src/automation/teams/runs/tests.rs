@@ -337,6 +337,22 @@ fn runs_an_agent_on_another_provider() {
     });
 }
 
+/// keeps the model of the library, one of Claude's, to itself when the agent works on another provider
+#[test]
+fn a_model_of_the_library_never_goes_to_another_provider() {
+    local(async {
+        let made = setup();
+        let library = Some("code-reviewer");
+        let members = json!([
+            member("m1", "Codie", json!({ "provider": "codex", "agent": library })),
+            member("m2", "Rex", json!({ "provider": "codex", "agent": library, "model": "gpt-5" }))
+        ]);
+        let team = made.teams.save(None, &input(json!({ "members": members }))).await.expect("saved");
+        made.teams.launch(&team.id, "Ship it", None, &[], false, None).await.expect("launched");
+        assert_eq!([made.asked("Codie").model, made.asked("Rex").model], ["", "gpt-5"]);
+    });
+}
+
 /// keeps the tags of a run, tidied
 #[test]
 fn keeps_the_tags_of_a_run() {

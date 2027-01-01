@@ -1,29 +1,30 @@
 //! The pipelines, their runs and the launch of one (`src/command/TeamsDialog.tsx`).
 //!
 //! The draft of the pipeline shown is kept here, with its undo and its saving by itself. The canvas keeps the draft of
-//! a saved one; of the one being made it has the page's ([`from_canvas`] and back). What is open on the canvas is drawn
-//! in the column of the settings.
+//! a saved one; of the one being made it has the page's ([`from_canvas`] and back). What is open on the canvas, or its
+//! settings, slides beside it.
 
 use std::collections::{BTreeMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune::{Cx, El, TextEdit, Tx};
+use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
 use snowkite_core::protocol::{Agent, ClientMessage, PermissionMode, SessionExtras, SessionOptions, Team, TeamInput};
 use snowkite_core::rules::js;
 use snowkite_core::rules::teams::{MAX_MEMBERS, places_taken};
 use snowkite_core::rules::worktrees::is_inside;
-use snowkite_core::state::teams::agents::free_agent_name;
+use snowkite_core::state::teams::agents::{free_agent_name, usual_agent};
 use snowkite_core::state::teams::edit::new_team_input;
+use snowkite_core::state::teams::templates::{self, Base};
 use snowkite_core::state::teams::writer::Step;
 use snowkite_core::state::teams::{self, NotSaved};
 use snowkite_core::state::{Change, Effects, desk, store};
 use snowkite_core::words::t;
 
 use crate::kit::autosave::{Autosave, Saving};
+use crate::screens::accounts::agents;
 use crate::screens::pipelines::graph;
-use crate::screens::shared::filed;
 use crate::screens::shared::marks::can;
-use crate::{MAIN, Place, Snowkite};
+use crate::{MAIN, Place, Snowkite, keys};
 
 mod detail;
 mod list;
@@ -40,13 +41,12 @@ const MAX_NOTE: usize = 120;
 /// How often the ages are written again, in milliseconds.
 const EVERY: f64 = 30_000.0;
 
-/// The part of a pipeline shown where there is no room for the canvas and its panel side by side.
+/// What is shown of a pipeline.
 #[derive(Clone, Copy, Default, PartialEq)]
 enum View {
     #[default]
     Flow,
     Runs,
-    Settings,
 }
 
 /// A pipeline being looked at or changed.
@@ -55,6 +55,8 @@ struct Detail {
     /// what `save_team` must be told the draft was read at
     read_at: u32,
     draft: TeamInput,
+    /// what it was first: one being made and left as it was is not kept
+    first: TeamInput,
     autosave: Autosave<TeamInput>,
     name: TextEdit,
     note: TextEdit,
@@ -63,8 +65,8 @@ struct Detail {
     /// why what was last done was refused
     problem: Option<String>,
     view: View,
-    /// the panel shows the runs, not the settings
-    runs: bool,
+    /// its settings are over the canvas, where there is no room for both
+    settings: bool,
     mode_open: bool,
     removing: bool,
     /// a new one was sent, and is not there yet
@@ -83,6 +85,7 @@ impl Detail {
             id: id.to_owned(),
             read_at,
             autosave: Autosave::new(draft.clone()),
+            first: draft.clone(),
             draft,
             name: TextEdit::default(),
             note: TextEdit::default(),
@@ -90,7 +93,7 @@ impl Detail {
             describe: TextEdit::default(),
             problem: None,
             view: View::default(),
-            runs: false,
+            settings: false,
             mode_open: false,
             removing: false,
             created: false,
@@ -121,16 +124,33 @@ impl Detail {
     }
 }
 
+/// What the page shows.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Tab {
+    #[default]
+    Pipelines,
+    Runs,
+    Agents,
+}
+
 #[derive(Default)]
 pub struct PipelinesPage {
     open: bool,
-    /// the agents of the library, not the pipelines
-    agents: bool,
-    /// the one picked; without it, the first one is shown where there is room
+    tab: Tab,
+    /// the run open over the page
+    watched: Option<String>,
+    runs_query: TextEdit,
+    /// the one open over the page
     shown: Option<String>,
     agent: Option<String>,
-    /// the row the pointer is on: a long name scrolls there
-    hovered: Option<String>,
+    /// one just saved, until the library has it
+    awaited: Option<String>,
+    /// what an agent is asked to make: a pipeline, then an agent
+    request: TextEdit,
+    agent_request: TextEdit,
+    query: TextEdit,
+    /// the templates shown, by the place of their kind, 0 for all
+    kind: usize,
     /// those with something not saved, or not sent, stay when another one is shown and when the page closes
     details: BTreeMap<String, Detail>,
     /// the launch last asked from elsewhere
@@ -138,6 +158,13 @@ pub struct PipelinesPage {
     known: HashSet<String>,
     /// what the ages are written from, in milliseconds
     now: f64,
+}
+
+impl PipelinesPage {
+    /// An agent just left for the library: it is shown once it is there.
+    pub fn saved_agent(&mut self, id: String) {
+        (self.agent, self.awaited) = (None, Some(id));
+    }
 }
 
 /// What a row's menu asks of its pipeline.
@@ -166,7 +193,11 @@ fn default_folder(app: &Snowkite) -> String {
     if !chosen.is_empty() && roots.iter().any(|root| is_inside(&chosen, root)) { chosen } else { roots.first().cloned().unwrap_or_default() }
 }
 
+/// The model of the settings, which is one of Claude's: none for another agent, which has its own.
 fn default_model(app: &Snowkite) -> String {
+    if usual_agent(&app.state.store).is_some() {
+        return String::new();
+    }
     app.state.store.preferences().and_then(|preferences| preferences.model.clone()).unwrap_or_default()
 }
 
@@ -175,12 +206,12 @@ fn default_mode(app: &Snowkite) -> PermissionMode {
 }
 
 fn blank(app: &Snowkite) -> TeamInput {
-    new_team_input(&default_folder(app), &default_model(app), default_mode(app))
+    new_team_input(&default_folder(app), default_mode(app))
 }
 
-/// The pipeline shown: the one picked, or the first one.
+/// The pipeline open over the page.
 fn current(app: &Snowkite) -> Option<String> {
-    app.pipelines.shown.clone().or_else(|| filed::first(app, &pipelines(app).iter().map(|team| team.id.as_str()).collect::<Vec<_>>()))
+    app.pipelines.shown.clone()
 }
 
 fn detail(app: &mut Snowkite) -> Option<&mut Detail> {
@@ -235,7 +266,7 @@ fn autosave(app: &mut Snowkite, id: &str, now: bool, tx: &mut Tx) -> bool {
 
 /// Another pipeline is shown, or none: what was changed is saved, and what cannot be is kept.
 fn leave(app: &mut Snowkite, id: &str, tx: &mut Tx) {
-    let saved = if id == NEW { app.pipelines.details.get(NEW).is_none_or(|detail| detail.draft == blank(app)) } else { autosave(app, id, true, tx) };
+    let saved = if id == NEW { app.pipelines.details.get(NEW).is_none_or(|detail| detail.draft == detail.first) } else { autosave(app, id, true, tx) };
     let Some(detail) = app.pipelines.details.get_mut(id) else { return };
     (detail.launching, detail.removing, detail.mode_open) = (false, false, false);
     if saved && detail.task.text.is_empty() && detail.describe.text.is_empty() {
@@ -246,19 +277,29 @@ fn leave(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 fn pick(app: &mut Snowkite, id: Option<&str>, tx: &mut Tx) {
     let before = current(app);
     app.pipelines.shown = id.map(str::to_owned);
-    app.pipelines.agents = false;
+    app.pipelines.watched = None;
     if let Some(before) = before.filter(|before| id != Some(before)) {
         leave(app, &before, tx);
     }
     ensure(app);
 }
 
-/// The pipelines, or the agents of the library.
-fn switch_to(app: &mut Snowkite, agents: bool) {
-    app.pipelines.agents = agents;
-    if agents && app.pipelines.agent.is_none() {
-        app.pipelines.agent = app.state.teams.agents().first().map(|each| each.agent.id.clone());
+fn switch_to(app: &mut Snowkite, tab: Tab) {
+    (app.pipelines.tab, app.pipelines.agent) = (tab, None);
+}
+
+/// Opens a draft of the template `id`: nothing is created until it is asked for.
+fn start_from(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    let base = Base { cwd: default_folder(app), permission_mode: default_mode(app) };
+    if let Some(draft) = templates::team_of(id, base) {
+        app.pipelines.details.insert(NEW.to_owned(), Detail::new(NEW, draft, 0));
+        pick(app, Some(NEW), tx);
     }
+}
+
+/// A new one, empty, or as it was left.
+fn start(app: &mut Snowkite, tx: &mut Tx) {
+    pick(app, Some(NEW), tx);
 }
 
 /// Makes an agent of one's own and shows it.
@@ -271,9 +312,10 @@ fn add_agent(app: &mut Snowkite, tx: &mut Tx) {
     }
 }
 
-/// Shows an agent of the library, or their list alone where there is room for one thing at a time.
+/// Shows an agent of the library beside them, or none.
 pub fn show_agent(app: &mut Snowkite, id: Option<String>) {
-    (app.pipelines.agents, app.pipelines.agent) = (true, id);
+    (app.pipelines.shown, app.pipelines.watched) = (None, None);
+    (app.pipelines.tab, app.pipelines.agent) = (Tab::Agents, id);
 }
 
 fn ask(app: &mut Snowkite, id: &str, what: Asked, tx: &mut Tx) {
@@ -310,7 +352,7 @@ fn launch(app: &mut Snowkite, tx: &mut Tx) {
     let task = detail.task.text.clone();
     let account = detail.account.clone().or_else(|| detail.draft.account.clone()).unwrap_or_default();
     (detail.problem, detail.launched) = (None, Some(runs));
-    let (sent, effects) = app.state.launch_team(&id, &task, Some(&account));
+    let (sent, effects) = app.state.edit(|state, effects| state.teams.launch_from_page(&state.store, &id, &task, Some(&account), effects));
     if !sent && let Some(detail) = app.pipelines.details.get_mut(&id) {
         (detail.problem, detail.launched) = (Some(t().teams.no_server.to_owned()), None);
     }
@@ -345,26 +387,77 @@ fn cancel(app: &mut Snowkite, tx: &mut Tx) {
     pick(app, None, tx);
 }
 
-/// Asks Claude to set up what is described.
-fn describe(app: &mut Snowkite, tx: &mut Tx) {
-    let (fallback, model, mode) = (default_folder(app), default_model(app), default_mode(app));
-    let Some(detail) = detail(app) else { return };
-    let (id, text) = (detail.id.clone(), js::trim(&detail.describe.text).to_owned());
+/// Asks an agent to make a pipeline ("") or to change one: the one the user works with, on its own model.
+fn ask_agent(app: &mut Snowkite, id: &str, cwd: &str, words: &str, tx: &mut Tx) -> bool {
+    let text = js::trim(words);
     if text.is_empty() {
-        return;
+        return false;
     }
-    let cwd = if detail.draft.cwd.is_empty() { fallback } else { detail.draft.cwd.clone() };
-    let prompt = (t().teams.describe.prompt)(&text, (id != NEW).then_some(&id));
+    let (model, mode) = (default_model(app), default_mode(app));
+    let cwd = if cwd.is_empty() { default_folder(app) } else { cwd.to_owned() };
+    let prompt = (t().teams.describe.prompt)(text, (id != NEW).then_some(id));
     let extras = SessionExtras { text: Some(prompt), permission_mode: Some(mode), model: (!model.is_empty()).then_some(model), ..SessionExtras::default() };
-    let (asked, effects) = app.state.describe_team(&id, &text, SessionOptions { cwd, extras });
+    let (asked, effects) = app.state.describe_team(id, text, SessionOptions { cwd, extras });
+    app.apply(effects, tx);
+    asked
+}
+
+/// What is described under the canvas of the pipeline shown.
+fn describe(app: &mut Snowkite, tx: &mut Tx) {
+    let Some((id, cwd, words)) = detail(app).map(|detail| (detail.id.clone(), detail.draft.cwd.clone(), detail.describe.text.clone())) else { return };
+    let asked = ask_agent(app, &id, &cwd, &words, tx);
     if let Some(detail) = app.pipelines.details.get_mut(&id) {
         if asked {
             detail.describe.replace_text("");
-        } else {
+        } else if !js::trim(&words).is_empty() {
             detail.problem = Some(t().teams.no_server.to_owned());
         }
     }
+}
+
+/// What is described at the top of the page.
+fn describe_new(app: &mut Snowkite, tx: &mut Tx) {
+    let words = app.pipelines.request.text.clone();
+    if ask_agent(app, NEW, "", &words, tx) {
+        app.pipelines.request.replace_text("");
+    } else if !js::trim(&words).is_empty() {
+        app.warn(t().teams.no_server, tx);
+    }
+}
+
+/// What is described at the top of the agents: nothing is saved before it is reviewed.
+fn describe_agent(app: &mut Snowkite, tx: &mut Tx) {
+    let words = js::trim(&app.pipelines.agent_request.text).to_owned();
+    if words.is_empty() {
+        return;
+    }
+    let (model, mode, cwd) = (default_model(app), default_mode(app), default_folder(app));
+    let prompt = (t().teams.agents.describe.prompt)(&words);
+    let extras = SessionExtras { text: Some(prompt), permission_mode: Some(mode), model: (!model.is_empty()).then_some(model), ..SessionExtras::default() };
+    let (asked, effects) = app.state.describe_team(teams::NEW_AGENT, &words, SessionOptions { cwd, extras });
     app.apply(effects, tx);
+    if asked {
+        app.pipelines.agent_request.replace_text("");
+    } else {
+        app.warn(t().teams.no_server, tx);
+    }
+}
+
+/// Gives the user's go to a step of a run, from its canvas.
+fn approve(app: &mut Snowkite, run: &str, step: &str, tx: &mut Tx) {
+    let (_, effects) = app.state.edit(|state, effects| state.teams.approve_member(&state.store, run, step, "", true, effects));
+    app.apply(effects, tx);
+}
+
+/// Opens the settings of the pipeline shown, or closes them.
+fn open_settings(app: &mut Snowkite, open: bool, tx: &mut Tx) {
+    let Some(detail) = detail(app) else { return };
+    detail.settings = open;
+    if open {
+        detail.view = View::Flow;
+        let id = detail.id.clone();
+        graph::close_panel(app, on_the_canvas(&id), tx);
+    }
 }
 
 /// Shows a session in place of the page.
@@ -449,6 +542,7 @@ fn told(app: &mut Snowkite, tx: &mut Tx) {
     let state = app.state.teams.pipelines();
     let ids: HashSet<String> = state.teams.iter().map(|team| team.id.clone()).collect();
     let refused = app.state.teams.team_error().is_some();
+    let said = app.state.teams.team_error().map(|error| t().teams.errors.get(error).unwrap_or(error).to_owned());
     let writing = app.state.teams.writer(NEW).is_some_and(|writer| writer.step == Step::Writing);
     let page = &mut app.pipelines;
     let added = state.teams.iter().find(|team| !page.known.contains(&team.id)).map(|team| team.id.clone());
@@ -460,12 +554,19 @@ fn told(app: &mut Snowkite, tx: &mut Tx) {
     let mut done = vec![];
     for (id, detail) in &mut page.details {
         if refused {
+            // the launch that is open says it
+            detail.problem = detail.launched.as_ref().and(said.clone());
             (detail.created, detail.launched) = (false, None);
         }
-        if detail.launched.as_ref().is_some_and(|before| state.runs.iter().any(|run| run.team_id == *id && !before.contains(&run.id))) {
+        let new = detail.launched.as_ref().and_then(|before| state.runs.iter().find(|run| run.team_id == *id && !before.contains(&run.id)));
+        if let Some(new) = new {
+            if page.shown.as_ref() == Some(id) {
+                page.watched = Some(new.id.clone());
+            }
             detail.launched = None;
             detail.account = None;
             detail.task.replace_text("");
+            (detail.launching, detail.settings, detail.view) = (false, false, View::Runs);
             done.push(id.clone());
         }
     }
@@ -474,7 +575,8 @@ fn told(app: &mut Snowkite, tx: &mut Tx) {
         if made {
             page.details.remove(NEW);
         }
-        if page.shown.as_deref() == Some(NEW) && (made || writing) {
+        let waits = page.shown.is_none() && page.tab != Tab::Agents && writing && page.open;
+        if waits || (page.shown.as_deref() == Some(NEW) && (made || writing)) {
             pick(app, Some(&added), tx);
         }
     }
@@ -510,10 +612,43 @@ impl Place for PipelinesPage {
             Change::Desk(desk::Change::Pages) => moved(app, tx),
             Change::Teams(teams::Change::Pipelines) => told(app, tx),
             Change::Teams(teams::Change::Rewritten(id)) => read_again(app, id, tx),
+            Change::Teams(teams::Change::AgentWritten) => {
+                if let Some(agent) = app.state.teams.written_agent().cloned() {
+                    agents::propose(app, &agent);
+                }
+            }
+            Change::Teams(teams::Change::Agents) => {
+                let there = app.pipelines.awaited.take_if(|id| app.state.teams.agents().iter().any(|each| each.agent.id == *id));
+                if there.is_some() && app.pipelines.tab == Tab::Agents && app.pipelines.agent.is_none() {
+                    app.pipelines.agent = there;
+                }
+            }
             // filed elsewhere, the first one is another
             Change::Store(store::Change::Preferences) => ensure(app),
             _ => {}
         }
+    }
+
+    /// Escape closes what slides over the page, unless something in it or over it has its own.
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
+        let page = &app.pipelines;
+        let here = event.key == Key::Escape && page.open && tx.window_key().is_none_or(|key| key == MAIN) && !app.menus.is_open() && !keys::dialog(app);
+        if !here {
+            return false;
+        }
+        if page.watched.is_some() {
+            app.pipelines.watched = None;
+            return true;
+        }
+        if page.tab == Tab::Agents && page.shown.is_none() && page.agent.is_some() {
+            app.pipelines.agent = None;
+            return true;
+        }
+        let closes = detail(app).is_some_and(|detail| detail.settings && !detail.mode_open && !detail.launching && !detail.removing);
+        if closes {
+            open_settings(app, false, tx);
+        }
+        closes
     }
 
     fn poll(app: &mut Snowkite, _: f64, tx: &mut Tx) -> bool {

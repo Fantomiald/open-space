@@ -21,7 +21,7 @@ use shared::types::{CatalogMod, MachineKnown, ModAnswer, ResultCheck};
 
 use crate::agents::specs::labels::agent_label;
 use crate::app::App;
-use crate::app::areas::sessions::NotShown;
+use crate::app::areas::sessions::{NotShown, usual_agent};
 use crate::app::hub::Hub;
 use crate::automation::teams::{Lot, SendBackError, VerdictError};
 use crate::base::json::Json;
@@ -52,6 +52,21 @@ pub(super) struct Api {
 
 fn gone() -> String {
     st().server.stopping_retry.to_owned()
+}
+
+/// A new trigger works on the agent the user works with: left out, it would be on Claude, which may not even be here. One
+/// that names a model of Claude stays on it while it can.
+pub(super) fn on_usual_agent(raw: &mut Json, agent: &str, claude_found: bool) {
+    let names_model = raw.get("model").and_then(Value::as_str).is_some_and(|model| !model.is_empty());
+    let pipeline = raw.get("team").and_then(Value::as_str).is_some_and(|team| !team.is_empty());
+    if agent == "claude" || pipeline || raw.contains_key("provider") || (names_model && claude_found) {
+        return;
+    }
+    for only_claude in ["model", "effort", "account", "restrict"] {
+        raw.shift_remove(only_claude);
+    }
+    raw.insert("provider".to_owned(), agent.into());
+    raw.insert("remote".to_owned(), false.into());
 }
 
 fn done<'a, T: 'a>(answer: Result<T, String>) -> ApiFuture<'a, T> {
@@ -91,13 +106,16 @@ impl Api {
         self.hub.tell_user(name, &notice(name, &author), "");
     }
 
-    fn save_trigger_now(&self, id: Option<&str>, raw: Json, by: &TriggerAuthor) -> Result<Result<Trigger, TriggerError>, String> {
+    fn save_trigger_now(&self, id: Option<&str>, mut raw: Json, by: &TriggerAuthor) -> Result<Result<Trigger, TriggerError>, String> {
         let triggers = self.app().automation.triggers();
         let base = id.and_then(|id| triggers.get(id));
         if id.is_some() && base.is_none() {
             return Ok(Err(TriggerError::Unknown));
         }
         let before = base.as_ref().map_or_else(default_trigger, |base| base.input.clone());
+        if base.is_none() && !matches!(by, TriggerAuthor::Page | TriggerAuthor::Restore) {
+            on_usual_agent(&mut raw, &usual_agent(&self.hub, &self.app()), self.hub.claude().is_some());
+        }
         let input = match parse_trigger_input(&Value::Object(raw), &before) {
             Ok(input) => input,
             Err(error) => return Ok(Err(error)),
@@ -252,6 +270,14 @@ impl OpenSpaceApi for Api {
             }
         };
         clis.into_iter().map(agent).collect()
+    }
+
+    fn usual_agent(&self) -> String {
+        usual_agent(&self.hub, &self.app())
+    }
+
+    fn claude_found(&self) -> bool {
+        self.hub.claude().is_some()
     }
 
     fn claude_models(&self) -> Vec<String> {

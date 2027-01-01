@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rune::{Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
-use snowkite_core::help::format::{self, TimeZone, folder_name, home_relative, percent};
+use snowkite_core::help::format::{self, TimeZone, folder_name, percent, short_path};
 use snowkite_core::protocol::CostReport;
 use snowkite_core::rules::usage::{HOUR_MS, USAGE_DAYS, day_of, is_priced, model_name, total_tokens};
 use snowkite_core::state::accounts::agents::agent_name;
@@ -216,7 +216,7 @@ fn models(look: &Look, figures: &Figures) -> El {
 fn projects(look: &Look, figures: &Figures) -> El {
     let words = &t().usage;
     let rows = figures.projects.iter().enumerate().map(|(at, (project, spent))| {
-        let title = if project.is_empty() { look.title(words.no_project.to_owned()) } else { look.title(folder_name(project).to_owned()).help(home_relative(project)) };
+        let title = if project.is_empty() { look.title(words.no_project.to_owned()) } else { look.title(folder_name(project).to_owned()).help(short_path(project)) };
         Rank {
             color: None,
             mark: icons::sized(icons::folder(), sizes::ICON_MD).color(look.theme.colors.text_muted),

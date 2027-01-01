@@ -1,10 +1,21 @@
 // The triggers on the page's side (shared/triggers.ts): what the Automates panel shows of them. Pure functions, tested
 // without a DOM.
+import type { AutomationTemplate } from '../../shared/automation-templates.ts';
 import { nextCronRun, parseCron } from '../../shared/cron.ts';
-import type { SessionInfo } from '../../shared/protocol.ts';
+import type { PermissionMode, SessionInfo, WorkerCli } from '../../shared/protocol.ts';
 import { DEFAULT_SCRIPT_MINUTES, type TriggerScript } from '../../shared/scripts.ts';
-import { changedFields, MCP_SERVER_NAME, type RunEnd, type TriggerInput, type TriggerRun, type TriggerRunOutcome } from '../../shared/triggers.ts';
+import { changedFields, DEFAULT_TRIGGER, MCP_SERVER_NAME, type RunEnd, type TriggerInput, type TriggerRun, type TriggerRunOutcome } from '../../shared/triggers.ts';
 import { isWorking } from './queue.ts';
+
+/** A new automation as the panel proposes it: on the agent the user works with (`agent`), and as its template says when there is one. */
+export function newTrigger(usual: { folder: string; agent: WorkerCli | 'claude'; model: string; permissionMode: PermissionMode }, template?: AutomationTemplate): TriggerInput {
+  const { folder: cwd, agent, model, permissionMode } = usual;
+  const on = agent === 'claude' ? { model } : { provider: agent, remote: false };
+  const input = { ...DEFAULT_TRIGGER, cwd, permissionMode, ...on };
+  if (!template) return input;
+  const start = template.cron ? { kind: 'cron' as const, cron: template.cron } : { kind: 'webhook' as const, cron: '' };
+  return { ...input, name: template.name, prompt: template.prompt, ...start, ...(template.place === 'worktree' ? { runIn: 'worktree' as const } : {}) };
+}
 
 /** When a cron trigger starts next: a time, null when its schedule never comes, undefined when it is not a valid cron (or a webhook). */
 export function nextStart(input: Pick<TriggerInput, 'kind' | 'cron'>, now: number): number | null | undefined {

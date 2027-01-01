@@ -9,8 +9,8 @@ use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
 use snowkite_core::words::{self, t};
 
-use super::{Editor, Section, TRY};
-use crate::screens::automations::board::{self, Editing};
+use super::{Editor, TRY};
+use crate::screens::automations::board::{self, Editing, Tab};
 use crate::{Place, Snowkite};
 
 fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
@@ -91,7 +91,13 @@ impl Page {
     }
 
     fn edit(&mut self, id: Option<&str>) {
-        self.rt.update(|app, _| board::edit(app, Some(Editing { id: id.map(str::to_owned), test: false })));
+        self.rt.update(|app, _| board::edit(app, Some(Editing { id: id.map(str::to_owned), ..Editing::default() })));
+        self.draw();
+    }
+
+    /// Shows the other part of the settings.
+    fn show(&mut self, tab: Tab) {
+        self.rt.update(|app, tx| board::show_tab(app, tab, tx));
         self.draw();
     }
 
@@ -189,10 +195,6 @@ impl Page {
     fn toasts(&self) -> String {
         self.rt.state.state.desk.ui().toasts.iter().map(|toast| toast.text.clone()).collect::<Vec<_>>().join("\n")
     }
-
-    fn at(&self) -> Section {
-        self.rt.state.editor.ui.at
-    }
 }
 
 #[test]
@@ -222,7 +224,7 @@ fn one_of_each_kind_is_saved_as_the_page_saves_it() {
     let mut page = Page::editing(None);
     page.types("auto-name", "Checks");
     page.picks("auto-launches", ":script");
-    assert!(!page.there("auto-prompt") && !page.there("auto-part-how"), "a script alone has no session to set up");
+    assert!(!page.there("auto-prompt") && !page.there("auto-model-trigger"), "a script alone has no session to set up");
     page.types("auto-script-command", "npm test");
     page.types("auto-script-keys", "GITHUB_TOKEN\n");
     page.click("auto-create");
@@ -233,6 +235,7 @@ fn one_of_each_kind_is_saved_as_the_page_saves_it() {
     page.types("auto-name", "Release");
     page.picks("auto-launches", "team00000001");
     page.types("auto-prompt", "Ship it");
+    page.show(Tab::Advanced);
     page.click("auto-condition");
     page.types("auto-script-command", "git diff --quiet");
     page.click("auto-give");
@@ -293,6 +296,7 @@ fn a_change_is_saved_by_itself_and_one_refused_is_not_said_saved() {
 #[test]
 fn the_tools_its_runs_start_without_are_saved_and_taken_back() {
     let mut page = Page::editing(Some(NIGHTLY));
+    page.show(Tab::Advanced);
     page.types("auto-tools-off", "Workflow\nCronCreate");
     page.wait();
     assert_eq!(page.said()[0]["trigger"]["restrict"]["tools"], json!(["Workflow", "CronCreate"]));
@@ -395,6 +399,7 @@ fn a_new_one_is_kept_until_it_is_created_or_given_up() {
 #[test]
 fn the_value_of_a_key_is_gone_once_saved() {
     let mut page = Page::editing(Some(NIGHTLY));
+    page.show(Tab::Advanced);
     page.types("auto-key-name-0", "GITHUB_TOKEN");
     page.types("auto-key-value-0", "made-up-value");
     assert!(!page.tree().contains("made-up-value"), "never read out");
@@ -436,6 +441,7 @@ fn linked(name: &str, scope: &str, more: Value) -> Value {
 #[test]
 fn a_saved_key_is_linked_and_taken_back() {
     let mut page = Page::editing(Some(NIGHTLY));
+    page.show(Tab::Advanced);
     let fields = &t().automata.triggers.fields;
     page.hears(&vault("keychain"));
     let held = json!({ NIGHTLY: ["WORK_KEY"] });
@@ -469,6 +475,7 @@ fn a_saved_key_is_linked_and_taken_back() {
 #[test]
 fn a_linked_key_that_no_longer_works_says_why() {
     let mut page = Page::editing(Some(NIGHTLY));
+    page.show(Tab::Advanced);
     let fields = &t().automata.triggers.fields;
     let links = [
         linked("SHOP_KEY", "all", json!({ "problem": "gone" })),
@@ -489,6 +496,7 @@ fn a_linked_key_that_no_longer_works_says_why() {
 #[test]
 fn a_saved_key_is_chosen_only_where_the_vault_lasts() {
     let mut page = Page::editing(Some(NIGHTLY));
+    page.show(Tab::Advanced);
     assert!(!page.there("auto-keys-pick"), "the keys are not said yet");
     page.hears(&vault("memory"));
     assert!(!page.there("auto-keys-pick"));
@@ -505,10 +513,40 @@ fn a_saved_key_is_chosen_only_where_the_vault_lasts() {
 }
 
 #[test]
-fn the_keys_of_a_script_are_named_with_the_linked_ones_first() {
+fn a_script_alone_has_its_keys_and_no_session_to_set_up() {
     let mut page = Page::editing(Some(CHECKS));
+    page.show(Tab::Advanced);
     page.triggers(&three(), json!({ "keys": { CHECKS: ["PASTED"] }, "links": { CHECKS: [linked("SHOP_KEY", "all", json!({}))] } }));
-    assert!(page.tree().contains("SHOP_KEY, PASTED"));
+    assert!(page.there("auto-key-link-SHOP_KEY") && page.there("auto-key-held-PASTED"));
+    for row in ["setting-role", "setting-rules", "setting-max-cost", "setting-plugins-off", "setting-condition"] {
+        assert!(!page.there(row), "{row}");
+    }
+}
+
+/// What a webhook call may choose is only of the agents of a pipeline.
+#[test]
+fn a_call_may_choose_only_for_a_pipeline() {
+    let mut page = Page::editing(Some(HOOK));
+    page.show(Tab::Advanced);
+    assert!(!page.there("auto-launch-choices"));
+    page.show(Tab::Settings);
+    page.picks("auto-launches", "team00000001");
+    page.show(Tab::Advanced);
+    page.click("auto-launch-choices");
+    page.wait();
+    assert_eq!(page.said().pop().expect("a save")["trigger"]["launchChoices"], json!(true));
+}
+
+/// Nobody has to choose an agent: a new one works on the one the user works with.
+#[test]
+fn a_new_one_works_on_the_usual_agent() {
+    let mut page = Page::new(TALL);
+    page.hears(
+        &json!({ "t": "hello", "sessions": [], "roots": ["/work"], "preferences": { "defaultProvider": "codex", "model": "sonnet" }, "workerStatus": { "codex": "ready" } }),
+    );
+    page.edit(None);
+    let input = &page.rt.state.editor.draft().expect("a draft").input;
+    assert_eq!((input.provider.as_deref(), input.model.as_str(), input.remote), (Some("codex"), "", false));
 }
 
 #[test]
@@ -530,7 +568,7 @@ fn a_webhook_shows_its_address_and_is_tried() {
     assert!(page.rt.state.state.desk.ui().settings_open && !page.rt.state.state.desk.ui().automata_open);
 
     let mut page = Page::new((1440.0, 700.0));
-    page.rt.update(|app, _| board::edit(app, Some(Editing { id: Some(HOOK.to_owned()), test: true })));
+    page.rt.update(|app, _| board::edit(app, Some(Editing { id: Some(HOOK.to_owned()), test: true, ..Editing::default() })));
     page.wait();
     let [_, y, ..] = page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(TRY)).expect("the body").rect;
     assert!((0.0..700.0).contains(&y), "brought into view, at {y}");
@@ -539,6 +577,7 @@ fn a_webhook_shows_its_address_and_is_tried() {
 #[test]
 fn rules_and_what_it_may_start_are_picked_or_typed() {
     let mut page = Page::editing(Some(NIGHTLY));
+    page.show(Tab::Advanced);
     page.click("auto-preset-push");
     page.types("auto-rules", "\nEdit");
     page.click(&format!("auto-may-start-{HOOK}"));
@@ -561,6 +600,7 @@ fn rules_and_what_it_may_start_are_picked_or_typed() {
 #[test]
 fn a_version_is_put_back_and_a_deletion_asked_twice() {
     let mut page = Page::editing(Some(NIGHTLY));
+    page.show(Tab::Advanced);
     let old = input("Nightly", json!({ "prompt": "The first words" }));
     page.triggers(&three(), json!({ "history": { NIGHTLY: [{ "at": 5, "by": { "kind": "session", "name": "Ada" }, "input": old }] } }));
     assert!(page.tree().contains("Ada") && !page.tree().contains("The first words"));
@@ -569,39 +609,25 @@ fn a_version_is_put_back_and_a_deletion_asked_twice() {
     page.click("auto-restore-5");
     assert_eq!(page.said(), [json!({ "t": "restoreTrigger", "id": NIGHTLY, "at": 5 })]);
 
-    page.click("auto-remove");
+    page.click("auto-more-trigger");
+    page.click("auto-delete");
     assert!(page.said().is_empty());
     page.click("sure-yes");
     assert_eq!(page.said(), [json!({ "t": "deleteTrigger", "id": NIGHTLY })]);
     page.triggers(&three()[1..], json!({}));
-    assert!(page.toasts().is_empty() && !page.there("auto-form"));
+    assert!(page.toasts().is_empty() && !page.there("auto-panel"));
 }
 
+/// The next starts are said under the schedule, and what is wrong is brought into view.
 #[test]
-fn the_parts_follow_what_is_read() {
+fn the_next_starts_and_what_is_wrong_are_in_sight() {
     let mut page = Page::new((1440.0, 700.0));
-    page.edit(Some(NIGHTLY));
-    assert_eq!(page.at(), Section::What);
-    page.click("auto-step-rules");
-    page.wait();
-    assert_eq!(page.at(), Section::Rules);
-    page.rt.update(|_, tx| tx.scroll_to_instant(super::view::BODY, 0.0, 100_000.0));
-    page.wait();
-    assert_eq!(page.at(), Section::Options, "the last one at the end");
-    page.rt.update(|_, tx| tx.scroll_to_instant(super::view::BODY, 0.0, 0.0));
-    page.wait();
-    assert_eq!(page.at(), Section::What);
-}
-
-#[test]
-fn a_narrow_window_has_the_parts_over_the_form_and_no_preview() {
-    for (width, preview) in [(1440.0, true), (1100.0, false), (900.0, false)] {
-        let mut page = Page::new((width, 800.0));
-        page.edit(Some(NIGHTLY));
-        assert_eq!(page.there("auto-preview"), preview, "{width}");
-        let of = |key: &str| page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some(key)).expect("drawn").rect;
-        let ([_, steps, ..], [x, form, w, _]) = (of("auto-steps"), of("auto-form"));
-        assert!(x + w <= width, "{width}");
-        assert_eq!(steps < form - 40.0, width < 960.0, "{width}: {steps} and {form}");
-    }
+    page.edit(None);
+    assert!(page.tree().contains(t().automata.board.editor.nexts));
+    page.rt.update(|_, tx| tx.scroll_to_instant("auto-settings-body", 0.0, 100_000.0));
+    page.draw();
+    page.click("auto-create");
+    page.draw();
+    let [_, y, ..] = page.rt.elements().into_iter().find(|one| one.key.as_deref() == Some("auto-problem")).expect("why").rect;
+    assert!((0.0..700.0).contains(&y), "at {y}");
 }

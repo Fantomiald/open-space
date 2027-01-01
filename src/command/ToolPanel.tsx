@@ -6,7 +6,7 @@ import { IS_WINDOWS } from '../lib/platform.ts';
 import { useSessions } from '../state/sessions.ts';
 import { type GithubState, isGithub, shownLogo, type ShownTool, toolName } from '../state/tools.ts';
 import { AccountBadge, accountName, useDefaultAccount } from './Accounts.tsx';
-import { BesideGroup, BesideHead } from './Beside.tsx';
+import { PanelHead, PanelPart, PanelTitle } from './Place.tsx';
 import { Copyable } from './Copyable.tsx';
 import { AlertIcon, ExternalLinkIcon, GuardIcon, LogoutIcon, PlayIcon, RefreshIcon, SendIcon, StartingIcon } from './Icons.tsx';
 import { Switch } from './Switch.tsx';
@@ -34,10 +34,11 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
     else if (seen.current) onClose();
   }, [shown, waited, onClose]);
   if (!shown) return waited ? (
-    <aside className="cp-beside" data-wide aria-label={name}>
-      <BesideHead mark={<ToolLogo logo={null} size="small" />} title={name} onClose={onClose} />
-      <BesideGroup><p className="cp-wait" role="status"><StartingIcon />{t.addons.tools.states.installing}</p></BesideGroup>
-    </aside>
+    <>
+      <PanelHead onClose={onClose} />
+      <PanelTitle mark={<ToolLogo logo={null} />} name={name} />
+      <div className="cp-slide__body"><p className="cp-wait" role="status"><StartingIcon />{t.addons.tools.states.installing}</p></div>
+    </>
   ) : null;
   const { tool, server, connected } = shown;
   const isForge = isGithub(tool);
@@ -48,20 +49,15 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
   const words = t.addons.panel;
   const forge = isForge ? github.account : null;
   return (
-    <aside className="cp-beside" data-wide aria-label={name}>
-      <BesideHead mark={<ToolLogo logo={logo} local={isLocal(shown)} size="small" />} title={name} onClose={onClose}>
+    <>
+      <PanelHead onClose={onClose}>
         {isIn && <Remove key={opened} github={isForge} name={connected?.name ?? server?.name ?? ''} />}
         {tool && <a className="cp-icon-button" href={tool.site} target="_blank" rel="noreferrer" aria-label={words.site(name)} title={words.site(name)}><ExternalLinkIcon /></a>}
-      </BesideHead>
-      <div className="cp-beside__body">
-        <BesideGroup>
-          <div className="cp-tool-panel__who">
-            {!recognised && <OwnToolLogo key={opened} name={own?.name ?? ''} logo={logo} local={isLocal(shown)} />}
-            <div>
-              {isIn && !forge ? <ToolState summary={summary(shown)} /> : <span className="cp-tile__state" data-tone={forge ? 'on' : undefined}>{forge ? words.github.as(forge) : tool?.line[language]}</span>}
-              <span>{tool ? t.addons.tools.categories[tool.category] : t.addons.tools.own}</span>
-            </div>
-          </div>
+      </PanelHead>
+      <PanelTitle mark={recognised ? <ToolLogo logo={logo} local={isLocal(shown)} /> : <OwnToolLogo key={opened} name={own?.name ?? ''} logo={logo} local={isLocal(shown)} />} name={name} note={tool ? tool.line[language] : t.addons.tools.own} />
+      <div className="cp-slide__body">
+        <div className="cp-tool-panel__first">
+          {isIn && (forge ? <span className="cp-tile__state" data-tone="on">{words.github.as(forge)}</span> : <ToolState summary={summary(shown)} />)}
           {tool && <p className="cp-tool-panel__about">{tool.about[language]}</p>}
           {tool && !isIn && (
             <div className="cp-tool-panel__start">
@@ -83,12 +79,12 @@ export function ToolPanel({ opened, onClose }: { opened: string; onClose: () => 
           {server && accounts.length < 2 && <OnlyAccount server={server} name={name} account={accounts[0]?.id ?? MAIN_ACCOUNT} />}
           {server && !tool && <p className="cp-note">{words.claudeOnly}</p>}
           {server && tool?.claudeOnly && <p className="cp-note">{words.onlyClaude(name)}</p>}
-        </BesideGroup>
+        </div>
         {connected && <ToolConnections tool={connected} name={name} runners={runners} />}
         {server && accounts.length > 1 && <Connection server={server} name={name} accounts={accounts} />}
         {tool && <Asks asks={tool.asks[language]} ready={live(shown)} able={runners.filter(({ id }) => serves(shown, id))} />}
       </div>
-    </aside>
+    </>
   );
 }
 
@@ -127,7 +123,7 @@ function Connection({ server, name, accounts }: { server: ToolServer; name: stri
   const { setPreferences } = useSessions.getState();
   const words = t.addons.panel;
   return (
-    <BesideGroup title={words.accounts}>
+    <PanelPart title={words.accounts}>
       <ul className="cp-tool-accounts">
         {accounts.map((account) => {
           const off = hiddenOn(hidden, account.id).includes(server.name);
@@ -146,7 +142,7 @@ function Connection({ server, name, accounts }: { server: ToolServer; name: stri
         return problem && <p key={account.id} className="cp-note" data-tone="warn" role="alert"><AlertIcon />{accountName(account)}: {words.problems[problem]}</p>;
       })}
       <p className="cp-note">{whyFixed(server) ?? words.later}</p>
-    </BesideGroup>
+    </PanelPart>
   );
 }
 
@@ -213,7 +209,7 @@ function Asks({ asks, ready, able }: { asks: readonly string[]; ready: boolean; 
   const words = t.addons.panel;
   const elsewhere = ready && able.length > 0 && !able.some(({ id }) => id === usual);
   return (
-    <BesideGroup title={ready ? words.launch : words.asks}>
+    <PanelPart title={ready ? words.launch : words.asks}>
       {elsewhere && <p className="cp-note">{words.pickRunner(able.map((each) => each.name).join(', '))}</p>}
       <ul className="cp-tool-asks">
         {asks.map((ask) => (
@@ -224,6 +220,6 @@ function Asks({ asks, ready, able }: { asks: readonly string[]; ready: boolean; 
           </li>
         ))}
       </ul>
-    </BesideGroup>
+    </PanelPart>
   );
 }

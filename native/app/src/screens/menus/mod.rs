@@ -165,6 +165,33 @@ fn held(area: El, open: impl Fn(&mut Snowkite, PointerEvent, &mut Tx) + 'static)
     area.on_long_press(open).long_press_delay(Duration::from_millis(450)).long_press_pointer_kinds([PointerKind::Touch])
 }
 
+/// A button, keyed `button`, that opens `items` at its right; `key` is the one of the menu.
+pub fn menu_beside(key: impl Into<String>, button: &str, trigger: El, items: impl Fn(&Snowkite) -> MenuItems + 'static) -> El {
+    let (key, button) = (key.into(), button.to_owned());
+    let items: Items = Rc::new(items);
+    trigger.chain_on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        if let Some(Open::Menu(open)) = &mut app.menus.open
+            && Menus::same_window(open, &key, tx)
+            && open.state.is_open()
+        {
+            open.state.close();
+            return;
+        }
+        let (key, button, items) = (key.clone(), button.clone(), items.clone());
+        let window = tx.window_key().map(str::to_owned);
+        let keys = tx.by_keys();
+        tx.read_layout(button.clone(), move |app: &mut Snowkite, rect, tx| {
+            let Some([x, y, w, _]) = rect else { return };
+            let focus = format!("{key}-menu");
+            Menus::set(app, key, Anchor::At(x + w + BESIDE_GAP, y), button, items, tx);
+            if let Some(Open::Menu(open)) = &mut app.menus.open {
+                open.window = window;
+            }
+            tx.focus_when_shown(focus, keys);
+        });
+    })
+}
+
 /// A button that opens `items` below it. Its key is `<key>-trigger`; the overlay is drawn by `Menus` at the window root.
 pub fn menu_under(key: impl Into<String>, trigger: El, items: impl Fn(&Snowkite) -> MenuItems + 'static) -> El {
     let key = key.into();

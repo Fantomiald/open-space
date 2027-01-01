@@ -4,7 +4,7 @@ use rune::{Anim, Color, Cursor, Cx, El, Icon, ScrollSpec, Shadow, Spring, TextSt
 use rune_kit::headless;
 use snowkite_core::help::format::{duration, folder_name};
 use snowkite_core::protocol::{PermissionDecision, PermissionPrompt, Question};
-use snowkite_core::state::list::labels::{Words, permission_title, state_label};
+use snowkite_core::state::list::labels::{Words, request_title, state_label};
 use snowkite_core::state::list::queue::attention_kind;
 use snowkite_core::state::list::session_line::{from_sentence, plain};
 use snowkite_core::state::list::status::Status;
@@ -138,7 +138,7 @@ impl Draw<'_> {
             let mark = if status == Status::Working && !shown {
                 el().size(MARK, MARK).center().child(icons::sized(icons::under_way(), MARK).color(c.working))
             } else {
-                status_mark("notch-state", status, &said, self.theme)
+                status_mark("notch-state", Some(status), &said, self.theme)
             };
             let key = format!("notch-count-{status:?}-{shown}");
             row()
@@ -222,10 +222,7 @@ impl Draw<'_> {
             _ => c.text_muted,
         };
         let status = if line.need.is_some() && !matches!(line.status, Some(Status::Question)) { Some(Status::Permission) } else { line.status };
-        let mark = match status {
-            Some(status) => status_mark("state", status, "", self.theme).a11y_hidden(),
-            None => el().size(sizes::ICON_SM, sizes::ICON_SM).center().child(el().size(6.0, 6.0).radius(3.0).border(1.25, c.text_faint)),
-        };
+        let mark = status_mark("state", status, "", self.theme).a11y_hidden();
         let since = digits(text(duration(&Words, self.now - line.session.state_since as i64)).font(sizes::SMALL).color(c.text_muted).nowrap());
         let words = col().grow(1.0).min_w(0.0).child(self.name(line)).child(text(said.clone()).font(sizes::SMALL).color(ink).truncate().w_full());
         let body = row().key(format!("notch-row-{id}")).w_full().px(8.0).py(7.0).gap(12.0).items_center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_fill(c.tint_2);
@@ -250,10 +247,7 @@ impl Draw<'_> {
     fn agents(&self, line: &Line) -> El {
         let c = &self.theme.colors;
         let agent = |agent: &Agent| {
-            let mark = match agent.status {
-                Some(status) => status_mark("state", status, "", self.theme).a11y_hidden(),
-                None => el().size(sizes::ICON_SM, sizes::ICON_SM).center().child(el().size(6.0, 6.0).radius(3.0).border(1.25, c.text_faint)),
-            };
+            let mark = status_mark("state", agent.status, "", self.theme).a11y_hidden();
             let speaks = agent.session.is_some_and(|session| session.id == line.session.id);
             let said = match agent.session {
                 Some(session) if agent.status.is_some() || agent.step.is_empty() => last_words(session, self.app),
@@ -305,10 +299,7 @@ impl Draw<'_> {
     fn permission(&self, id: &str, prompt: &PermissionPrompt) -> El {
         let c = &self.theme.colors;
         let words = &t().composer.permission;
-        let why = prompt.reason.as_deref().filter(|why| !why.is_empty()).unwrap_or(match prompt.tool.as_str() {
-            "Bash" => t().session.list.wants_to_run,
-            tool => permission_title(tool),
-        });
+        let why = prompt.reason.as_deref().filter(|why| !why.is_empty()).unwrap_or(request_title(&prompt.tool));
         let cause = prompt.cause.as_ref().filter(|cause| !cause.is_empty()).map(|cause| self.said(cause, sizes::SMALL, c.text_muted));
         let command = text(prompt.detail.clone()).font(sizes::SMALL.mono()).color(c.text).wrap_anywhere().w_full();
         let command = el().w_full().px(12.0).py(9.0).radius(sizes::RADIUS_MD).fill(c.node).child(command);
@@ -387,7 +378,7 @@ impl Draw<'_> {
             col().key(format!("notch-last-{id}")).w_full().max_h(self.app.notch.scale.message).scroll(ScrollSpec::default()).child(words)
         });
         let state = line.need.is_none().then(|| {
-            let mark = line.status.map(|status| status_mark("state", status, "", self.theme).a11y_hidden());
+            let mark = line.status.map(|status| status_mark("state", Some(status), "", self.theme).a11y_hidden());
             let said = line.error().unwrap_or_else(|| state_label(line.session, attention_kind(line.session, self.app.state.store.seen()))).to_owned();
             row().w_full().gap(8.0).items_center().children(mark).child(text(said).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0))
         });

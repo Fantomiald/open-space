@@ -80,6 +80,9 @@ pub struct TeamLead {
     pub upright_spot: Option<TeamSpot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restrict: Option<TriggerRestrict>,
+    /// the agent it works on, or "claude"; absent: the user's default agent
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<Provider>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

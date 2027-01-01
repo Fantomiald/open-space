@@ -12,7 +12,7 @@ Snowkite reads these variables once, when the server starts (`server/common/src/
 | `OFFICE_ROOTS` | the folders chosen in the page | The folders sessions may work in, separated by `:` on macOS and Linux, `;` on Windows. `~` is expanded, and a folder that does not exist is dropped. When set, the page cannot change them. |
 | `OFFICE_DIR` | `~/.open-space` | Where Snowkite keeps its data: sessions and their logs, and the files the other pages name under `OFFICE_DIR`. |
 | `OFFICE_MAX_LIVE` | `12` | The most `claude` processes alive at once. Set, it wins over **Settings > Sessions > Live sessions**. See [Sessions](sessions.md). |
-| `OFFICE_SEAT_WAIT_MINUTES` | `120` | How many minutes an automaton's run or a pipeline agent waits for a place when they are all taken, before it fails. |
+| `OFFICE_SEAT_WAIT_MINUTES` | `120` | How many minutes an automation's run or a pipeline agent waits for a place when they are all taken, before it fails. |
 | `OFFICE_IDLE_MINUTES` | `30` | After this many minutes, a waiting session releases its process. |
 | `OFFICE_ENV_PASSTHROUGH` | none | Extra environment variable names handed to `claude`, separated by commas (for example `GH_TOKEN,AWS_PROFILE`). A name that is not a valid variable name, or that starts with `ANTHROPIC_`, is ignored. |
 

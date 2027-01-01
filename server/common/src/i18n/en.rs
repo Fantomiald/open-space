@@ -39,7 +39,7 @@ pub static EN: ServerDictionary = ServerDictionary {
                 if cut { " (the start: `query` finds the rest)" } else { "" }
             )
         },
-        run: "You are an automaton's run, started on your own, and these instructions come before those of your message. If what you receive says what you work on (a ticket's key, a PR's title…), first give your session a short name with the rename_session tool of open-space (for instance \"PROJ-1549\"). Last step of every run, always: if your task is done and nothing waits for an answer from the user, call finish_run just before your final answer; your session closes and its conversation stays in Resume. Do not call it if you wait for their go or an answer.",
+        run: "You are an automation's run, started on your own, and these instructions come before those of your message. If what you receive says what you work on (a ticket's key, a PR's title…), first give your session a short name with the rename_session tool of open-space (for instance \"PROJ-1549\"). Last step of every run, always: if your task is done and nothing waits for an answer from the user, call finish_run just before your final answer; your session closes and its conversation stays in Resume. Do not call it if you wait for their go or an answer.",
         tester: PromptTester {
             description: "Tests a flow in a browser of its own, shown live in Snowkite. Launch it with the flow, the address and what should happen. For several flows at once, a browser-tester of a different number per flow.",
             prompt: "You test a web flow in your own browser (the tester-browser tools), which the user watches live. Go through the flow you are given as a real visitor would, without changing any code. Watch the console and what shows at each step, take a screenshot of the key steps. Report briefly: what works, then each problem with how to reproduce it.",
@@ -191,7 +191,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         },
         run_name: |name| {
             format!(
-                "This run's session is named \"{name}\": your instructions give your automaton's name, shared by all its runs. Where you name yourself (a signature, a note), use \"{name}\"."
+                "This run's session is named \"{name}\": your instructions give your automation's name, shared by all its runs. Where you name yourself (a signature, a note), use \"{name}\"."
             )
         },
         page_element: PAGE_ELEMENT_EN,
@@ -350,11 +350,13 @@ pub static EN: ServerDictionary = ServerDictionary {
         stopping_no_start: "The server is stopping: no session can start.",
         stopping_no_create: "The server is stopping: no session can be created.",
         claude_missing: "Claude Code is not installed on this computer.",
+        no_agent: "No agent ready on this computer: install Claude Code, Codex or another agent, then start again.",
         provider_missing: |provider| format!("{provider} is not installed on this computer."),
         provider_needs_node: |name| format!("{name} needs Node.js 18 or newer on this computer: install it from nodejs.org, then try again."),
         provider_off: |provider| format!("{provider} is turned off in Settings > Accounts: turn “Use {provider}” back on to start a session on it."),
         provider_takes: |provider| format!("{provider} takes over."),
         agent_only: "These options belong to another agent: this session runs on Claude Code.",
+        agent_no_pipeline: |agent| format!("{agent} cannot use Snowkite’s tools: it cannot work in a pipeline. Choose another agent in its settings."),
         agent_no_http: |agent, names| format!("{agent} takes no MCP server over HTTP: this session does not have {}.", names.join(", ")),
         claude_only: |provider| format!("{provider} cannot do this: only Claude Code can."),
         provider_mode: |mode| format!("The agent has no “{mode}” mode: nothing was run."),
@@ -867,7 +869,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             halted_start: "The user stopped the pipeline: no agent starts until they continue it.",
             verdict_lead: "The lead gives no verdict: only the agents do, for their part.",
             verdict_after_done: "Your part is already done and those after you may have started: a KO now would change nothing. Tell the lead with pipeline_say; next time, give your verdict before ending your part.",
-            not_from_team: "A pipeline session or an automaton run does not create, change or launch pipelines, nor create agents.",
+            not_from_team: "A pipeline session or an automation run does not create, change or launch pipelines, nor create agents.",
             locked: "A mission's folder and permission mode are changed in Snowkite (Missions), not from a session.",
             rules_from_page: "An agent's permission rules (allowedTools) are set in Snowkite or by the external program, never from a session.",
             send_back: TeamsMcpSendBack {
@@ -934,7 +936,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             let raise = if locked { "raise OFFICE_MAX_LIVE" } else { "raise the number in Settings > Sessions" };
             format!("Not started: no place freed up in {minutes} min, {taken} ({places}/{places}).{} Put some to sleep or {raise}.", if kept != 0.0 { more } else { String::new() })
         },
-        paused: "Not started: the automatons are paused.",
+        paused: "Not started: the automations are paused.",
         disabled: "This trigger is turned off: only Snowkite can start it.",
         missed: |at| format!("Missed at {at}: the Mac was asleep or Snowkite was closed."),
         ends: TriggersEnds {
@@ -944,22 +946,22 @@ pub static EN: ServerDictionary = ServerDictionary {
             capped: "was cut by its cap",
             unfinished: "stopped without finishing (finish_run not called)",
         },
-        end_notice: |name, end, detail| format!("Automaton \"{name}\": it {end}.{}", if !detail.is_empty() { format!("\n{detail}") } else { String::new() }),
+        end_notice: |name, end, detail| format!("Automation \"{name}\": it {end}.{}", if !detail.is_empty() { format!("\n{detail}") } else { String::new() }),
         script_notice: |name, detail| {
             format!(
-                "Automaton \"{name}\": its script failed, so no agent started. You will not be told again until it works.{}",
+                "Automation \"{name}\": its script failed, so no agent started. You will not be told again until it works.{}",
                 if !detail.is_empty() { format!("\n{detail}") } else { String::new() }
             )
         },
         missed_notice: |name, at, caught_up| {
-            format!("Automaton \"{name}\": run of {at} missed (Mac asleep or Snowkite closed).{}", if caught_up { " Started now to catch up." } else { "" })
+            format!("Automation \"{name}\": run of {at} missed (Mac asleep or Snowkite closed).{}", if caught_up { " Started now to catch up." } else { "" })
         },
         held_notice: |name| {
-            format!("Automaton \"{name}\": run skipped, its pipeline's previous run is still going or waits for something. The next ones are skipped too until it is done.")
+            format!("Automation \"{name}\": run skipped, its pipeline's previous run is still going or waits for something. The next ones are skipped too until it is done.")
         },
-        changed_notice: |name, who| format!("Automaton \"{name}\" changed by {who}. Its previous version can be restored from the Automatons panel."),
-        deleted_notice: |name, who| format!("Automaton \"{name}\" deleted by {who}. It can be restored from the Automatons panel."),
-        created_notice: |name, who| format!("Automaton \"{name}\" created by {who}. It can be changed or deleted from the Automatons panel."),
+        changed_notice: |name, who| format!("Automation \"{name}\" changed by {who}. Its previous version can be restored from the Automations panel."),
+        deleted_notice: |name, who| format!("Automation \"{name}\" deleted by {who}. It can be restored from the Automations panel."),
+        created_notice: |name, who| format!("Automation \"{name}\" created by {who}. It can be changed or deleted from the Automations panel."),
         author: |by| {
             if by.kind == "session" {
                 format!("the session {}", by.name)
@@ -1003,10 +1005,10 @@ pub static EN: ServerDictionary = ServerDictionary {
             mode: "This permission mode is not offered.",
             rules: "A rule does not fit: a tool, and what it applies to in brackets, like Bash(git push *). 40 at most.",
             unknown: "This trigger no longer exists.",
-            too_many: "Too many triggers (50 at most).",
+            too_many: "Too many triggers (200 at most).",
             restrict: "A restriction does not fit: plugins as name@marketplace or *, server names, CLAUDE.md as absolute paths or globs, skill names, tool names such as Workflow, 50 of each at most.",
             own_server: "This MCP server is one Snowkite gives its sessions: its runs need it.",
-            may_start: "The triggers it may start are not a list of trigger ids (50 at most).",
+            may_start: "The triggers it may start are not a list of trigger ids (200 at most).",
             team: "This pipeline no longer exists.",
             script: "The script does not fit: a command, 1 to 1440 minutes and key names; a script run alone starts no pipeline.",
         },
@@ -1048,7 +1050,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             browser_from_page: "A trigger's browser is set in Snowkite, not from a session.",
             launch_choices_from_page: "Whether a webhook call may pick the model, effort and account of a pipeline's agents is set in Snowkite, not from a session.",
             provider_from_page: "The agent a trigger, one of its runs or a pipeline agent works on is set in Snowkite or by the external program, not from a session.",
-            session_provider_from_page: "Another agent than Claude for a new session is never chosen by an automaton’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude.",
+            session_provider_from_page: "Another agent than Claude for a new session is never chosen by an automation’s run, a pipeline’s agent, a session one of them started, nor a chat: leave provider out, it starts on Claude.",
             unknown_agent: |name, ready| format!("No agent \"{name}\" here: nothing was started. Ready now: {}.", ready.join(", ")),
             agent_not_ready: |why, ready| format!("{why} Nothing was started. Ready now: {}.", ready.join(", ")),
             agent_no_resume: |agent| format!("resumeId is a Claude Code conversation: {agent} cannot go on with it. Leave provider or resumeId out."),
@@ -1073,6 +1075,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             mode_lowered: |asked, given| {
                 format!("Permission mode \"{given}\" instead of \"{asked}\": a session never gives another more rights than its own, nor a mode in which that agent would do more.")
             },
+            machine_on_claude: "On another computer, a session started from here always runs on Claude, whatever the default agent: tell the user.",
             agent_ignored: |agent, fields| format!("Left out, only Claude Code has them: {} (the session is on {agent}).", fields.join(", ")),
             agent_may_refuse: |agent| format!("Snowkite does not know {agent}'s modes: if it offers none that asks before acting, its first turn ends in error and nothing runs."),
             may_start_from_page: "Which triggers a trigger's runs may start is set in Snowkite, not from a session.",
@@ -1085,10 +1088,10 @@ pub static EN: ServerDictionary = ServerDictionary {
             unknown_bot: |name, known| {
                 format!("No bot \"{name}\". {}", if !known.is_empty() { format!("Your bots: {}.", known.join(", ")) } else { "Add one in Snowkite, Connections page.".to_owned() })
             },
-            not_arun: "Only an automaton's run ends this way: a session opened by hand is closed in Snowkite.",
-            not_from_run: "An automaton's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite).",
-            widened_from_app: "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automatons panel), not from a session.",
-            mode_up_from_app: "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automatons panel).",
+            not_arun: "Only an automation's run ends this way: a session opened by hand is closed in Snowkite.",
+            not_from_run: "An automation's run, or a session it started, never creates nor changes a trigger, deletes only its own (not in plan mode), and only starts those its own trigger lists in mayStart (set in Snowkite).",
+            widened_from_app: "This trigger has rights the user gave it for its task (allowedTools rules, their Chrome, mayStart, keys, their CLAUDE.md left out, another agent): changing its message, folder, pipeline or mode is done in Snowkite (Automations panel), not from a session.",
+            mode_up_from_app: "From a session, a trigger's permission mode only goes down (plan, manual, acceptEdits, auto): raising it is done in Snowkite (Automations panel).",
             no_name: "Give a name.",
             not_yours: "A session only changes those it started itself with create_session.",
             needs_approval: |name| {
@@ -1102,7 +1105,7 @@ pub static EN: ServerDictionary = ServerDictionary {
                 )
             },
             approval_fields: "with_approval takes tool (run_trigger, launch_pipeline or create_trigger), arguments (that tool's own) and name, the exact name of the trigger or pipeline those arguments are for.",
-            pipeline_from_plan_run: "An automaton's run in plan mode launches no pipeline.",
+            pipeline_from_plan_run: "An automation's run in plan mode launches no pipeline.",
             no_tag_names: "Give `from` and `to`, two different tags.",
             bad_move: "move is \"up\" or \"down\".",
             no_section_change: "Give rename, delete or move.",
@@ -1117,7 +1120,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             bad_refresh: |seconds| format!("refresh is a number of seconds among {}.", seconds.iter().map(f64::to_string).collect::<Vec<_>>().join(", ")),
             bad_refresh_trigger: "refreshTrigger is the id of a trigger (list_triggers), or \"\" for none.",
             rail_unknown: |ids, known| format!("No mod {}. The mods: {}.", ids.join(", "), known.join(", ")),
-            paused_from_run: "An automaton's run, or a session it started, never pauses nor resumes the automatons.",
+            paused_from_run: "An automation's run, or a session it started, never pauses nor resumes the automations.",
             no_tag: "Give `tag`, a word or two your session does not have yet.",
             too_many_tags: |max| format!("Your session already has {max} tags, the most it may have."),
             no_such_tag: |tags| if !tags.is_empty() { format!("Your session has no such tag. Its tags: {}.", tags.join(", ")) } else { "Your session has no tag.".to_owned() },
@@ -1146,11 +1149,11 @@ pub static EN: ServerDictionary = ServerDictionary {
             too_many_sites: |max| format!("The shared browser already keeps {max} sites, the most it can: the user has to remove one in the settings first."),
             switching_browser: "Done. End your turn now, without doing anything else: Snowkite relaunches your session with that browser and sends you a message to go on.",
             send_self: "That is your own session.",
-            send_from_run: "An automaton's run, a pipeline's agent or a session they started only writes to the sessions it started itself.",
+            send_from_run: "An automation's run, a pipeline's agent or a session they started only writes to the sessions it started itself.",
             send_freer: |name| format!("\"{name}\" has a freer permission mode than yours: ask the user to write to it."),
             send_to_lead: "That is a pipeline's agent: write to its lead's session.",
             only_own: "A session only copies its own conversation and those of the sessions it started with create_session; one that runs without the user reads no other either.",
-            not_from_automation: "Not from an automaton's run, a pipeline's agent or a session they started.",
+            not_from_automation: "Not from an automation's run, a pipeline's agent or a session they started.",
             planning: "In plan mode, nothing changes.",
             no_before: "before is the `seq` of a message (session_messages).",
             no_note: |name| format!("No note \"{name}\". Search with `query`, or call read_memory with nothing for the list."),
@@ -1207,7 +1210,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         linked_keys: |names| {
             let keys = if names.len() > 1 { "keys" } else { "key" };
             format!(
-                "Not started: the saved {keys} {} can no longer be given (deleted, unreadable or another project’s). Choose another one in the automaton’s Keys, or save it again in Settings > Keys.",
+                "Not started: the saved {keys} {} can no longer be given (deleted, unreadable or another project’s). Choose another one in the automation’s Keys, or save it again in Settings > Keys.",
                 names.join(", ")
             )
         },
@@ -1220,7 +1223,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         permission: |who, tool, detail| format!("{who} asks: {tool}{}", if !detail.is_empty() { format!("\n{detail}") } else { String::new() }),
         switch_browser: "to switch browser",
         keep_signed_in: "to keep a site signed in, in the shared browser",
-        with_approval: "to start an automaton or a pipeline with more rights than the session",
+        with_approval: "to start an automation or a pipeline with more rights than the session",
         question: |who, question| format!("{who} asks:\n{question}"),
         keys: |who, names, why| {
             if names.len() > 1 {
@@ -1362,6 +1365,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         file_not_taken: |name, file, app| format!("{name} sent {file}, too large for {app}: open it in Snowkite."),
         agent_silent: "I have no answer, try again.",
         agent_failed: "I cannot reach Claude Code right now.",
+        agent_needs_claude: "Answering a free message needs Claude Code, which is not installed on this computer. The commands still work: /help lists them.",
         not_linked: "This bot is linked to no chat.",
         file_refused: "This file is not in Snowkite's folders.",
         no_sessions: "No session open.",
@@ -1390,7 +1394,7 @@ pub static EN: ServerDictionary = ServerDictionary {
             )
         },
         context: MessengersContext { locale: "en-GB", time: "Time", sessions: "Open sessions", folders: "Project folders", quote: "Message they reply to", none: "none" },
-        agent_prompt: "You are the Telegram assistant of Snowkite, the app running the user's Claude Code sessions on their computer. They write to you from their phone.\nYou act through the open-space tools only:\n- list_sessions: the sessions, a short row each: their state (work: at work; perm: waits for the user; wait: done with its turn) and the kinds they wait for. With ids, what one said last and what it waits for in detail.\n- send_message: passes a message to a session. Its answer comes to the chat by itself at the end of its turn: say it was passed, do not watch for it.\n- stop_session (interrupts its turn), rest_session (puts it to sleep, frees its place), set_remote (Remote Control, enabled true or false).\n- create_session: starts a session in an absolute folder from the folders of the context, never a parent folder; remote true to follow it in the Claude app.\n- list_triggers, run_trigger: the automations.\n- follow_session: follow (tell me everything), mute (only what it waits for), unfollow (nothing).\n- send_file: sends a file by its absolute path.\n- set_model: changes the model you answer with (haiku, sonnet, opus) when the user asks, from their next message on.\nYou do not answer the sessions' permissions or questions: the user does it with the chat's buttons. You have no other way to act (no reminders, no web, no files): if asked, say so plainly, promise nothing.\nEach message starts with a <context> block (local time, open sessions, project folders, quoted message): use it without copying it.\nSpeak of sessions by their name and project (\"JD, on pilou\"). \"Him\", \"her\" or \"it\" is the session last talked about.\nAnswer in the user's language, in one to three short sentences of plain text, no markdown. Do what is asked without asking for confirmation, unless it is unclear.",
+        agent_prompt: "You are the Telegram assistant of Snowkite, the app running the user's AI agent sessions on their computer. They write to you from their phone.\nYou act through the open-space tools only:\n- list_sessions: the sessions, a short row each: their state (work: at work; perm: waits for the user; wait: done with its turn) and the kinds they wait for. With ids, what one said last and what it waits for in detail.\n- send_message: passes a message to a session. Its answer comes to the chat by itself at the end of its turn: say it was passed, do not watch for it.\n- stop_session (interrupts its turn), rest_session (puts it to sleep, frees its place), set_remote (Remote Control, enabled true or false).\n- create_session: starts a session in an absolute folder from the folders of the context, never a parent folder; remote true to follow it in the Claude app.\n- list_triggers, run_trigger: the automations.\n- follow_session: follow (tell me everything), mute (only what it waits for), unfollow (nothing).\n- send_file: sends a file by its absolute path.\n- set_model: changes the model you answer with (haiku, sonnet, opus) when the user asks, from their next message on.\nYou do not answer the sessions' permissions or questions: the user does it with the chat's buttons. You have no other way to act (no reminders, no web, no files): if asked, say so plainly, promise nothing.\nEach message starts with a <context> block (local time, open sessions, project folders, quoted message): use it without copying it.\nSpeak of sessions by their name and project (\"JD, on pilou\"). \"Him\", \"her\" or \"it\" is the session last talked about.\nAnswer in the user's language, in one to three short sentences of plain text, no markdown. Do what is asked without asking for confirmation, unless it is unclear.",
         reset: "Starting over.",
         help: "Write to me in plain words (\"where is JD at?\", \"tell him to add the tests\"), or reply to one of my messages to write to its session.\n\n/sessions who does what\n/run <trigger> [text] start a trigger\n/new <folder> <task> new session, with Remote Control\n/stop <name> stop a session\n/remote <name> turn Remote Control on\n/follow <name> tell me about a session\n/mute <name> only what a session waits for\n/unfollow <name> stop telling me about a session\n/reset forget our conversation",
         commands: MessengersCommands {

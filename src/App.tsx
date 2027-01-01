@@ -19,6 +19,7 @@ import { CopyOnSelect } from './command/CopyOnSelect.tsx';
 import { Onboarding } from './command/Onboarding.tsx';
 import { SettingsDialog } from './command/SettingsDialog.tsx';
 import { Header } from './command/Header.tsx';
+import { PageTour } from './command/PageTour.tsx';
 import { Launcher } from './command/Launcher.tsx';
 import { AttentionAnnouncer, NoticeBand, Notices } from './command/Notices.tsx';
 import { SureDialog } from './command/Sure.tsx';
@@ -34,6 +35,7 @@ import { followOutWindows } from './net/out.ts';
 import { parseBackHash, parseOut } from './state/out.ts';
 import { Stack } from './command/Stack.tsx';
 import { ClosedTabs, useTabbed } from './command/OpenTabs.tsx';
+import { TabStrip, useTabsOnTop } from './command/TabStrip.tsx';
 import { shiftSlot } from './state/docking.ts';
 import { can, canSet } from './state/scope.ts';
 import { TrustDialog } from './command/TrustDialog.tsx';
@@ -97,7 +99,7 @@ export function App() {
   usePresence();
   useCacheAlerts();
 
-  const inTabs = useTabbed();
+  const inTabs = useTabbed(), onTop = useTabsOnTop();
   const layout = useSessions((s) => s.preferences.sessionLayout);
   useEffect(() => { if (known) useSessions.getState().applyLayout(); }, [known, layout]);
   const quietTabs = useSessions((s) => s.preferences.quietTabs);
@@ -333,8 +335,9 @@ export function App() {
   if (known && !onboarded) return <div className="cp-app"><Notices /><Onboarding /></div>;
 
   return (
-    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={banner ? bannerPlace : undefined} data-tabs={inTabs || undefined} data-computer={computerBar ? true : undefined}>
+    <div className="cp-app" data-view={view} data-mode="focus" data-aquarium={banner ? bannerPlace : undefined} data-tabs={inTabs ? (onTop ? 'top' : 'windows') : undefined} data-computer={computerBar ? true : undefined}>
       <Header />
+      <TabStrip />
       <NoticeBand />
       <Notices />
       <SureDialog />
@@ -360,6 +363,7 @@ export function App() {
       <ModConnectDialog />
       <TrustDialog />
       {known && <WhatsNew />}
+      {known && <PageTour />}
       {known && <NoticeCards />}
       <AttentionAnnouncer />
     </div>

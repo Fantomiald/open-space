@@ -8,7 +8,7 @@ use rune::{Align, Color, Cursor, Cx, El, Gradient, LoopSpec, ScrollSpec, Shadow,
 use rune_kit::headless;
 use snowkite_core::help::format::capitalized;
 use snowkite_core::protocol::{AccountColor, AccountInfo, ApiProvider, ClientMessage, Effort, PermissionMode, Session, WorkerOption};
-use snowkite_core::rules::providers::{Capability, provider_can};
+use snowkite_core::rules::providers::{Capability, provider_can, relay_order};
 use snowkite_core::state::accounts::agents::{agent_name, worker_limit};
 use snowkite_core::state::accounts::spend::{amount_text, uncounted_mark};
 use snowkite_core::state::desk::SettingsSection;
@@ -582,7 +582,9 @@ fn settings(open: &OpenTune, tuning: &Tuning, read: &Read, app: &Snowkite) -> Ve
         sections.push(vec![menu_title(words.account, c), opens(List::Account, said, true, vec![badge, name_of(&name, &marks, c), faint(usage, c)])]);
     }
     if let Some(provider) = tuning.provider.as_ref().filter(|_| tuning.machine.is_some() && !read.agents.is_empty()) {
-        let ids: Vec<String> = std::iter::once("claude".to_owned()).chain(read.agents.iter().cloned()).collect();
+        let known: Vec<String> = std::iter::once("claude".to_owned()).chain(read.agents.iter().cloned()).collect();
+        let ids = relay_order(&known, read.preferences.default_provider.as_deref().unwrap_or("claude"));
+        let ids: Vec<String> = ids.into_iter().filter(|id| known.contains(id)).collect();
         let choices = ids.iter().map(|cli| Segment {
             id: cli.clone(),
             name: agent_name(cli, read.preferences),

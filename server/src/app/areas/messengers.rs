@@ -18,6 +18,7 @@ use shared::types::{
 };
 use tokio::task::spawn_local;
 
+use super::sessions::usual_agent;
 use super::{Area, Asker};
 use crate::app::App;
 use crate::app::hub::Hub;
@@ -279,6 +280,7 @@ impl BotsHost for Host {
             options.permission_mode = Some(preferences.permission_mode.clone()).filter(|mode| !matches!(mode, PermissionMode::Other(_)));
             options.model = Some(preferences.model.clone()).filter(|model| !model.is_empty());
         }
+        options.provider = Some(usual_agent(&self.hub, &app));
         options.text = Some(prompt);
         let started = Started { remote: true, spawned: true, ..Started::default() };
         async move {
@@ -313,7 +315,7 @@ impl BotsHost for Host {
         async move {
             match agent {
                 Some(agent) => agent.ask((&bot_id, name), &model, &text, conversation).await,
-                None => (st().messengers.agent_failed.to_owned(), conversation),
+                None => (st().messengers.agent_needs_claude.to_owned(), conversation),
             }
         }
         .boxed_local()

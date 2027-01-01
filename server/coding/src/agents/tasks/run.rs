@@ -291,7 +291,7 @@ pub struct AcpDriverOptions {
     pub hidden: Vec<String>,
 }
 
-fn transport_of(launch: &AgentLaunch, transport: Option<&TransportOf>, cwd: &Path, mode_env: Environment) -> Transport {
+pub(super) fn transport_of(launch: &AgentLaunch, transport: Option<&TransportOf>, cwd: &Path, mode_env: Environment) -> Transport {
     if let Some(transport) = transport {
         return transport(cwd);
     }

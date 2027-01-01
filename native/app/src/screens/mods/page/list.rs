@@ -1,36 +1,84 @@
 //! The mods of the page (`src/command/ModsTab.tsx`): yours, and those Snowkite ships, ready to install.
 
-use rune::{Cursor, Cx, El, SurfaceFit, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless;
 use snowkite_core::protocol::{CatalogMod, ClientMessage, Mod, ModSort, Preferences};
 use snowkite_core::rules::js;
 use snowkite_core::rules::mods::{installed_from, is_new_mod, sorted_mods};
 use snowkite_core::state::list::labels::is_running;
+use snowkite_core::state::tools::matches_tool;
 use snowkite_core::state::workspace::mods::is_mod_shown;
 use snowkite_core::words::{language, t};
 
-use super::{Making, looks_elsewhere, making};
-use crate::icons::tools::{Tile, mod_logo};
+use super::{Making, looks_elsewhere, making, picture};
+use crate::icons::tools::{Tile, mod_logo, mod_mark, origin_of};
 use crate::kit::frames::{self, TILES, tile, tiles};
 use crate::kit::sheet::{self, Around};
-use crate::kit::{Opt, Tone, dot, icon_button, select};
+use crate::kit::{Field, Opt, Tone, dot, icon_button, select};
 use crate::screens::menus::context_menu;
 use crate::screens::mods::connect::account_name;
 use crate::screens::rail::mod_items;
 use crate::screens::shared::marks::{can, can_set};
-use crate::screens::shared::media::picture;
+use crate::screens::shared::place::Room;
 use crate::screens::shared::sure::{self, Ask};
-use crate::screens::tools::Room;
-use crate::theme::sizes;
+use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 const SORTS: [ModSort; 3] = [ModSort::Recent, ModSort::Oldest, ModSort::Name];
 
-fn group(app: &Snowkite, key: &str, title: &str, count: Option<usize>, action: Option<El>, cards: El) -> El {
-    let list = cards.key(key.to_owned()).w_full().role("list").label(title.to_owned());
-    sheet::group_with(key, Some(title), Around { count, action, ..Around::default() }, list, &app.look.theme)
+/// On each side of what a card shows, and how tall that is.
+const INSET: f32 = 7.0;
+const SHOWN: f32 = 168.0;
+
+/// How large what a card shows is, in the column of the page.
+pub fn shown_size(room: Room) -> (f32, f32) {
+    let columns = room.cards() as f32;
+    let width = (room.column() - TILES * (columns - 1.0)) / columns - 2.0 * (INSET + 1.0);
+    (width, SHOWN)
 }
 
+/// A card that shows what it gives, its name under it.
+pub fn show(on: bool, opens: El, picture: El, caption: impl IntoIterator<Item = El>, theme: &Theme) -> El {
+    let c = &theme.colors;
+    let picture = el().radius(sizes::RADIUS_MD).clip_rounded(sizes::RADIUS_MD).fill(c.work).child(picture).inert();
+    let caption = row().w_full().min_h(36.0).px(8.0).pt(11.0).pb(7.0).gap(12.0).items_center().children(caption);
+    let card = frames::block(theme).role("listitem").child(opens).child(col().w_full().padding(INSET).child(picture).child(caption));
+    if on { card.border(1.0, c.tint_4) } else { card.hover_border(c.tint_4) }
+}
+
+/// The field over what a page holds: as high as what is beside it, on the ground of a block.
+pub fn looked_for(field: Field, theme: &Theme) -> El {
+    field.build(theme).min_h(32.0).fill(theme.block)
+}
+
+/// What a card says: its name, and a line under it.
+pub fn said(name: El, line: Option<El>) -> El {
+    col().grow(1.0).min_w(0.0).gap(2.0).child(name).children(line)
+}
+
+pub fn title(name: &str, theme: &Theme) -> El {
+    text(name.to_owned()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(theme.colors.text).truncate().shrink().min_w(0.0)
+}
+
+/// The name of a mod to install, after the logo of its brand, or the picture it wears.
+pub fn named(entry: &CatalogMod, title: El, theme: &Theme) -> El {
+    let mark = mod_mark(Some(&entry.id), entry.icon.as_str(), None, sizes::ICON_MD, theme.colors.text_secondary);
+    row().w_full().gap(7.0).items_center().child(mark).child(title)
+}
+
+pub fn line(said: &str, theme: &Theme) -> El {
+    text(said.to_owned()).font(sizes::SMALL).color(theme.colors.text_muted).truncate().w_full().help_when_truncated(said.to_owned())
+}
+
+fn wanted(app: &Snowkite, name: &str, description: &str) -> bool {
+    matches_tool(&app.mods_page.query.text, &[name, description])
+}
+
+pub(super) fn is_wanted(app: &Snowkite, of: &Mod) -> bool {
+    wanted(app, of.making.as_ref().map_or(&of.name, |making| &making.request), &of.description)
+}
+
+/// What looks for a mod and sorts them, then yours.
 pub(super) fn yours(app: &Snowkite, being: &[Making], room: Room, now: f64, layer: &mut Vec<El>, cx: &mut Cx<Snowkite>) -> Option<El> {
     let (mods, words) = (app.state.mods(), &t().addons.mods);
     if mods.is_empty() {
@@ -44,47 +92,48 @@ pub(super) fn yours(app: &Snowkite, being: &[Making], room: Room, now: f64, laye
             let preferences = Box::new(Preferences { mod_sort: Some(ModSort::from(chosen)), ..Preferences::default() });
             app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences }));
         });
-        row().w(112.0).child(pick.build(&app.look.theme, layer))
+        row().w(144.0).shrink_by(0.0).child(pick.build(&app.look.theme, layer))
     });
+    let search = Field::new("mods-search", words.search, &app.mods_page.query).search().placeholder(words.search).on_edit(|app: &mut Snowkite| &mut app.mods_page.query);
+    let bar = row().w_full().gap(12.0).items_center().justify_between().child(row().w(320.0).shrink().min_w(0.0).child(looked_for(search, &app.look.theme))).children(end);
     let usual = snowkite_core::state::workspace::making::usual_time(mods);
-    let made: Vec<El> = being.iter().map(|(of, made)| making::card(app, of, *made, usual, now, room.narrow(), cx)).collect();
-    let rest = sorted_mods(mods, &sort, now).into_iter().filter(|of| !being.iter().any(|(each, _)| each.id == of.id));
-    let rest = rest.map(|of| own(app, of, now, cx)).collect();
-    Some(group(app, "mods-yours", words.mine, Some(mods.len()), end, col().gap(TILES).children(made).child(tiles(rest, room.columns()))))
+    let made: Vec<El> = being.iter().filter(|(of, _)| is_wanted(app, of)).map(|(of, made)| making::card(app, of, *made, usual, now, room.narrow(), cx)).collect();
+    let rest = sorted_mods(mods, &sort, now).into_iter().filter(|of| is_wanted(app, of) && !being.iter().any(|(each, _)| each.id == of.id));
+    let rest: Vec<El> = rest.map(|of| own(app, of, now, cx)).collect();
+    let none = made.is_empty() && rest.is_empty();
+    let cards = (!none).then(|| col().key("mods-yours").w_full().role("list").label(words.mine).gap(TILES).children(made).child(tiles(rest, room.tiles())));
+    Some(col().w_full().pt(22.0).gap(10.0).child(bar).children(cards))
+}
+
+/// The entries of the catalogue not installed yet, those looked for: a linked device sees them too, the computer
+/// installs them.
+pub(super) fn offers(app: &Snowkite) -> Vec<&CatalogMod> {
+    let said = |words: &std::collections::BTreeMap<String, String>| words.get(language()).cloned().unwrap_or_default();
+    let left = app.state.workspace.making.catalog().iter().filter(|entry| installed_from(app.state.mods(), entry).is_none());
+    left.filter(|entry| wanted(app, &said(&entry.name), &said(&entry.description))).collect()
 }
 
 pub(super) fn ready(app: &Snowkite, room: Room) -> Option<El> {
-    if !can(&app.state.store, "installMod", None) {
-        return None;
-    }
-    let left: Vec<El> = app.state.workspace.making.catalog().iter().filter(|entry| installed_from(app.state.mods(), entry).is_none()).map(|entry| offered(app, entry)).collect();
-    (!left.is_empty()).then(|| group(app, "mods-ready", t().addons.mods.ready, None, None, tiles(left, room.columns())))
+    let left: Vec<El> = offers(app).into_iter().map(|entry| offered(app, entry, room)).collect();
+    let title = t().addons.mods.ready;
+    (!left.is_empty()).then(|| {
+        let list = tiles(left, room.cards()).key("mods-ready").w_full().role("list").label(title);
+        sheet::group_with("mods-ready", Some(title), Around::default(), list, &app.look.theme).pt(4.0)
+    })
 }
 
-/// The ground of a card.
-fn card(app: &Snowkite) -> El {
-    frames::block(&app.look.theme).role("listitem")
-}
-
-fn offered(app: &Snowkite, entry: &CatalogMod) -> El {
+fn offered(app: &Snowkite, entry: &CatalogMod, room: Room) -> El {
     let theme = &app.look.theme;
-    let c = &theme.colors;
-    let language = language();
-    let said = |words: &std::collections::BTreeMap<String, String>| words.get(language).cloned().unwrap_or_default();
-    let (name, description) = (said(&entry.name), said(&entry.description));
+    let of_words = |words: &std::collections::BTreeMap<String, String>| words.get(language()).cloned().unwrap_or_default();
+    let (name, description) = (of_words(&entry.name), of_words(&entry.description));
     let key = format!("mod-offered-{}", entry.id);
-    let shot = picture(app, &format!("/mod-catalog/{}/preview.{language}.webp", entry.id), &name, SurfaceFit::Fill);
-    let shot = el().w_full().aspect_ratio(1.6).fill(c.tint_1).children(shot).inert().a11y_hidden();
-
-    let title = text(name.clone()).font(TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM)).color(c.text).truncate().w_full();
-    let line = text(description.clone()).font(sizes::SMALL.lh(sizes::TEXT_XS * 1.4)).color(c.text_muted).max_lines(2).w_full().help_when_truncated(description);
     let id = entry.id.clone();
     let install = icon_button(format!("{key}-install"), (t().mods.catalog.install_title)(&name), icons::plus()).tone(Tone::Secondary);
     let install =
         install.busy(app.state.desk.ui().mods_installing.contains(&entry.id)).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.install_mod(&id, false)));
-    let caption = row().w_full().padding(12.0).gap(12.0).items_start().child(mod_logo(Some(&entry.id), entry.icon.as_str(), None, Tile::Normal, theme));
-    let caption = caption.child(col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(line)).child(row().my(6.0).child(install.build(theme)));
-    card(app).key(key).child(col().w_full().child(shot).child(frames::line(theme)).child(caption))
+    let words = said(named(entry, title(&name, theme), theme), Some(line(&description, theme)));
+    let install = can(&app.state.store, "installMod", None).then(|| install.build(theme));
+    show(false, el(), picture::of_catalog(app, entry, shown_size(room)), [words].into_iter().chain(install), theme).key(key)
 }
 
 fn own(app: &Snowkite, of: &Mod, now: f64, cx: &Cx<Snowkite>) -> El {
@@ -127,7 +176,7 @@ fn own(app: &Snowkite, of: &Mod, now: f64, cx: &Cx<Snowkite>) -> El {
     };
     let line = (!line.is_empty()).then(|| text(line.clone()).font(sizes::SMALL).color(c.text_muted).truncate().w_full().help_when_truncated(line));
 
-    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Normal, theme);
+    let logo = mod_logo(origin_of(of), of.icon.as_str(), of.logo.as_deref(), Tile::Normal, theme);
     let mut body = vec![logo, col().grow(1.0).min_w(0.0).gap(2.0).child(name).children(line)];
     let page = &app.mods_page;
     if lit || page.pointed.as_deref() == Some(id) || page.focused.as_deref() == Some(id) {

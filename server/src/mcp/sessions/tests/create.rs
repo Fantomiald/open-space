@@ -64,7 +64,7 @@ fn modes(api: &FakeApi) -> Vec<Option<String>> {
     api.started.borrow().iter().map(|options| options.permission_mode.clone()).collect()
 }
 
-/// starts a session that closes when done from an automaton's run, hidden if its trigger says so, and kept from another session
+/// starts a session that closes when done from an automation's run, hidden if its trigger says so, and kept from another session
 #[tokio::test]
 async fn says_what_becomes_of_what_a_run_starts() {
     let (api, server) = among(vec![
@@ -113,6 +113,23 @@ async fn starts_on_the_agent_named() {
         api.started.borrow().iter().map(|options| (options.provider.as_ref().map(ToString::to_string), options.model.clone(), options.spawned_by.clone())).collect();
     let some = |words: &str| Some(words.to_owned());
     assert_eq!(asked, [(some("codex"), some("gpt-6.3-astra"), some("careful")), (None, some("opus"), some("careful"))]);
+}
+
+/// without an agent named, starts on the user's default, but what names something of Claude's stays on Claude while it is here
+#[tokio::test]
+async fn starts_on_the_default_agent() {
+    let on = async |args: Value, caller: Value, claude: bool| {
+        let (api, server) = spawning(caller);
+        *api.usual_agent.borrow_mut() = Some("codex".to_owned());
+        api.claude_gone.set(!claude);
+        started(&server, &careful(), args).await["provider"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(on(json!({}), json!({}), true).await, "codex");
+    assert_eq!(on(json!({ "model": "gpt-6.3-astra" }), json!({}), true).await, "codex");
+    assert_eq!(on(json!({ "model": "opus" }), json!({}), true).await, "claude");
+    assert_eq!(on(json!({ "model": "opus" }), json!({}), false).await, "codex", "Claude is not here");
+    let run = json!({ "trigger": { "id": "abcdef1234", "name": "Night" } });
+    assert_eq!(on(json!({}), run, true).await, "claude", "a run starts on its own agent");
 }
 
 /// starts nothing on an agent that is unknown, not ready, or asked to resume a Claude conversation, and says who is ready

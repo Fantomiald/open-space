@@ -511,10 +511,10 @@ fn the_chips_say_the_branch_and_the_keys_and_no_longer_the_plan() {
 
 #[test]
 fn with_little_room_the_chips_after_the_first_are_folded() {
-    let worktree = json!({ "branch": "os/totals", "base": "main", "root": "/w/.t", "mainRoot": "/w", "home": "/w" });
+    let ticket = json!({ "key": "SHOP-12", "title": "Totals", "url": "https://tickets.example.test/SHOP-12" });
     let background = json!([{ "id": "s1", "description": "watch", "kind": "shell" }]);
-    let mut desk = Desk::with(NARROW, &[session("a", json!({ "worktree": worktree, "secrets": ["API_KEY"], "background": background }))]);
-    assert!(desk.there("chip-a-branch") && !desk.there("chip-a-keys"));
+    let mut desk = Desk::with(NARROW, &[session("a", json!({ "ticket": ticket, "secrets": ["API_KEY"], "background": background }))]);
+    assert!(desk.there("chip-a-ticket") && !desk.there("chip-a-keys"));
     desk.press("chip-a-more");
     assert!(desk.there("chip-a-keys"));
     desk.press("chip-a-keys");
@@ -1030,10 +1030,10 @@ fn in_tabs(width: f32, more: Value) -> Desk {
 }
 
 #[test]
-fn in_tabs_a_session_without_a_tag_gets_its_first_from_the_bar() {
+fn in_tabs_a_session_without_a_tag_gets_its_first_from_its_head() {
     let mut desk = in_tabs(WIDE, json!({}));
     let (tabs, add) = (desk.rect("open-tab-a"), desk.rect("tags-a-add"));
-    assert!(add[1] >= tabs[1] - 8.0 && add[1] + add[3] <= tabs[1] + tabs[3] + 8.0, "in the bar: {add:?} {tabs:?}");
+    assert!(add[1] >= tabs[1] + tabs[3] && add[1] < 100.0, "in its head, under the tabs: {add:?} {tabs:?}");
     desk.key(Key::Text("t".into()));
     assert!(desk.there("tag-pick-search"), "T opens the picker");
     for letter in "billing".chars() {

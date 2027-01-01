@@ -497,7 +497,7 @@ impl Panel for SessionWindow {
 
 /// The bar of a window takes the tabs carried over it.
 fn takes_tabs(app: &Snowkite, shown: &Shown, window: El) -> El {
-    if shown.detached { window } else { window.children(tabs_open::landing(app, shown.id)) }
+    if shown.detached || tabs_open::in_strip(app) { window } else { window.children(tabs_open::landing(app, shown.id)) }
 }
 
 /// The terminal of this session, while its panel is open and its computer has one.

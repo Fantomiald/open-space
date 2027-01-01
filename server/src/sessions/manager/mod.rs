@@ -230,13 +230,14 @@ pub trait ManagerDeps {
     fn ask_aside(&self) -> Option<AsideRunner> {
         None
     }
-    fn tagger(&self) -> Option<Tagger> {
+    /// `agent`: the one the session is on, "claude" or another
+    fn tagger(&self, _agent: &str) -> Option<Tagger> {
         None
     }
-    fn result_writer(&self) -> Option<ResultWriter> {
+    fn result_writer(&self, _agent: &str) -> Option<ResultWriter> {
         None
     }
-    fn titler(&self) -> Option<Titler> {
+    fn titler(&self, _agent: &str) -> Option<Titler> {
         None
     }
     fn auto_tag(&self) -> bool {

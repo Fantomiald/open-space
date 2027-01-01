@@ -19,6 +19,7 @@ export function useContextMenu<Target>() {
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   const pressed = useRef(false);
   const count = useRef(0);
+  const wasOpen = useRef(false);
   const close = useCallback(() => setMenu(null), []);
   const endPress = useCallback(() => { if (press.current) window.clearTimeout(press.current.timer); press.current = null; }, []);
   useEffect(() => endPress, [endPress]);
@@ -29,6 +30,18 @@ export function useContextMenu<Target>() {
     count.current += 1;
     setMenu({ target, at: { x: event.clientX, y: event.clientY }, keyboard: false, anchor: event.currentTarget as HTMLElement, id: count.current });
   };
+
+  /** A button that opens it at its right, and closes it again. */
+  const openBeside = (target: Target) => ({
+    onPointerDown: () => { wasOpen.current = menu !== null; },
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      const keyboard = event.detail === 0;
+      if (wasOpen.current && !keyboard) { wasOpen.current = false; return; }
+      const box = event.currentTarget.getBoundingClientRect();
+      count.current += 1;
+      setMenu({ target, at: { x: box.right + 8, y: box.top }, keyboard, anchor: event.currentTarget, id: count.current });
+    },
+  });
 
   const triggers = (target: Target, beside: boolean | 'focused' = false) => {
     const open = (anchor: HTMLElement, at: Point, keyboard: boolean) => {
@@ -74,7 +87,7 @@ export function useContextMenu<Target>() {
       },
     };
   };
-  return { menu, close, triggers, openAt };
+  return { menu, close, triggers, openAt, openBeside };
 }
 
 /** The keys of a menu: the arrows go along its items, Tab leaves it. */

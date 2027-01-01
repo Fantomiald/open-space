@@ -249,7 +249,7 @@ function PaletteContent() {
     switch (result.kind) {
       case 'session': return (
         <div key={result.key} {...attributes}>
-          <SessionPin session={result.session} resting={result.session.resting === true} tile />
+          <SessionPin session={result.session} resting={result.session.resting === true} />
           <span className="cp-find__text">
             <span className="cp-find__line">
               <SessionTitle session={result.session} className="cp-find__name" />
@@ -263,7 +263,7 @@ function PaletteContent() {
       );
       case 'message': return (
         <div key={result.key} {...attributes}>
-          <SessionPin session={result.session} resting={result.session.resting === true} tile />
+          <SessionPin session={result.session} resting={result.session.resting === true} />
           <span className="cp-find__text">
             <span className="cp-find__line">
               <SessionTitle session={result.session} className="cp-find__name" />

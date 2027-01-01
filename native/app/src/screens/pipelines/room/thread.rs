@@ -786,7 +786,7 @@ fn long(app: &Snowkite, id: &str, view: &View, (post, at): (u64, usize), words: 
             view.unfolded.insert((post, at));
         }
     });
-    let body = if open { body } else { body.max_h(FOLDED).clip_soft(0.0).mask_fade_y(0.0, FOLDED * 0.3) };
+    let body = if open { body } else { body.max_h(FOLDED).clip_soft(0.0).mask_fade_y(0.0, 0.3) };
     whole.gap(2.0).child(body).child(button)
 }
 

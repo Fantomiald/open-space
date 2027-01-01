@@ -20,19 +20,25 @@ pub struct Face<'a> {
     pub state: String,
     /// what the one that asks wants, else the last thing said
     pub line: SessionLine,
-    /// the name of the one that asks
-    pub who: Option<String>,
+    /// the one that asks
+    pub asker: Option<&'a Session>,
     /// the session a click opens
     pub target: String,
     /// those that have not ended
     pub own: Vec<&'a Session>,
     pub tags: Vec<String>,
     pub pull_requests: Vec<PullRequestLink>,
-    /// the steps that wait for the user's go, and what the button says
+    /// the steps that wait for the user's go
     pub ready: Vec<String>,
-    pub go: String,
     /// there is a run to show, not only its agents
     pub known: bool,
+}
+
+impl Face<'_> {
+    /// The name of the one that asks.
+    pub fn who(&self) -> Option<&str> {
+        self.asker.map(|asker| display_name(&asker.name, asker.title.as_deref()))
+    }
 }
 
 pub fn run<'a>(app: &'a Snowkite, id: &str) -> Option<&'a TeamRun> {
@@ -153,13 +159,12 @@ pub fn face<'a>(app: &'a Snowkite, id: &str, front: &'a Session) -> Face<'a> {
         status,
         state,
         line,
-        who: asker.map(|asker| display_name(&asker.name, asker.title.as_deref()).to_owned()),
+        asker,
         target: lead.unwrap_or(front).id.clone(),
         own,
         tags: run.and_then(|run| run.tags.clone()).unwrap_or_default(),
         pull_requests: links,
         ready: if goes { ready } else { vec![] },
-        go: (t().focus.go_on_title)(&waiting),
         known: run.is_some(),
     }
 }

@@ -1,0 +1,33 @@
+/* The first steps, at the foot of the list of sessions (src/command/FirstSteps.tsx, native/app/src/screens/first_steps.rs) */
+.cp-first { flex: none; margin: 0.5rem; padding: 0.3125rem; border: var(--border-width) solid var(--tint-2); border-radius: var(--radius-md); background: var(--tint-1); font-size: var(--text-sm); }
+.cp-first > header { display: flex; align-items: center; gap: 0.25rem; }
+.cp-first__fold { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.5rem; padding: 0.25rem 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; text-align: left; color: var(--color-text); }
+button.cp-first__fold { cursor: pointer; }
+.cp-first__fold > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.cp-first__fold > span { flex: none; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
+.cp-app .cp-first > header > .cp-icon-button { width: 1.5rem; height: 1.5rem; }
+.cp-first > ul { margin: 0; padding: 0; list-style: none; }
+.cp-first li > :is(button, span) { box-sizing: border-box; display: flex; align-items: center; gap: 0.5625rem; width: 100%; height: 1.875rem; padding: 0 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; text-align: left; white-space: nowrap; color: var(--color-text-secondary); }
+.cp-first li > button { cursor: pointer; }
+.cp-first li > button:is(:hover, :focus-visible) { background: var(--tint-2); color: var(--color-text); }
+.cp-first li > button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.cp-first li > button > .cp-icon { width: 0.875rem; height: 0.875rem; margin-left: auto; opacity: 0; }
+.cp-first li > button:is(:hover, :focus-visible) > .cp-icon { opacity: 1; }
+.cp-first li[data-done] > span { color: var(--color-text-faint); text-decoration: line-through; }
+.cp-first i { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 0.875rem; height: 0.875rem; border: 1.5px solid var(--color-text-faint); border-radius: 50%; }
+.cp-first :is(li[data-done], .cp-first__over) i { border-color: var(--tone-reply); background: var(--tone-reply); color: var(--color-bg); }
+.cp-first i > .cp-icon { width: 0.625rem; height: 0.625rem; stroke-width: 3; }
+.cp-first__over { display: flex; align-items: center; gap: 0.5625rem; margin: 0; height: 1.875rem; padding: 0 0.5rem; color: var(--color-text); }
+.cp-list:has(> .cp-first:not([data-folded])) > .cp-list__resting { max-height: calc((100% - 15rem) * 0.45); }
+.cp-list > .cp-list__resting + .cp-first { margin-top: 0.5rem; }
+
+.cp-first-card { position: fixed; inset: auto; box-sizing: border-box; width: 18.5rem; margin: 0; padding: 0.375rem 0.375rem 0.875rem; overflow: hidden; border: var(--border-width) solid var(--float-line); border-radius: var(--radius-lg); background: var(--float-field); box-shadow: 0 1rem 2.5rem var(--shade-3), 0 2px 6px var(--shade-2); color: var(--color-text); pointer-events: none; }
+.cp-first-card__picture { position: relative; display: grid; place-items: center; height: 8.75rem; margin-bottom: 0.625rem; overflow: hidden; border-radius: var(--radius-md); background: var(--float-floor, var(--color-bg)); }
+.cp-first-card__picture > .cp-picture__field { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cp-first-card__picture > span { position: relative; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: var(--border-width) solid var(--float-line); border-radius: var(--radius-md); background: var(--float-field); }
+.cp-first-card__picture .cp-icon { width: 1rem; height: 1rem; }
+.cp-first-card > b { display: block; padding: 0 0.5rem; font-size: var(--text-sm); font-weight: var(--weight-semibold); line-height: 1.25rem; }
+.cp-first-card > p { margin: 0.125rem 0 0; padding: 0 0.5rem; font-size: var(--text-xs); line-height: 1.125rem; text-wrap: pretty; color: var(--color-text-muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced']) .cp-first-card { animation: cp-tour-pop 160ms var(--easing); }
+}

@@ -15,6 +15,7 @@ use shared::types::{
 use tokio::task::spawn_local;
 use tokio::time::sleep;
 
+use super::sessions::writer;
 use super::{Area, Asker};
 use crate::app::App;
 use crate::app::hub::Hub;
@@ -215,8 +216,12 @@ impl PanelDeps for Server {
         .boxed_local()
     }
 
-    fn write<'a>(&'a self, system: String, message: String) -> LocalBoxFuture<'a, Option<String>> {
+    fn write<'a>(&'a self, agent: &'a str, system: String, message: String) -> LocalBoxFuture<'a, Option<String>> {
         async move {
+            if agent != "claude" {
+                let app = self.app()?;
+                return writer(&self.hub, &app, agent)?(&system, &message).await;
+            }
             let claude = self.hub.claude()?;
             let environment = build_claude_environment(&self.hub.env, &self.hub.config().passthrough);
             let model = self.hub.settings.borrow().preferences.git_model.as_str().to_owned();

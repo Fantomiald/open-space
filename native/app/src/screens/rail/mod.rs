@@ -22,12 +22,12 @@ pub(crate) use tags::saved as saved_tags;
 mod tests;
 
 pub use mods::{mark as mod_mark, mod_items, pin_item};
-pub use pages::{Page, rail, rail_pages, toggle_rail_page};
+pub use pages::{Page, page_icon, rail, rail_pages, toggle_rail_page};
 pub use rules::{dashboards_closed, dashboards_shown};
 pub use tags::{session_tags, tag_editor};
 
 /// How wide the rail is, and the cards at its right.
-const WIDTH: f32 = 56.0;
+pub const WIDTH: f32 = 52.0;
 const CARD: f32 = WIDTH - sizes::GAP;
 
 #[derive(Default)]

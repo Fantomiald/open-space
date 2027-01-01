@@ -12,6 +12,7 @@ pub mod pending_later;
 pub mod projects;
 pub mod queue;
 pub mod recap;
+pub mod row_answer;
 pub mod search;
 pub mod session_line;
 pub mod settings_index;

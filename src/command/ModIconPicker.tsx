@@ -27,7 +27,7 @@ export function ModIconPicker({ icon, logo, onPick }: Look & { onPick: (look: Lo
     [imported, mods, toolLogos],
   );
   const asked = search.trim();
-  const logoChoice = (each: string, label: string): Choice => ({ key: each, label, icon, logo: each, mark: <ModMark mod={{ catalog: null, icon, logo: each }} /> });
+  const logoChoice = (each: string, label: string): Choice => ({ key: each, label, icon, logo: each, mark: <ModMark mod={{ catalog: null, connection: null, icon, logo: each }} /> });
   const icons = iconsNamed(asked).map((each): Choice => {
     const Each = MOD_ICONS[each];
     return { key: `icon-${each}`, label: iconLabel(each, language), icon: each, logo: null, mark: <Each /> };

@@ -59,6 +59,7 @@ describe('newSessionProvider', () => {
     assert.equal(newSessionProvider({ defaultProvider: 'opencode' }, ['codex'], true), 'claude');
     assert.equal(newSessionProvider({}, ['codex'], true), 'claude');
     assert.equal(newSessionProvider({ defaultProvider: 'claude' }, ['codex'], true), 'claude');
+    assert.equal(newSessionProvider({ defaultProvider: 'opencode', providerFallbackOrder: ['gemini', 'claude', 'codex'] }, ['codex', 'gemini'], true), 'gemini', 'the user’s own order, Claude second');
   });
 
   it('without Claude Code, takes the first ready agent of the fallback order, the unlisted ones last', () => {

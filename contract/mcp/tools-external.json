@@ -212,7 +212,7 @@
      },
      "provider": {
       "type": "string",
-      "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+      "description": "The agent it works on: \"\" or \"claude\" for Claude Code, else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, the user's default agent"
      },
      "runIn": {
       "type": "string",
@@ -227,7 +227,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 20,
-      "description": "Webhook triggers only: how many of its runs work at once, 1 to 20 (default 3); the next calls wait in order, and runs never take the places kept for the sessions the user opens. Lowering it stops no run. Never from an automaton's run or a pipeline."
+      "description": "Webhook triggers only: how many of its runs work at once, 1 to 20 (default 3); the next calls wait in order, and runs never take the places kept for the sessions the user opens. Lowering it stops no run. Never from an automation's run or a pipeline."
      }
     },
     "required": [
@@ -244,7 +244,7 @@
   },
   {
    "name": "update_trigger",
-   "description": "Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger's history, restorable from the Automatons panel. Before changing a prompt, restrict or another value made of parts, read the whole trigger first (list_triggers with ids). From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automaton's run. A trigger's script (a command Snowkite runs itself) is written and changed only in Snowkite: leave script out, or give it back as list_triggers shows it whole. Answers the id, the name and what changed, long values by their length (the external program: the whole).",
+   "description": "Changes an existing trigger; only the fields given change, at once. The user is told, and the version it replaces stays in the trigger's history, restorable from the Automations panel. Before changing a prompt, restrict or another value made of parts, read the whole trigger first (list_triggers with ids). From a session, its permission mode only goes down, and the prompt, folder, pipeline and mode of a trigger the user gave rights to (allowedTools, browser, mayStart, keys, provider, a script) stay theirs. Never from an automation's run. A trigger's script (a command Snowkite runs itself) is written and changed only in Snowkite: leave script out, or give it back as list_triggers shows it whole. Answers the id, the name and what changed, long values by their length (the external program: the whole).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -425,7 +425,7 @@
      },
      "provider": {
       "type": "string",
-      "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+      "description": "The agent it works on: \"\" or \"claude\" for Claude Code, else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
      },
      "runIn": {
       "type": "string",
@@ -440,7 +440,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 20,
-      "description": "Webhook triggers only: how many of its runs work at once, 1 to 20 (default 3); the next calls wait in order, and runs never take the places kept for the sessions the user opens. Lowering it stops no run. Never from an automaton's run or a pipeline."
+      "description": "Webhook triggers only: how many of its runs work at once, 1 to 20 (default 3); the next calls wait in order, and runs never take the places kept for the sessions the user opens. Lowering it stops no run. Never from an automation's run or a pipeline."
      }
     },
     "required": [
@@ -455,7 +455,7 @@
   },
   {
    "name": "delete_trigger",
-   "description": "Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automatons panel. From an automaton's run, only its own trigger (a one-off task done).",
+   "description": "Deletes a trigger (its past runs stay in their sessions). The user is told and can restore it from the Automations panel. From an automation's run, only its own trigger (a one-off task done).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -589,7 +589,7 @@
      },
      "provider": {
       "type": "string",
-      "description": "The agent it runs on, by id or name: claude (default), codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts. One not ready (list_accounts) is refused. Not from a run, pipeline or chat"
+      "description": "The agent it runs on, by id or name (left out: the user's default): claude, codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts. One not ready (list_accounts) is refused. Not from a run, pipeline or chat"
      }
     },
     "required": [
@@ -1139,7 +1139,7 @@
   },
   {
    "name": "start_on_machine",
-   "description": "Starts a session on another computer linked to Snowkite (list_machines), with a first message: it goes on there when this one sleeps, and shows in the user's list. Only when the user asked for that computer. From a session, its permission mode never goes above your own.",
+   "description": "Starts a session on another computer linked to Snowkite (list_machines), with a first message: it goes on there when this one sleeps, and shows in the user's list. Only when the user asked for that computer. It runs on Claude there. From a session, its permission mode never goes above your own.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1783,7 +1783,7 @@
         },
         "provider": {
          "type": "string",
-         "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+         "description": "The agent it works on: \"\" for the user's default agent, \"claude\" for Claude Code, else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
         }
        },
        "required": [
@@ -2176,7 +2176,7 @@
         },
         "provider": {
          "type": "string",
-         "description": "The agent it works on: \"\" or \"claude\" for Claude Code (default), else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
+         "description": "The agent it works on: \"\" for the user's default agent, \"claude\" for Claude Code, else another agent (codex, gemini, kimi, opencode, or acp-<name> for one the user added in Settings > Accounts), installed and signed in or the start fails. There the role is read as text; effort, restrict, remote and the user's Chrome do not apply. Only the external program sets it, never a session; left out, it is kept"
         }
        },
        "required": [
@@ -3092,7 +3092,7 @@
   },
   {
    "name": "update_settings",
-   "description": "Changes some of these Snowkite settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, banner, bannerPlace, customStyleId, wallpaper, wallpaperVersion, panelOpacity, bannerMod, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automaton, never from an automaton's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automaton's run or a pipeline, nor when OFFICE_MAX_LIVE sets it. The look, for a theme asked for (\"a pink theme\") too: windowStyle, among classic, light, githublight, latte, dawn, gruvboxlight, terminal, catppuccin, dracula, tokyonight, nord, gruvbox, rosepine, nightowl, onedark, github, monokai, hacker, or a style of the user's by customStyleId (save_style makes one); wallpaper: the picture behind the panels, among eclipse, ember, dots, halo, haze, one of add_wallpaper, or \"\" for none; wallpaperVersion: auto, light or dark; panelOpacity: 0 to 100, how much the panels hide it; aquarium: whether the banner, a strip of 40 px across the window, is shown; bannerPlace: top or bottom; banner: aquarium, train or kite; bannerMod: the id of a mod shown there instead, \"\" for none. For a new banner, make a mod with create_mod, as its guide says for a banner, then set bannerMod.",
+   "description": "Changes some of these Snowkite settings: language, notifications, autoTag, autoTagRule, gitSuggest, gitStyle, gitRule, gitPullRule, gitReview, gitMerge, savedTags, autoTagFallback, sectionsByTag, sessionLayout, tabsBySection, quietTabs, restoreTabs, pipelineNews, absenceRecap, remoteByDefault, model, effort, idleCompact, timeFormat, timestamps, turnDuration, detailedActions, reduceMotion, windowStyle, threadFont, terminalThread, aquarium, copyOnSelect, promptSuggestions, isolate, autoPip, agentCursor, defaultAccount, accountFallback, automataAccount, railMods, railShortcuts, railHidden, modSort, automataPaused, tagRules, maxLive, notifyAsks, notifyDone, notifyErrors, keepAwake, sendKey, threadSize, threadWidth, banner, bannerPlace, customStyleId, wallpaper, wallpaperVersion, panelOpacity, bannerMod, gitModel, gitDraft, branchPrefix, cleanWorktreesDays, cleanCaches. Others are refused. railMods: the ids of 6 mods at most (list_mods) pinned in the rail; railShortcuts: its 6 shortcuts at most, {kind, id}, kind among pipeline, trigger, command (its name, without the slash) and session, replacing those there are; railHidden: the pages taken off the rail, among pipelines, automata, tools, mods, dashboards, [] to show them all; automataPaused: pauses or resumes every automation, never from an automation's run; maxLive: how many sessions may be alive at once, 3 to 40, 2 of them kept for the sessions the user opens, applied at once, a lower number stopping nobody; never from an automation's run or a pipeline, nor when OFFICE_MAX_LIVE sets it. The look, for a theme asked for (\"a pink theme\") too: windowStyle, among classic, light, githublight, latte, dawn, gruvboxlight, terminal, catppuccin, dracula, tokyonight, nord, gruvbox, rosepine, nightowl, onedark, github, monokai, hacker, or a style of the user's by customStyleId (save_style makes one); wallpaper: the picture behind the panels, among eclipse, ember, dots, halo, haze, one of add_wallpaper, or \"\" for none; wallpaperVersion: auto, light or dark; panelOpacity: 0 to 100, how much the panels hide it; aquarium: whether the banner, a strip of 40 px across the window, is shown; bannerPlace: top or bottom; banner: aquarium, train or kite; bannerMod: the id of a mod shown there instead, \"\" for none. For a new banner, make a mod with create_mod, as its guide says for a banner, then set bannerMod.",
    "inputSchema": {
     "type": "object",
     "properties": {

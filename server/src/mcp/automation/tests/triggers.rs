@@ -296,7 +296,7 @@ async fn keeps_the_agent_of_a_trigger_from_a_session() {
 async fn lets_only_the_user_chain_triggers() {
     let (api, server) = made();
     let chained = json!({ "name": "Coordinator", "prompt": "Dispatch the work.", "kind": "cron", "mayStart": ["worker0001"] });
-    assert!(refused(&server, &s1(), "create_trigger", chained.clone()).await.contains("Snowkite"), "a session never draws a chain of automatons");
+    assert!(refused(&server, &s1(), "create_trigger", chained.clone()).await.contains("Snowkite"), "a session never draws a chain of automations");
     let mut outside = chained;
     outside["cwd"] = json!("/work/app");
     ok(&server, &EXTERNAL, "create_trigger", outside).await;

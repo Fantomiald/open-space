@@ -46,6 +46,10 @@ export interface ListGroup { key: string; kind: 'unsorted' | 'section' | 'automa
 /** The session just opened, kept at the rank it had until another is opened: it would jump away under the pointer. */
 export interface Kept { id: string; rank: number }
 
+/** What the user may take off the lines of the list. */
+export const LIST_SHOWS = ['tags', 'pulls', 'time'] as const;
+export type ListShow = (typeof LIST_SHOWS)[number];
+
 export const LIST_SORTS = ['state', 'tag', 'name', 'created'] as const;
 export type ListSort = (typeof LIST_SORTS)[number];
 

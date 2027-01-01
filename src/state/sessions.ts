@@ -14,6 +14,7 @@ import { NO_TEAMS, type TeamInput, type TeamsState } from '../../shared/teams.ts
 import { notHidden, runProgress } from './teams.ts';
 import { userQueue } from './status.ts';
 import type { Agent, LibraryAgent } from '../../shared/agents.ts';
+import { blankAgent, freeAgentName } from './agents.ts';
 import { DEFAULT_DEVICE_PERMISSIONS, NO_DEVICES, type DeviceScope, type DevicesState } from '../../shared/devices.ts';
 import { DEFAULT_PUSH_DETAIL } from '../../shared/push.ts';
 import { appendRunEvents, type RunLog } from './automata.ts';
@@ -55,6 +56,7 @@ import { useLineComments } from './line-comments.ts';
 import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, type Earlier, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
+import { modOfTab, pageTabAfter, pageTabOf, parsePageTabs, withPageTab } from './page-tabs.ts';
 import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, leftNow, movedTab, neighbour, NO_TABS, oneTabPerRun, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
 import { canArrange } from '../lib/drag.ts';
 import { isTyping } from '../lib/typing.ts';
@@ -67,7 +69,7 @@ import { adoptSeen, attentionKind, concernsUser, isWorking, newlyWaiting, type S
 import { projectOf } from './projects.ts';
 import { homeOf, isShut, listed, machineOf, placeOf, saidOfItself, type Home, type Machines, unheard } from './machines.ts';
 import type { MachineLinking, MachineSnapshot } from '../../shared/machines.ts';
-import { changedElsewhere, isWriting, markChanged, newTeamWriter, teamKey, type TeamWriter, withoutPending, writerEnd, writtenBy, writtenTeam } from './team-writer.ts';
+import { changedElsewhere, isDashboardKey, isWriting, markChanged, lastSaid, markDashboards, NEW_AGENT, NEW_AUTOMATION, NEW_DASHBOARD, newTeamWriter, teamKey, type TeamWriter, withoutPending, writerEnd, writtenAgent, writtenAutomation, writtenBy, writtenDashboard, writtenTeam } from './team-writer.ts';
 import { CACHE_PREFERENCES } from '../../shared/cache.ts';
 import { openOut } from '../net/out.ts';
 import { outKey, outSize, outTarget, parseOut, type OutTarget } from './out.ts';
@@ -391,6 +393,12 @@ export interface CommandPostState {
   /** the section whose name is being written in the list */
   namingSection: string | null;
   listHidden: boolean;
+  /** the pages open as tabs beside those of the sessions (page-tabs.ts) */
+  pageTabs: readonly string[];
+  showPageTab: (tab: string) => void;
+  closePageTab: (tab: string) => void;
+  /** the sessions again, in the place of the page over them */
+  showSessions: () => void;
   hideList: (hidden: boolean) => void;
   /** focus mode: the launcher shown as one more window beside the open sessions, rather than in their place */
   launcherOpen: boolean;
@@ -401,13 +409,14 @@ export interface CommandPostState {
   serverLogs: LogEntry[] | null;
   /** a session was asked for: the next unknown one that appears gets selected */
   awaitingNew: boolean;
-  modHere: boolean;
   madeHere: string | null;
   /** the catalogue's mod being installed for the dashboard shown: placed there once it is in the list */
   installHere: string | null;
   modsInstalling: string[];
   modsInMaking: readonly string[];
   teamWriters: Readonly<Record<string, TeamWriter>>;
+  /** an agent of the library written up, to review: nothing holds it yet */
+  agentDraft: Agent | null;
   teamRevisions: Readonly<Record<string, number>>;
   /** what the user has already seen of each session (kept in localStorage) */
   seen: SeenSequences;
@@ -490,8 +499,6 @@ export interface CommandPostState {
   /** opens a mod's window, or brings it to the front */
   openMod: (id: string) => void;
   closeMod: (id: string) => void;
-  /** asks for a new mod: its folder is made and a session starts writing it, opened here */
-  createMod: (text: string) => boolean;
   placedHere: () => void;
   deleteMod: (id: string) => void;
   /** installs a mod of the catalogue; `here`: the dashboard shown takes it once it is there */
@@ -562,7 +569,8 @@ export interface CommandPostState {
   openRecap: (open: boolean) => void;
   saveTeam: (id: string | null, team: TeamInput) => boolean;
   deleteTeam: (id: string) => void;
-  launchTeam: (id: string, task: string, account?: string) => boolean;
+  /** `stays`: the page that launches it follows the run itself, its lead is not shown in its place */
+  launchTeam: (id: string, task: string, account?: string, stays?: boolean) => boolean;
   approveTeamMember: (runId: string, memberId: string, words?: string, go?: false) => void;
   sendBackTeamMember: (runId: string, memberId: string, note: string) => void;
   stopTeamRun: (runId: string) => void;
@@ -646,6 +654,8 @@ export interface CommandPostState {
 
 /** Whether the sessions show as tabs here: as the settings say, on a screen wide enough for several windows. */
 export const tabbed = (s: Pick<CommandPostState, 'tabs'>) => s.tabs.on && canArrange();
+/** Whether the tabs of the sessions are at the top of the page: one window shows them all. */
+export const tabsOnTop = (s: Pick<CommandPostState, 'openIds' | 'columns'>) => s.openIds.length <= 1 && s.columns.flat().every((slot) => modOfSlot(slot) === null);
 
 /** A window's tabs in the order the bar shows them. */
 export function tabsInOrder(s: Pick<CommandPostState, 'preferences' | 'sessions' | 'teams'>, group: readonly string[]) {
@@ -769,6 +779,18 @@ let onStarted: (() => void) | undefined;
 const MAX_SENT = 20;
 const sentTeams = new Map<string, string[]>();
 
+/** The whole answer of the session that writes up an agent: what it ends with is the agent. */
+function readAgent(sessionId: string, events: readonly LoggedEvent[]) {
+  const { teamWriters, agents, sessions, toast } = useSessions.getState();
+  const writer = teamWriters[NEW_AGENT], session = sessions[sessionId];
+  if (!isWriting(writer) || writer.sessionId !== sessionId || !session || isWorking(session) || !events.length) return;
+  const words = t.teams.agents.describe;
+  const fields = writtenAgent(lastSaid(events));
+  const agentDraft = fields && { ...blankAgent(freeAgentName(agents, fields.name)), role: fields.role, prompt: fields.prompt, skills: fields.skills };
+  useSessions.setState({ teamWriters: { ...teamWriters, [NEW_AGENT]: { ...writer, step: agentDraft ? 'done' : 'unchanged' } }, ...(agentDraft ? { agentDraft } : {}) });
+  toast(agentDraft ? 'success' : 'info', agentDraft ? words.created(agentDraft.name) : words.unchanged);
+}
+
 function followTeamWriter(previous: SessionInfo | undefined, session: SessionInfo) {
   const { teamWriters, teams, toast } = useSessions.getState();
   const teamId = writtenBy(teamWriters, previous, session);
@@ -776,11 +798,27 @@ function followTeamWriter(previous: SessionInfo | undefined, session: SessionInf
   const writer = { ...teamWriters[teamId], sessionId: session.id };
   const end = writerEnd(previous, session);
   if (!end) { useSessions.setState({ teamWriters: { ...teamWriters, [teamId]: writer } }); return; }
-  const words = t.teams.describe;
-  const team = writtenTeam(teamId, writer, teams.teams);
-  const step = end === 'failed' ? 'failed' : team ? 'done' : 'unchanged';
+  if (isDashboardKey(teamId)) {
+    const words = t.mods.dashboards;
+    const made = end === 'failed' ? undefined : writtenDashboard(teamId, writer, useSessions.getState().preferences.dashboards ?? []);
+    const step = end === 'failed' ? 'failed' : made ? 'done' : 'unchanged';
+    useSessions.setState({ teamWriters: { ...teamWriters, [teamId]: { ...writer, step, made: made?.id } } });
+    if (made) toast('success', teamId === NEW_DASHBOARD ? words.created(made.name) : words.updated(made.name));
+    else toast(step === 'failed' ? 'error' : 'info', step === 'failed' ? words.failed : words.unchanged);
+    return;
+  }
+  if (teamId === NEW_AGENT) {
+    useSessions.setState({ teamWriters: { ...teamWriters, [teamId]: end === 'failed' ? { ...writer, step: 'failed' } : writer } });
+    if (end === 'failed') toast('error', t.teams.agents.describe.failed);
+    else useSessions.getState().send({ t: 'log', sessionId: session.id, after: 0 });
+    return;
+  }
+  const automation = teamId === NEW_AUTOMATION;
+  const words = automation ? t.automata.board.describe : t.teams.describe;
+  const made = automation ? writtenAutomation(writer, useSessions.getState().triggers.triggers) : writtenTeam(teamId, writer, teams.teams);
+  const step = end === 'failed' ? 'failed' : made ? 'done' : 'unchanged';
   useSessions.setState({ teamWriters: { ...teamWriters, [teamId]: { ...writer, step } } });
-  if (step === 'done' && team) toast('success', teamId ? words.updated(team.name) : words.created(team.name));
+  if (step === 'done' && made) toast('success', teamId && !automation ? t.teams.describe.updated(made.name) : words.created(made.name));
   else toast(step === 'failed' ? 'error' : 'info', step === 'failed' ? words.failed : words.unchanged);
 }
 
@@ -1210,6 +1248,23 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
   newSession: null,
   newSessionSection: null,
   namingSection: null,
+  pageTabs: outTarget ? [] : parsePageTabs(readPreference('pageTabs', [])),
+  showPageTab: (tab) => {
+    const s = get(), mod = modOfTab(tab);
+    if (mod !== null) s.openModPage(mod);
+    else if (tab === 'pipelines') s.openTeams(true);
+    else if (tab === 'automata') s.openAutomata(true);
+    else if (tab === 'dashboards') s.setView('dashboards');
+    else s.openAddons(tab as AddonsPage);
+  },
+  closePageTab: (tab) => {
+    const s = get(), next = pageTabAfter(s.pageTabs, tab), shown = pageTabOf(s) === tab;
+    set({ pageTabs: s.pageTabs.filter((each) => each !== tab) });
+    if (!shown) return;
+    if (next && !s.selectedId) s.showPageTab(next);
+    else s.showSessions();
+  },
+  showSessions: () => { if (selectSessionsCovered(get())) get().setView('focus'); },
   listHidden: readPreference<boolean>('listHidden', false),
   hideList: (hidden) => { writePreference('listHidden', hidden); set({ listHidden: hidden }); },
   launcherOpen: false,
@@ -1223,12 +1278,12 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     const { [sessionId]: _taken, ...returned } = s.returned;
     return { returned };
   }),
-  modHere: false,
   madeHere: null,
   installHere: null,
   modsInstalling: [],
   modsInMaking: [],
   teamWriters: {},
+  agentDraft: null,
   teamRevisions: {},
   seen: readPreference<SeenSequences>('seen', {}),
   send: () => false,
@@ -1380,7 +1435,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         get().openRecap(true);
         break;
       }
-      case 'preferences': set({ ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
+      case 'preferences': set({ teamWriters: markDashboards(s.teamWriters, s.preferences.dashboards ?? [], message.preferences.dashboards ?? []), ...languageState(message.preferences), preferences: message.preferences, roots: message.roots, onboarded: message.onboarded, claudeDefaults: message.claudeDefaults }); break;
       case 'otherApps': set({ otherApps: message }); break;
       case 'rootSuggestions': set({ rootSuggestions: message.suggestions }); break;
       case 'setup': set((s) => ({ setupGit: message.git, setupChecks: s.setupChecks + 1, agentPrograms: message.agents ?? s.agentPrograms })); break;
@@ -1413,6 +1468,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'log': {
+        if (message.before === undefined) readAgent(message.sessionId, message.events);
         const current = s.logs[message.sessionId];
         if (!current) break;
         const known = s.earlier[message.sessionId];
@@ -1570,8 +1626,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
         break;
       }
       case 'modCreated':
-        if (s.modHere) set({ modHere: false, madeHere: message.id, modsInMaking: [...s.modsInMaking, message.id] });
-        else if (s.modsAsked) set({ modsAsked: s.modsAsked - 1, modsInMaking: [...s.modsInMaking, message.id], ...(s.bannerStudio === STUDIO_SENT ? { bannerStudio: message.id } : {}) });
+        if (s.modsAsked) set({ modsAsked: s.modsAsked - 1, modsInMaking: [...s.modsInMaking, message.id], ...(s.bannerStudio === STUDIO_SENT ? { bannerStudio: message.id } : {}) });
         else get().openMod(message.id);
         break;
       case 'modEnv': heardModEnv(message.id, message.env); break;
@@ -1970,11 +2025,6 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     get().undockMod(id);
   },
 
-  createMod: (text) => {
-    if (!get().send({ t: 'createMod', text, background: true })) return false;
-    set({ modHere: true });
-    return true;
-  },
 
   placedHere: () => set({ madeHere: null }),
 
@@ -2007,7 +2057,7 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     s.setView('focus');
     const session = Object.values(s.sessions).find((each) => !each.machine && each.cwd === mod.folder);
     if (session) s.show(session.id);
-    else s.createSession({ cwd: mod.folder, model: s.preferences.model || undefined, permissionMode: s.preferences.permissionMode });
+    else s.createSession({ cwd: mod.folder, model: (s.preferences.defaultProvider ?? 'claude') === 'claude' ? s.preferences.model || undefined : undefined, permissionMode: s.preferences.permissionMode });
   },
 
   openPip: (target) => {
@@ -2167,10 +2217,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     return true;
   },
   deleteTeam: (id) => get().send({ t: 'deleteTeam', id }),
-  launchTeam: (id, task, account) => {
+  launchTeam: (id, task, account, stays) => {
     set({ teamError: null });
     const sent = get().send({ t: 'launchTeam', id, task, ...(account !== undefined ? { account } : {}) });
-    if (sent) { set({ launching: id }); get().openTeams(false); }
+    if (sent && !stays) { set({ launching: id }); get().openTeams(false); }
     return sent;
   },
   approveTeamMember: (runId, memberId, words, go) => get().send({ t: 'approveTeamMember', runId, memberId, ...(go === false ? { go } : {}), ...(words?.trim() ? { words: words.trim() } : {}) }),
@@ -2276,8 +2326,10 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
 
   describeTeam: (teamId, request, options) => {
     if (isWriting(get().teamWriters[teamId])) return false;
-    if (!get().createSession({ ...options, background: 'pipeline' })) return false;
-    set({ teamWriters: { ...get().teamWriters, [teamId]: newTeamWriter(request, get().teams.teams) } });
+    const automation = teamId === NEW_AUTOMATION, dashboard = isDashboardKey(teamId);
+    if (!get().createSession({ ...options, background: automation ? 'automation' : dashboard ? 'dashboard' : 'pipeline' })) return false;
+    const known = automation ? get().triggers.triggers : dashboard ? get().preferences.dashboards ?? [] : get().teams.teams;
+    set({ teamWriters: { ...get().teamWriters, [teamId]: newTeamWriter(request, known) } });
     return true;
   },
   answerTrust: (choice) => {
@@ -2342,3 +2394,9 @@ export const selectOutdatedCount = (state: CommandPostState) => outdatedSessions
 setOfflineText(() => t.git.offline);
 setGitTransport((message) => useSessions.getState().send(message));
 useSessions.subscribe((state, before) => { if (state.connection !== before.connection && state.connection !== 'live') dropWaiting(); });
+
+useSessions.subscribe((state, before) => {
+  const pageTabs = withPageTab(state.pageTabs, pageTabOf(state));
+  if (pageTabs !== state.pageTabs) useSessions.setState({ pageTabs });
+  else if (state.pageTabs !== before.pageTabs) writePreference('pageTabs', state.pageTabs);
+});

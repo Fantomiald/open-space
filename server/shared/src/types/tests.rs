@@ -265,6 +265,13 @@ const PAGE_ONLY: &[&str] = &[
     "ToolRunner",
     "NamedTool",
     "ToolSummary",
+    "TemplateCategory",
+    "AutomationTemplate",
+    "Installed",
+    "PipelineCategory",
+    "PipelineWords",
+    "PipelineTemplate",
+    "PipelineTemplateStep",
 ];
 
 /// Unions of literals that are no word of their own in Rust: each names variants of a tagged enum, or part of a `String`.

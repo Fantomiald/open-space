@@ -3,7 +3,7 @@ import { providerCan, type Effort, type PermissionMode, type TuneChange, agentCl
 import type { Ticket } from '../../shared/tickets.ts';
 import { newSessionProvider } from '../../shared/providers.ts';
 import { useDefaultAccount } from './Accounts.tsx';
-import { defaultFolder, folderName, formatAge, homeRelative } from '../lib/format.ts';
+import { defaultFolder, folderName, formatAge, shortPath } from '../lib/format.ts';
 import { useProjects } from '../state/useProjects.ts';
 import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
@@ -28,7 +28,7 @@ import { useDraft } from './useDraft.ts';
 import { useShortcutText } from './useShortcut.ts';
 import { BrandMark, CleanIcon, CloseIcon, KeepIcon, PlusIcon, SearchIcon, SendIcon, SendUpIcon, InboxIcon, TicketIcon } from './Icons.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
-import { sessionTagHues } from '../design/tag-colors.ts';
+import { tagHue } from '../design/tag-colors.ts';
 import { FolderMenu } from './FolderMenu.tsx';
 import { PlaceMenu } from './PlaceMenu.tsx';
 import { ProviderLogo } from './AgentBadge.tsx';
@@ -92,6 +92,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   const workerStatus = useSessions((s) => homeOf(s, { machine }).workerStatus);
   const claudeFound = useSessions((s) => homeOf(s, { machine }).claude?.found !== false);
   const limited = useSessions((s) => isLimited(s.scope));
+  const defaultAgent = preferences.defaultProvider ?? 'claude';
   const readyAgents = limited ? [] : agentClis(preferences).filter((cli) => workerStatus[cli] === 'ready' && agentOn(cli, preferences));
   // a project picked in the header is where a new session goes, while it is one the sessions may work in
   const { project: header } = useProjects();
@@ -238,7 +239,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
   };
 
   const words = t.composer.launcher;
-  const searched = everywhere ? words.allFolders : homeRelative(cwd);
+  const searched = everywhere ? words.allFolders : shortPath(cwd);
   const quickKeys = useShortcutText('quickSession');
   const branchWords = t.branches.launcher;
   // the branch it will get: with someone asked for, the name the server will give; else the work's part only
@@ -289,7 +290,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
       {/* none to show for a machine not heard from */}
       {(!machine || cwd) && <FolderMenu
         key={machine ?? ''} directories={directories} recent={recent} value={team ? team.cwd : folder} startFolder={team ? team.cwd : startFolder} quickKeys={machine ? '' : quickKeys}
-        onChange={setFolder} disabled={!!team || !!away} title={team ? words.pipelineFolder : why || (repo?.branch ? words.folderOn(homeRelative(cwd), repo.branch) : undefined)}
+        onChange={setFolder} disabled={!!team || !!away} title={team ? words.pipelineFolder : why || (repo?.branch ? words.folderOn(shortPath(cwd), repo.branch) : undefined)}
       />}
     </>
   );
@@ -360,6 +361,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
           {folded && !expanded && sendButton}
         </div>
         {note && <p className="cp-launcher__away" role="status">{note}</p>}
+        {limited && (!folded || expanded) && claudeFound && defaultAgent !== 'claude' && <p className="cp-launcher__away">{words.claudeFromHere(agentName(defaultAgent, preferences))}</p>}
         {folded && !expanded && <button type="button" className="cp-launcher__fab" aria-label={words.label} onClick={() => field.current?.focus()}><PlusIcon /></button>}
 
         {!folded && (
@@ -406,7 +408,7 @@ export function Launcher({ onClose, replacing }: { onClose?: () => void; replaci
                       <span className="cp-resume__title" title={conversation.title}>{title}{site && <span className="cp-resume__site">{site}</span>}</span>
                       <span className="cp-resume__when">
                         {conversation.provider && <span className="cp-resume__agent" role="img" aria-label={agentName(conversation.provider, preferences)} title={agentName(conversation.provider, preferences)}><ProviderLogo provider={conversation.provider} /></span>}
-                        {everywhere && conversation.cwd && <span className="cp-resume__folder" title={homeRelative(conversation.cwd)}>{folderName(conversation.cwd)}</span>}
+                        {everywhere && conversation.cwd && <span className="cp-resume__folder" title={shortPath(conversation.cwd)}>{folderName(conversation.cwd)}</span>}
                         {conversation.tags && <ResumeTags tags={conversation.tags} />}
                         {conversation.archived && <span className="cp-tag cp-resume__archived" title={words.archivedTitle}><KeepIcon />{words.archived}</span>}
                         {formatAge(Date.now() - conversation.updatedAt)}
@@ -459,6 +461,6 @@ function useResumeHeight() {
 
 /** The tags a conversation's session had when it left, as its session showed them. */
 function ResumeTags({ tags }: { tags: readonly string[] }) {
-  const hues = sessionTagHues(tags, useSessions((s) => s.preferences.savedTags));
-  return tags.map((tag, index) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={hues[index]}>{tag}</span>);
+  const saved = useSessions((s) => s.preferences.savedTags);
+  return tags.map((tag) => <span key={tag} className="cp-tag cp-resume__tag" data-hue={tagHue(tag, saved) ?? 'none'}>{tag}</span>);
 }

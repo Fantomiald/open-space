@@ -1,52 +1,41 @@
-//! What the editor draws: the parts on the left, the form, and what the automation will do on the right.
+//! What the editor draws in the panel: what the automation does and when, then all the rest under Advanced.
 
-use rune::{Cursor, Cx, El, ScrollPos, ScrollSpec, Shadow, TextEdit, TextStyle, Tx, col, el, row, text};
-use rune_kit::headless;
-use snowkite_core::help::format::{capitalized, folder_name, home_relative};
-use snowkite_core::protocol::{
-    AccountInfo, AccountsBrowser, ClientMessage, Effort, PermissionMode, Preferences, RunPlace, SpawnedPolicy, Trigger, TriggerInput, TriggerKind, TriggerScript,
-};
+use rune::{Cursor, Cx, El, TextEdit, Tx, col, row, text};
+use snowkite_core::help::format::{capitalized, home_relative};
+use snowkite_core::protocol::{AccountInfo, AccountsBrowser, Effort, PermissionMode, Preferences, RunPlace, SpawnedPolicy, Trigger, TriggerInput, TriggerKind, TriggerScript};
 use snowkite_core::rules::places::{DEFAULT_MAX_LIVE, shared_places};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::triggers::{ALL_PLUGINS, MAX_HOOK_RUNS, no_restrict};
 use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::state::list::labels::{mode_label, models};
-use snowkite_core::state::teams::agents::{agent_name, run_options};
+use snowkite_core::state::teams::agents::run_options;
 use snowkite_core::state::teams::triggers::Schedule;
 use snowkite_core::state::teams::triggers::{SCRIPT_ONLY, folder_choices, schedule_of, starts_changed, with_condition};
 use snowkite_core::words::t;
 
 use super::draft::{Draft, error_words, proposed};
 use super::fields::Text;
-use super::{Ui, counted, create, edit_of, edited, history, kept, keys, schedule, script, send, try_hook, typed};
+use super::{Ui, counted, create, edit_of, edited, history, kept, keys, schedule, script, try_hook, typed};
 use crate::icons::marks::{ChatApp, chat_app};
-use crate::kit::frames;
-use crate::kit::sheet::{self, Around, Reached};
+use crate::kit::sheet;
 use crate::kit::shown::{copy_button, copyable, save_note};
-use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, chosen, digits, dot, icon_button, over, ring, segmented, select, switch};
-use crate::screens::automations::board;
+use crate::kit::{Button, Choice, Field, NumberField, Opt, Tone, chosen, digits, over, ring, segmented, select, switch};
 use crate::screens::automations::board::clock::Clock;
+use crate::screens::automations::board::{self, Tab, shell};
 use crate::screens::menus::{FolderPickerProps, Item, MenuItems, folder_picker, menu_under};
 use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents};
-use crate::screens::shared::sure::{self, Ask};
+use crate::screens::shared::place;
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
-/// What scrolls: the form.
-pub const BODY: &str = "auto-form";
-/// A title above this line, in points from the top of the form, is the one of the part being read.
-const LINE: f32 = 72.0;
 /// The runs at once of a webhook, when it has no number of its own.
 const RUNS: u64 = 3;
-/// In a window no wider than these, what it will do is not shown, then the parts are over the form.
-const ROOMY: f32 = 1120.0;
-const NARROW: f32 = 960.0;
-const MEDIUM: TextStyle = TextStyle { weight: sizes::MEDIUM, ..sizes::BODY };
+/// How many of its next starts are said.
+const NEXTS: usize = 3;
 
 const MODES: [PermissionMode; 4] = [PermissionMode::Auto, PermissionMode::AcceptEdits, PermissionMode::Manual, PermissionMode::Plan];
 const PLACES: [&str; 3] = ["new", "worktree", "same"];
 const SPAWNED: [SpawnedPolicy; 3] = [SpawnedPolicy::Close, SpawnedPolicy::Hide, SpawnedPolicy::Keep];
-const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 /// What a run may do without asking, by the names of the shortcuts (`ALLOW_PRESETS` of `shared/triggers.ts`).
 const PRESETS: [(&str, &[&str]); 6] = [
     ("read", &["Read", "Grep", "Glob"]),
@@ -56,35 +45,6 @@ const PRESETS: [(&str, &[&str]); 6] = [
     ("push", &["Bash(git push *)"]),
     ("pullRequest", &["Bash(gh pr create *)"]),
 ];
-
-/// A part of the form.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Section {
-    #[default]
-    What,
-    When,
-    How,
-    Rules,
-    Restrict,
-    Options,
-}
-
-impl Section {
-    fn id(self) -> &'static str {
-        match self {
-            Self::What => "what",
-            Self::When => "when",
-            Self::How => "how",
-            Self::Rules => "rules",
-            Self::Restrict => "restrict",
-            Self::Options => "options",
-        }
-    }
-
-    fn key(self) -> String {
-        format!("auto-part-{}", self.id())
-    }
-}
 
 /// What the form is drawn from.
 pub struct Form<'a> {
@@ -109,89 +69,19 @@ fn only(input: &TriggerInput) -> bool {
     input.script.as_ref().is_some_and(|script| script.only)
 }
 
-/// The parts there are to fill, in their order.
-fn sections(app: &Snowkite, input: &TriggerInput, exists: bool) -> Vec<Section> {
-    let agentic = agentic(input);
-    let bots = !app.state.teams.automations().messengers.is_empty();
-    let mut parts = vec![Section::What, Section::When];
-    if agentic {
-        parts.push(Section::How);
-    }
-    // the keys a script gets, for one with no session of its own to give them to
-    if agentic || (exists && input.script.is_some()) {
-        parts.push(Section::Rules);
-    }
-    if agentic && provider_can(input.provider.as_deref(), Capability::Restrict) {
-        parts.push(Section::Restrict);
-    }
-    // a script run alone only has its bots to set among the alerts
-    if input.team.is_empty() && (!only(input) || bots) {
-        parts.push(Section::Options);
-    }
-    parts
-}
-
 /// Whether the open editor has the row to try the webhook.
 pub fn may_try(app: &Snowkite) -> bool {
     app.editor.draft().is_some_and(|draft| draft.input.kind == TriggerKind::Webhook && agentic(&draft.input))
-}
-
-/// The form scrolled: the last part whose title is above a line near its top is the one read, the last one at the end.
-fn scrolled(app: &mut Snowkite, at: ScrollPos, tx: &mut Tx) {
-    let Some(parts) = app.editor.draft().map(|draft| sections(app, &draft.input, draft.id.is_some())) else { return };
-    if at.max[1] > 0.0 && at.offset[1] >= at.max[1] - 4.0 {
-        kept(app).at = parts.last().copied().unwrap_or_default();
-        return;
-    }
-    tx.read_presented(BODY, move |app: &mut Snowkite, form, tx: &mut Tx| {
-        let Some(([_, top, ..], _)) = form else { return };
-        kept(app).at = Section::What;
-        for part in parts {
-            tx.read_presented(part.key(), move |app: &mut Snowkite, title, _: &mut Tx| {
-                if title.is_some_and(|([_, y, ..], _)| y <= top + LINE) {
-                    kept(app).at = part;
-                }
-            });
-        }
-    });
-}
-
-/// "claude-opus-5" gives "Opus".
-fn family_of(model: &str) -> String {
-    if model.is_empty() {
-        return "Claude".to_owned();
-    }
-    let lower = model.to_lowercase();
-    capitalized(FAMILIES.into_iter().find(|family| lower.contains(family)).unwrap_or(model))
-}
-
-/// A folder as the page names it.
-fn folder_words(path: &str) -> String {
-    let short = home_relative(path);
-    if short.is_empty() { folder_name(path).to_owned() } else { short }
 }
 
 fn kind_icon(kind: &TriggerKind) -> El {
     if *kind == TriggerKind::Webhook { icons::webhook() } else { icons::clock() }
 }
 
-fn tile(icon: El, theme: &Theme) -> El {
-    let c = &theme.colors;
-    let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-    row().size(28.0, 28.0).center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge).child(icons::sized(icon, sizes::ICON_SM).color(c.text_secondary))
-}
-
-/// A part of the form.
-pub fn part(key: &str, name: &str, note: Option<&str>, rows: Vec<El>, theme: &Theme) -> El {
-    let around = Around { note: note.map(str::to_owned), ..Around::default() };
-    sheet::group_with(key, Some(name), around, sheet::rows(rows, theme), theme).key(key.to_owned()).role("region").label(name.to_owned())
-}
-
-/// Rows with a hairline between them.
-pub fn lined(rows: Vec<El>, theme: &Theme) -> Vec<El> {
-    let last = rows.len().saturating_sub(1);
-    let line = |row: El, at: usize| if at < last { row.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.tint_1) } else { row };
-    rows.into_iter().enumerate().map(|(at, row)| line(row, at)).collect()
+/// A group of the panel.
+fn part(name: &str, count: Option<&str>, rows: Vec<El>, theme: &Theme) -> El {
+    let count = count.map(|count| text(count.to_owned()).font(sizes::SMALL).color(theme.colors.text_muted));
+    place::panel_part(name, count, sheet::rows(rows, theme), theme)
 }
 
 /// A setting: its title, what it does, and its control beside them or, `wide`, under them.
@@ -227,15 +117,14 @@ pub fn editor(app: &Snowkite, draft: &Draft, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let trigger = draft.id.as_ref().and_then(|id| app.state.teams.automations().triggers.iter().find(|trigger| trigger.id == *id));
     let mut form = Form { app, ui: &app.editor.ui, input: &draft.input, theme, clock: Clock::at(app, app.editor.now), draft, trigger, layer: vec![] };
-    let parts = sections(app, form.input, trigger.is_some());
-    let width = cx.window_width();
-    let body = form.body(&parts, cx);
-    let steps = form.steps(&parts, width <= NARROW, width > ROOMY);
-    let editing = col().key("editor-main").grow(1.0).min_w(0.0).min_h(0.0).child(body);
-    let parts = if width <= NARROW { col().child(steps).child(editing.w_full()) } else { row().child(steps).child(editing.h_full()) };
-    let parts = parts.w_full().grow(1.0).min_h(0.0).children((width > ROOMY).then(|| form.preview()));
-    let page = col().w_full().h_full().min_h(0.0).child(form.head()).child(parts);
-    over(page, form.layer)
+    let tab = board::tab(app);
+    let mut body: Vec<El> = form.problem().into_iter().collect();
+    body.extend(if tab == Tab::Advanced { form.advanced(cx) } else { form.settings(cx) });
+    let note = trigger.map(|_| save_note("auto-saved", &draft.status(app.state.teams.trigger_error()), draft.just_saved(), theme));
+    let words = &t().automata.triggers;
+    let cancel = Button::new("auto-cancel", words.cancel_new).tone(Tone::Quiet).on_press(super::cancel).build(theme);
+    let create = Button::new("auto-create", words.create).tone(Tone::Primary).busy(draft.is_asked()).on_press(create).build(theme);
+    over(shell(app, trigger, tab, note, vec![cancel, create], body), form.layer)
 }
 
 impl Form<'_> {
@@ -270,173 +159,74 @@ impl Form<'_> {
         switch(key, label, on).on_change(move |app: &mut Snowkite, on, tx| edited(app, |input| set(input, on), tx)).build(self.theme)
     }
 
-    fn title(&self, section: Section) -> &'static str {
+    /// Why it cannot be created or saved.
+    fn problem(&self) -> Option<El> {
+        let c = &self.theme.colors;
+        let why = self.draft.problem.clone().or_else(|| self.app.state.teams.trigger_error().map(|error| error_words(error).to_owned()))?;
+        let why = text(why).font(sizes::BODY).color(c.error).wrap().w_full();
+        let ground = row().key("auto-problem").w_full().px(12.0).py(8.0).radius(sizes::RADIUS_MD).fill(c.error_soft).border(1.0, c.error);
+        Some(col().w_full().pt(16.0).child(ground.role("alert").child(why)))
+    }
+
+    /// What it is, when it starts, what it does and with what.
+    fn settings(&mut self, cx: &mut Cx<Snowkite>) -> Vec<El> {
+        let theme = self.theme;
+        let fields = &t().automata.triggers.fields;
         let groups = &t().automata.triggers.groups;
-        match section {
-            Section::What => groups.what,
-            Section::When => groups.when,
-            Section::How => groups.how,
-            Section::Rules if !agentic(self.input) => t().automata.triggers.fields.keys,
-            Section::Rules => groups.rules,
-            Section::Restrict => groups.restrict,
-            Section::Options => groups.options,
+        let name = self.field(Text::Name, fields.name, |field| field.placeholder(fields.name_placeholder)).min_h(34.0).fill(theme.block);
+        let what = match &self.input.script {
+            Some(script) if script.only => sheet::rows(self.script(script, cx), theme),
+            _ => {
+                let (title, placeholder) = if self.input.team.is_empty() { (fields.prompt, fields.prompt_placeholder) } else { (fields.task, fields.task_placeholder) };
+                self.field(Text::Prompt, title, |field| field.placeholder(placeholder).rows(5, 18)).py(4.0).fill(theme.block)
+            }
+        };
+        let kind = self.kind();
+        vec![
+            place::panel_part(fields.name, None, name, theme),
+            place::panel_part(groups.when, Some(kind), sheet::rows(self.when(), theme), theme),
+            place::panel_part(groups.what, None, what, theme),
+            part(groups.with, None, self.with(cx), theme),
+        ]
+    }
+
+    /// The rest, each part only where it means something.
+    fn advanced(&mut self, cx: &mut Cx<Snowkite>) -> Vec<El> {
+        let (theme, input) = (self.theme, self.input);
+        let groups = &t().automata.triggers.groups;
+        let mut all = vec![part(groups.start, None, self.start(), theme)];
+        if agentic(input) {
+            all.push(part(groups.how, None, self.how(), theme));
         }
+        let caps = self.caps();
+        if !caps.is_empty() {
+            all.push(part(groups.caps, None, caps, theme));
+        }
+        if !only(input) {
+            all.push(part(groups.condition, None, self.condition(cx), theme));
+        }
+        let rules = self.rules();
+        if !rules.is_empty() {
+            all.push(part(groups.rules, None, rules, theme));
+        }
+        if agentic(input) && provider_can(input.provider.as_deref(), Capability::Restrict) {
+            let off = &input.restrict;
+            let count = off.plugins.len() + off.mcp_servers.len() + off.claude_md.len() + off.skills.len() + off.tools.len() + usize::from(off.auto_memory_off);
+            let count = (count > 0).then(|| (t().automata.board.editor.off)(count as f64));
+            all.push(part(groups.restrict, count.as_deref(), self.restrict(), theme));
+        }
+        // a script run alone only has its bots to set among the alerts
+        let options = if input.team.is_empty() { self.options() } else { vec![] };
+        if !options.is_empty() {
+            all.push(part(groups.options, None, options, theme));
+        }
+        all.extend(self.trigger.and_then(|trigger| history::panel(self, &trigger.id)));
+        all
     }
 
     /// The pipeline it starts, while it is there.
     fn team(&self) -> Option<&str> {
         self.app.state.teams.pipelines().teams.iter().find(|team| team.id == self.input.team).map(|team| team.input.name.as_str())
-    }
-
-    /// The agent and the model of its session.
-    fn runs_on(&self) -> String {
-        let input = self.input;
-        match &input.provider {
-            Some(provider) => [agent_name(provider, self.preferences()), input.model.clone()].into_iter().filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "),
-            None => {
-                let usual = self.preferences().and_then(|preferences| preferences.model.as_deref()).filter(|model| !model.is_empty()).unwrap_or("Claude");
-                family_of(if input.model.is_empty() { usual } else { &input.model })
-            }
-        }
-    }
-
-    /// What a part says of itself in the list of parts.
-    fn summary(&self, section: Section) -> String {
-        let (input, words, state) = (self.input, &t().automata.board, self.app.state.teams.automations());
-        let joined = |parts: Vec<String>, with: &str| parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(with);
-        match section {
-            Section::What => {
-                let place = if input.team.is_empty() { folder_words(&input.cwd) } else { self.team().unwrap_or_default().to_owned() };
-                joined(vec![input.name.trim().to_owned(), place], ", ")
-            }
-            Section::When => self.clock.schedule(input),
-            Section::How => joined(vec![self.runs_on(), input.effort.as_str().to_owned(), mode_label(input.permission_mode.clone(), true).to_owned()], " · "),
-            Section::Rules if !agentic(input) => self.trigger.map_or_else(String::new, |trigger| {
-                let linked = state.links.get(&trigger.id).into_iter().flatten().map(|link| link.name.clone());
-                linked.chain(state.keys.get(&trigger.id).into_iter().flatten().cloned()).collect::<Vec<_>>().join(", ")
-            }),
-            Section::Rules => (words.detail.tools_count)(input.allowed_tools.len() as f64),
-            Section::Restrict => {
-                let off = &input.restrict;
-                let count = off.plugins.len() + off.mcp_servers.len() + off.claude_md.len() + off.skills.len() + off.tools.len() + usize::from(off.auto_memory_off);
-                if count == 0 { words.editor.nothing_off.to_owned() } else { (words.editor.off)(count as f64) }
-            }
-            Section::Options => {
-                let bots: Vec<&str> = state.messengers.iter().filter(|bot| input.messengers.contains(&bot.id)).map(|bot| bot.name.as_str()).collect();
-                if bots.is_empty() { words.editor.nobody.to_owned() } else { bots.join(", ") }
-            }
-        }
-    }
-
-    /// The parts, each with what is chosen in it.
-    fn steps(&self, parts: &[Section], narrow: bool, roomy: bool) -> El {
-        let c = &self.theme.colors;
-        let reached = parts.iter().position(|part| *part == self.ui.at).unwrap_or_default();
-        let steps = parts.iter().copied().enumerate().map(|(at, part)| {
-            let (on, done) = (part == self.ui.at, self.trigger.is_none() && at < reached);
-            let reached = match (done, on) {
-                (true, _) => Reached::Done,
-                (_, true) => Reached::Now,
-                _ => Reached::Later,
-            };
-            let mark = sheet::step_mark(at + 1, reached, self.theme);
-            let (title, said) = (self.title(part), self.summary(part));
-            let said = if said.is_empty() { "-".to_owned() } else { said };
-            let mut words = col().min_w(0.0).gap(1.0).child(text(title).font(MEDIUM).color(c.text).truncate());
-            if !narrow {
-                words = words.grow(1.0).child(text(said.clone()).key("words").font(sizes::CAPTION).color(c.text_muted).truncate());
-            }
-            let body = row()
-                .key(format!("auto-step-{}", part.id()))
-                .min_h(if narrow { 36.0 } else { 44.0 })
-                .px(if narrow { 6.0 } else { 8.0 })
-                .py(6.0)
-                .gap(if narrow { 6.0 } else { 10.0 })
-                .items_center();
-            let body = if narrow { body } else { body.w_full() };
-            let body = body.radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus).child(mark).child(words.a11y_hidden());
-            let body = if on { body.fill(c.tint_2) } else { body.hover_fill(c.tint_1) };
-            let go = move |app: &mut Snowkite, tx: &mut Tx| {
-                kept(app).at = part;
-                tx.scroll_key_to(part.key(), 0.0);
-            };
-            let button = headless::Button::new(body.help_when_descendant_truncated("words", said.clone(), None)).label(title).description(said).on_press(go).build();
-            if on { button.current(rune::Current::True) } else { button }
-        });
-        let list = if narrow { row().w_full().padding(4.0).scroll_x() } else { col().w_full().h_full().padding(8.0).scroll(ScrollSpec::default()) };
-        let list = list.key("auto-steps").gap(2.0).role("navigation").label(t().automata.board.detail.tabs.settings).children(steps.collect::<Vec<_>>());
-        let ground = col().key("editor-steps").child(list);
-        if narrow {
-            ground.w_full().border_sides([0.0, 0.0, 1.0, 0.0], c.tint_2)
-        } else {
-            ground.w(if roomy { 224.0 } else { 192.0 }).h_full().min_h(0.0).border_sides([0.0, 1.0, 0.0, 0.0], c.tint_2)
-        }
-    }
-
-    fn head(&self) -> El {
-        let c = &self.theme.colors;
-        let words = &t().automata.board.editor;
-        let back = icon_button("auto-back", words.back, icons::back()).on_press(|app: &mut Snowkite, _: &mut Tx| board::edit(app, None));
-        let name = match self.trigger {
-            Some(trigger) if trigger.input.name.is_empty() => words.untitled,
-            Some(trigger) => &trigger.input.name,
-            None => words.add,
-        };
-        let name =
-            text(name.to_owned()).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).truncate().shrink().role("heading").help_when_truncated(name.to_owned());
-        let error = self.app.state.teams.trigger_error();
-        let note = self.trigger.map(|_| save_note("auto-saved", &self.draft.status(error), self.draft.just_saved(), self.theme));
-        let line = frames::page_head("auto-head", self.theme).pl(8.0);
-        line.child(back.build(self.theme))
-            .children(self.trigger.map(|trigger| board::trigger_tile(self.app, trigger, 28.0, c.text_secondary, None)))
-            .child(name)
-            .child(el().grow(1.0))
-            .children(note)
-            .children(self.actions())
-    }
-
-    /// What is done with it, whole.
-    fn actions(&self) -> Vec<El> {
-        let words = &t().automata.triggers;
-        let Some(trigger) = self.trigger else {
-            let cancel = Button::new("auto-cancel", words.cancel_new).on_press(super::cancel).build(self.theme);
-            return vec![cancel, Button::new("auto-create", words.create).tone(Tone::Primary).busy(self.draft.is_asked()).on_press(create).build(self.theme)];
-        };
-        let id = trigger.id.clone();
-        let act = move |app: &mut Snowkite, tx: &mut Tx| {
-            kept(app).removing = true;
-            send(app, &ClientMessage::DeleteTrigger { id: id.clone() }, tx);
-        };
-        let ask = Ask::new((t().common.sure.delete)(&self.input.name), t().common.sure.delete_yes).said(t().common.sure.automation);
-        vec![sure::bin("auto-remove", words.remove, ask, act, self.theme)]
-    }
-
-    fn body(&mut self, parts: &[Section], cx: &mut Cx<Snowkite>) -> El {
-        let c = &self.theme.colors;
-        let problem = self.draft.problem.clone().or_else(|| self.app.state.teams.trigger_error().map(|error| error_words(error).to_owned()));
-        let mut body: Vec<El> = Vec::new();
-        for part in parts.iter().copied() {
-            let rows = match part {
-                Section::What => self.what(cx),
-                Section::When => self.when(),
-                Section::How => self.how(),
-                Section::Rules => self.rules(),
-                Section::Restrict => self.restrict(),
-                Section::Options => self.options(),
-            };
-            let title = self.title(part);
-            body.push(self::part(&part.key(), title, None, rows, self.theme));
-        }
-        body.extend(self.trigger.and_then(|trigger| history::panel(self, &trigger.id)));
-        let problem = problem.map(|why| {
-            let why = text(why).font(sizes::BODY).color(c.error).wrap().w_full();
-            let ground = row().key("auto-problem").w_full().px(12.0).py(8.0).radius(sizes::RADIUS_MD).fill(c.error_soft).border(1.0, c.error);
-            // outside what scrolls: it stays in sight, and nothing moves under the pointer
-            col().w_full().px(24.0).pt(12.0).child(ground.role("alert").child(why))
-        });
-        let form = col().key(BODY).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).on_scroll_offset_state(scrolled);
-        let sheet = col().w_full().px(24.0).pb(48.0).items_center().child(col().w_full().max_w(sheet::COLUMN).children(body));
-        col().w_full().grow(1.0).min_h(0.0).children(problem).child(form.child(sheet))
     }
 
     fn folder(&self, key: &'static str, own: bool, placeholder: String, cx: &mut Cx<Snowkite>) -> El {
@@ -464,15 +254,13 @@ impl Form<'_> {
         folder_picker(self.app, key, edit, props, if own { own_folder } else { script_folder }, put, cx)
     }
 
-    fn what(&mut self, cx: &mut Cx<Snowkite>) -> Vec<El> {
+    /// What it starts, where, and on which agent.
+    fn with(&mut self, cx: &mut Cx<Snowkite>) -> Vec<El> {
         let words = &t().automata.triggers;
         let fields = &words.fields;
         let (theme, input) = (self.theme, self.input);
         let (only, piped) = (only(input), !input.team.is_empty());
         let mut rows = Vec::new();
-        let name = self.field(Text::Name, fields.name, |field| field.placeholder(fields.name_placeholder));
-        rows.push(Row::new("name", fields.name, fields.name_hint).build(sized(sheet::CONTROL, name), theme));
-
         let mut options = vec![Opt::new("", fields.a_session)];
         if piped && self.team().is_none() {
             options.push(Opt::new(&input.team, words.errors.team));
@@ -488,21 +276,23 @@ impl Form<'_> {
 
         if !piped {
             let root = home_relative(self.app.state.store.home(None).roots.first().map_or("", String::as_str));
-            rows.push(Row::wide("folder", fields.folder, fields.folder_hint).build(self.folder("auto-folder", true, root, cx), theme));
+            rows.push(Row::new("folder", fields.folder, "").build(sized(sheet::CONTROL, self.folder("auto-folder", true, root, cx)), theme));
         }
-        if !only {
-            let (title, hint, placeholder) =
-                if piped { (fields.task, fields.task_hint, fields.task_placeholder) } else { (fields.prompt, fields.prompt_hint, fields.prompt_placeholder) };
-            rows.push(Row::wide("prompt", title, hint).build(self.field(Text::Prompt, title, |field| field.placeholder(placeholder).rows(3, 16)), theme));
-            let condition = switch("auto-condition", fields.condition, input.script.is_some()).on_change(|app: &mut Snowkite, on, tx| {
-                let folder = proposed(&app.state);
-                edited(app, |input| input.script = with_condition(input, on, &folder), tx);
-            });
-            rows.push(Row::new("condition", fields.condition, fields.condition_hint).build(condition.build(theme), theme));
+        if agentic(input) {
+            rows.extend(self.agent());
         }
-        if let Some(script) = &input.script {
-            rows.extend(self.script(script, cx));
-        }
+        rows
+    }
+
+    /// A script run before anything starts.
+    fn condition(&mut self, cx: &mut Cx<Snowkite>) -> Vec<El> {
+        let fields = &t().automata.triggers.fields;
+        let condition = switch("auto-condition", fields.condition, self.input.script.is_some()).on_change(|app: &mut Snowkite, on, tx| {
+            let folder = proposed(&app.state);
+            edited(app, |input| input.script = with_condition(input, on, &folder), tx);
+        });
+        let mut rows = vec![Row::new("condition", fields.condition, fields.condition_hint).build(condition.build(self.theme), self.theme)];
+        rows.extend(self.input.script.as_ref().map(|script| self.script(script, cx)).into_iter().flatten());
         rows
     }
 
@@ -542,12 +332,10 @@ impl Form<'_> {
         Some(row.build(number.build(self.theme), self.theme))
     }
 
-    fn when(&mut self) -> Vec<El> {
-        let words = &t().automata.triggers;
-        let fields = &words.fields;
-        let (theme, input) = (self.theme, self.input);
-        let hooked = input.kind == TriggerKind::Webhook;
-        let mut rows = Vec::new();
+    /// On a schedule, or called by another program.
+    fn kind(&self) -> El {
+        let fields = &t().automata.triggers.fields;
+        let hooked = self.input.kind == TriggerKind::Webhook;
         let kinds = vec![Choice::new("cron", fields.cron).icon(icons::clock()), Choice::new("webhook", fields.webhook).icon(icons::webhook())];
         let kinds = segmented("auto-kind", fields.kind, kinds, Some(usize::from(hooked))).on_choose(|app: &mut Snowkite, at, tx| {
             edited(
@@ -567,16 +355,34 @@ impl Form<'_> {
             let custom = app.editor.draft().is_some_and(|draft| schedule_of(&draft.input.cron) == Schedule::Custom);
             kept(app).custom = custom;
         });
-        rows.push(Row::new("kind", fields.kind, fields.kind_hint).build(kinds.build(theme), theme));
+        kinds.build(self.theme)
+    }
 
-        if !hooked {
-            let next = match self.clock.next(input, self.clock.now) {
-                None => fields.schedule_hint.to_owned(),
-                Some(None) => fields.no_next.to_owned(),
-                Some(Some(at)) => (fields.next)(&format!("{} {}", self.clock.long_day(at), self.clock.time(at))),
-            };
-            let schedule = schedule::field(self);
-            rows.push(Row::wide("schedule", fields.schedule, &next).build(schedule, theme));
+    fn when(&mut self) -> Vec<El> {
+        let fields = &t().automata.triggers.fields;
+        let (theme, input) = (self.theme, self.input);
+        if input.kind == TriggerKind::Webhook {
+            return self.hook();
+        }
+        let next = match self.clock.next(input, self.clock.now) {
+            None => fields.schedule_hint.to_owned(),
+            Some(None) => fields.no_next.to_owned(),
+            Some(Some(_)) => {
+                let starts = self.clock.nexts(input, NEXTS).into_iter().map(|at| format!("{} {}", self.clock.short_weekday(at), self.clock.time(at)));
+                format!("{}: {}", t().automata.board.editor.nexts, starts.collect::<Vec<_>>().join(", "))
+            }
+        };
+        let schedule = schedule::field(self);
+        let next = digits(text(next).key("auto-nexts").font(sizes::SMALL).color(theme.colors.text_muted).wrap().w_full());
+        vec![col().key("setting-schedule").w_full().px(sheet::BLOCK_SIDE).py(14.0).gap(10.0).child(schedule).child(next)]
+    }
+
+    /// How it starts, besides when.
+    fn start(&self) -> Vec<El> {
+        let fields = &t().automata.triggers.fields;
+        let (theme, input) = (self.theme, self.input);
+        let mut rows = Vec::new();
+        if input.kind != TriggerKind::Webhook {
             let catch_up = self.switch("auto-catch-up", fields.catch_up, input.catch_up, |input, on| input.catch_up = on);
             rows.push(Row::new("catch-up", fields.catch_up, fields.catch_up_hint).build(catch_up, theme));
         }
@@ -585,13 +391,23 @@ impl Form<'_> {
         if agentic(input) {
             rows.push(self.run_in());
             rows.push(self.spawned());
-        } else {
-            // a pipeline or a script has no time cap: the number stands with what starts it
-            rows.extend(self.at_once());
         }
-        if hooked {
-            rows.extend(self.hook());
+        rows
+    }
+
+    /// What stops its runs, and how many work at once.
+    fn caps(&self) -> Vec<El> {
+        let fields = &t().automata.triggers.fields;
+        let mut rows = Vec::new();
+        if agentic(self.input) {
+            for (what, key, title, hint) in
+                [(Text::MaxCost, "max-cost", fields.max_cost, fields.max_cost_hint), (Text::MaxMinutes, "max-minutes", fields.max_minutes, fields.max_minutes_hint)]
+            {
+                let number = self.field(what, title, |field| field.placeholder(fields.no_cap));
+                rows.push(Row::new(key, title, hint).build(sized(88.0, number), self.theme));
+            }
         }
+        rows.extend(self.at_once());
         rows
     }
 
@@ -657,7 +473,8 @@ impl Form<'_> {
         rows
     }
 
-    fn how(&mut self) -> Vec<El> {
+    /// Who does the work, and with which model.
+    fn agent(&mut self) -> Vec<El> {
         let fields = &t().automata.triggers.fields;
         let (theme, input, app) = (self.theme, self.input, self.app);
         let store = &app.state.store;
@@ -680,6 +497,20 @@ impl Form<'_> {
             rows.push(Row::new("agent", fields.agent, fields.agent_hint).build(sized(sheet::CONTROL, agent), theme));
         }
 
+        let model = self.model();
+        let hint = if provider.is_some() { fields.agent_model_hint } else { "" };
+        rows.push(Row::new("model", fields.model, hint).build(sized(sheet::CONTROL, model), theme));
+
+        rows
+    }
+
+    /// How its session works, besides its agent and its model.
+    fn how(&mut self) -> Vec<El> {
+        let fields = &t().automata.triggers.fields;
+        let (theme, input, app) = (self.theme, self.input, self.app);
+        let store = &app.state.store;
+        let provider = input.provider.as_deref();
+        let mut rows = Vec::new();
         let roles = app.state.teams.roles_in(input.cwd.trim());
         let mut options = vec![Opt::new("", fields.no_role)];
         if !input.role.is_empty() && !roles.iter().any(|role| role.name == input.role) {
@@ -692,10 +523,6 @@ impl Form<'_> {
         let role = self.select("auto-role", fields.role, options, &input.role, |app, role, tx| edited(app, |input| role.clone_into(&mut input.role), tx));
         let hint = if provider_can(provider, Capability::Roles) { fields.role_hint } else { fields.role_agent_note };
         rows.push(Row::new("role", fields.role, hint).build(sized(sheet::CONTROL, role), theme));
-
-        let model = self.model();
-        let hint = if provider.is_some() { fields.agent_model_hint } else { fields.model_hint };
-        rows.push(Row::new("model", fields.model, hint).build(sized(sheet::CONTROL, model), theme));
 
         let (efforts, _) = run_options(store, provider);
         if !efforts.is_empty() {
@@ -726,13 +553,6 @@ impl Form<'_> {
             let title = t().common.accounts.session;
             rows.push(Row::new("account", title, fields.account_hint).build(sized(sheet::CONTROL, self.account(accounts)), theme));
         }
-        for (what, key, title, hint) in
-            [(Text::MaxCost, "max-cost", fields.max_cost, fields.max_cost_hint), (Text::MaxMinutes, "max-minutes", fields.max_minutes, fields.max_minutes_hint)]
-        {
-            let number = self.field(what, title, |field| field.placeholder(fields.no_cap));
-            rows.push(Row::new(key, title, hint).build(sized(88.0, number), theme));
-        }
-        rows.extend(self.at_once());
         rows
     }
 
@@ -838,7 +658,11 @@ impl Form<'_> {
                 rows.push(Row::wide("may-start", fields.may_start, fields.may_start_hint).build(Self::presets("auto-may-start", fields.may_start, others), theme));
             }
         }
-        if let Some(trigger) = self.trigger {
+        if input.kind == TriggerKind::Webhook && !input.team.is_empty() {
+            let choices = self.switch("auto-launch-choices", fields.launch_choices, input.launch_choices, |input, on| input.launch_choices = on);
+            rows.push(Row::new("launch-choices", fields.launch_choices, fields.launch_choices_hint).build(choices, theme));
+        }
+        if let Some(trigger) = self.trigger.filter(|_| agentic(input) || input.script.is_some()) {
             let hint = if agentic(input) { fields.keys_hint } else { fields.keys_script_hint };
             rows.push(Row::wide("keys", fields.keys, hint).build(keys::panel(self, &trigger.id), theme));
         }
@@ -889,69 +713,6 @@ impl Form<'_> {
             rows.push(Row::new("remote", fields.remote, fields.remote_hint).build(remote, theme));
         }
         rows
-    }
-
-    /// What it will do, as the board will show it.
-    fn preview(&self) -> El {
-        let c = &self.theme.colors;
-        let (input, clock) = (self.input, &self.clock);
-        let words = &t().automata.board;
-        let (editor, detail) = (&words.editor, &words.detail);
-        let nexts = clock.nexts(input, 3);
-        let name = Some(input.name.trim()).filter(|name| !name.is_empty()).unwrap_or(editor.untitled);
-        let small = |words: String| text(words).font(sizes::SMALL).color(c.text_muted).truncate();
-        let edge = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: c.tint_2, inset: true };
-        let icon = if input.team.is_empty() { kind_icon(&input.kind) } else { icons::pipeline() };
-        let mut line = row().key("auto-preview-row").w_full().pl(8.0).pr(10.0).py(8.0).gap(10.0).items_center().radius(sizes::RADIUS_MD).fill(c.node).box_shadow(edge);
-        let said = col().grow(1.0).min_w(0.0).gap(1.0).child(text(name.to_owned()).font(MEDIUM).color(c.text).truncate()).child(small(clock.schedule(input)));
-        line = line.child(tile(icon, self.theme)).child(said);
-        if let Some(&first) = nexts.first() {
-            line = line.child(col().gap(1.0).items_end().child(digits(text(clock.time(first)).font(MEDIUM).color(c.text))).child(small(clock.day(first))));
-        }
-
-        let caps = [(input.max_minutes > 0).then(|| format!("{} min", input.max_minutes)), (input.max_cost > 0.0).then(|| format!("{} $", input.max_cost))];
-        let caps = caps.into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        let starts = if only(input) {
-            detail.a_script.to_owned()
-        } else if input.team.is_empty() {
-            (detail.session)(&self.runs_on())
-        } else {
-            self.team().unwrap_or(t().automata.triggers.errors.team).to_owned()
-        };
-        let mut facts = vec![(detail.launches, starts, false)];
-        if input.team.is_empty() {
-            let folder = folder_words(&input.cwd);
-            facts.push((detail.folder, if folder.is_empty() { "-".to_owned() } else { folder }, true));
-        }
-        if agentic(input) {
-            facts.push((detail.mode, mode_label(input.permission_mode.clone(), true).to_owned(), false));
-        }
-        let cap = match input.script.as_ref().filter(|script| script.only) {
-            Some(script) => format!("{} min", script.script.minutes),
-            None if caps.is_empty() => detail.no_cap.to_owned(),
-            None => caps,
-        };
-        facts.push((detail.cap, cap, false));
-        let facts = facts.into_iter().map(|(name, said, code)| {
-            let font = if code { sizes::SMALL.mono() } else { sizes::SMALL };
-            let said = text(said.clone()).font(font).color(c.text).truncate().shrink().help_when_truncated(said);
-            row().w_full().min_h(32.0).gap(16.0).items_center().justify_between().child(text(name).font(sizes::SMALL).color(c.text_muted)).child(said)
-        });
-
-        let group = |title: &str, inside: El| frames::beside_group(Some(title), None, [inside], self.theme);
-        let mut body = col().key("auto-preview").w_full().h_full().role("complementary").label(editor.preview).scroll(ScrollSpec::default());
-        body = body.child(group(editor.preview, line)).child(group(editor.what, col().w_full().children(lined(facts.collect(), self.theme))));
-        if !nexts.is_empty() {
-            let list = nexts.iter().map(|&at| {
-                let said = digits(text(format!("{}, {}", capitalized(&clock.short_weekday(at)), clock.time(at))).font(sizes::SMALL).color(c.text_secondary));
-                row().role("listitem").gap(8.0).items_center().child(dot(c.tint_4)).child(said)
-            });
-            body = body.child(group(editor.nexts, col().w_full().gap(6.0).role("list").label(editor.nexts).children(list.collect::<Vec<_>>())));
-        }
-        if input.kind == TriggerKind::Webhook {
-            body = body.child(text(t().automata.triggers.by_hook).font(sizes::SMALL).color(c.text_muted).wrap().padding(16.0));
-        }
-        frames::beside(body, frames::BESIDE, self.theme).key("editor-preview")
     }
 }
 

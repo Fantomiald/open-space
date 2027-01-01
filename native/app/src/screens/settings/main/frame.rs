@@ -7,8 +7,9 @@ use snowkite_core::help::format::Locale;
 use snowkite_core::protocol::{AppUpdate, ClientMessage, SessionState};
 use snowkite_core::rules::search::matches_all;
 use snowkite_core::state::desk::SettingsSection;
-use snowkite_core::state::list::settings_index::{SettingEntry, row_shown, setting_entries};
+use snowkite_core::state::list::settings_index::{SettingEntry, is_of_claude_code, row_shown, setting_entries};
 use snowkite_core::state::store::scope::{can, is_limited};
+use snowkite_core::state::teams::agents::claude_found;
 use snowkite_core::words::{server_on_windows, t};
 
 use super::look::{self, BLOCK_SIDE, NARROW, PHONE};
@@ -189,7 +190,16 @@ pub fn matches(app: &Snowkite) -> Option<Vec<SettingEntry>> {
         return None;
     }
     let entries = setting_entries(app.state.store.scope(), cfg!(target_os = "macos"), server_on_windows()).into_iter();
-    Some(entries.filter(|entry| !NOT_HERE.contains(&entry.row) && matches_all(&format!("{} {} {}", entry.label, entry.section_label, entry.words), query)).collect())
+    let claude = claude_found(&app.state.store);
+    Some(
+        entries
+            .filter(|entry| {
+                (claude || !is_of_claude_code(entry.row))
+                    && !NOT_HERE.contains(&entry.row)
+                    && matches_all(&format!("{} {} {}", entry.label, entry.section_label, entry.words), query)
+            })
+            .collect(),
+    )
 }
 
 pub fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {

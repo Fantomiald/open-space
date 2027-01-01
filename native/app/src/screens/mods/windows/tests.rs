@@ -373,7 +373,7 @@ fn as_a_page_it_takes_the_room_and_the_others_wait_loaded() {
     bench.float("coins");
     bench.act(|desk| desk.open_mod_page(Some("clock")));
     let [x, y, w, h] = bench.rect("mod-clock");
-    assert!(x > 40.0 && x + w > 1480.0 && y < 40.0 && h > 850.0, "{x} {y} {w} {h}");
+    assert!(x > 40.0 && x + w > 1480.0 && y <= 40.0 && h > 850.0, "{x} {y} {w} {h}");
     assert_eq!((bench.rt.native_views().len(), bench.rt.state.mod_windows.pages.count()), (1, 2));
     assert!(!bench.drawn("mod-clock-edge-se"));
     bench.press("mod-clock-close");
@@ -593,7 +593,7 @@ fn the_page_of_a_mod_being_made_is_drawn_as_small_as_its_card() {
 
 fn with_settings() -> Bench {
     let env = json!({ "env": [{ "name": "TOKEN", "label": "Of your account" }], "envSet": ["TOKEN", "EXTRA"], "refresh": 300 });
-    let mut bench = Bench::sized((1500.0, 1400.0), json!([a_mod("clock", env)]));
+    let mut bench = Bench::sized((1500.0, 2200.0), json!([a_mod("clock", env)]));
     bench.rt.window_focus(true);
     bench.act(|desk| desk.open_mod_settings(Some("clock")));
     bench
@@ -602,10 +602,12 @@ fn with_settings() -> Bench {
 #[test]
 fn the_settings_send_what_was_changed_and_keep_the_variables_given() {
     let mut bench = with_settings();
-    assert!(bench.says("Clock settings") && bench.says("Of your account") && bench.says("EXTRA"));
+    assert!(bench.says("Clock settings"));
     // the name has the keyboard
     bench.types("!");
     bench.press("mod-icon-star");
+    bench.press("mod-set-tab-advanced");
+    assert!(bench.says("Of your account") && bench.says("EXTRA"));
     bench.press("mod-set-pace-trigger");
     bench.press("mod-set-pace-option-60");
     bench.press("mod-set-save");
@@ -640,6 +642,7 @@ fn a_mod_changed_elsewhere_does_not_write_over_what_is_typed() {
 #[test]
 fn a_bad_variable_name_is_said_and_nothing_is_saved() {
     let mut bench = with_settings();
+    bench.press("mod-set-tab-advanced");
     bench.press(&format!("{}-add", super::settings::ROWS));
     bench.press(&format!("{}-2-name", super::settings::ROWS));
     bench.types("EXTRA");

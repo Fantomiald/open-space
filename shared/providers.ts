@@ -102,13 +102,12 @@ export const providerName = (cli: Provider, preferences: WithAgents | undefined,
   (cli === 'claude' ? 'Claude' : isBuiltIn(cli) ? PROVIDERS[cli].name : addedAgent(preferences, cli)?.name || unnamed);
 
 /**
- * What a session the page starts without naming an agent runs on: the default agent when it is ready; without Claude Code,
- * the first ready agent of the fallback order (nothing else could start); else Claude.
+ * What a session started without naming an agent runs on: the default agent when it is ready, else the first of the
+ * fallback order that is, Claude among them; Claude when there is none.
  */
 export function newSessionProvider(preferences: WithAgents & { defaultProvider?: WorkerCli | 'claude'; providerFallbackOrder?: readonly Relay[] }, ready: readonly WorkerCli[], claudeFound: boolean): WorkerCli | 'claude' {
-  const wanted = preferences.defaultProvider ?? 'claude';
-  if (wanted !== 'claude' && ready.includes(wanted)) return wanted;
-  return claudeFound ? 'claude' : providerOrder(preferences).filter(isWorkerCli).find((cli) => ready.includes(cli)) ?? 'claude';
+  const isReady = (cli: Provider) => (cli === 'claude' ? claudeFound : ready.includes(cli));
+  return [preferences.defaultProvider ?? 'claude' as const, ...providerOrder(preferences)].find(isReady) ?? 'claude';
 }
 
 /** The agents that draw pictures (server/coding/src/agents/specs/agents.rs AgentSpec.images says how): the generate_image tool hands them its work. */

@@ -35,7 +35,7 @@ async fn reads_and_changes_harmless_settings_only() {
     assert!(!api.preferences.borrow().auto_pip);
 }
 
-/// pins mods in the rail, and pauses the automatons except from one of their runs
+/// pins mods in the rail, and pauses the automations except from one of their runs
 #[tokio::test]
 async fn pins_mods_and_pauses_automatons() {
     let (api, server) = made();

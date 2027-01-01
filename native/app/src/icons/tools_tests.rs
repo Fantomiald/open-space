@@ -87,12 +87,14 @@ fn every_logo_of_the_page_is_here_as_it_is_there() {
     let table = table.split_once("= {").expect("the logos").1;
     let listed: Vec<(&str, &str)> = table.split([',', '\n']).filter_map(|one| one.trim().split_once(": ")).map(|(name, tint)| (name.trim_matches('\''), tint)).collect();
     assert_eq!(names().collect::<Vec<_>>(), listed.iter().map(|(name, _)| *name).collect::<Vec<_>>());
+    let marks = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/tool-mark.ts"));
+    let painted = marks.split_once("PAINTED = [").and_then(|(_, rest)| rest.split_once("];")).expect("the painted ones").0;
+    let painted: Vec<&str> = painted.split('\'').skip(1).step_by(2).collect();
     for (name, tint) in listed {
         let logo = found(name).expect(name);
         assert_eq!(logo.tint.map_or("no colour".into(), |tint| format!("'#{tint:06x}'")), if tint.contains('#') { tint } else { "no colour" }, "{name}");
-        assert_eq!(logo.one_color, tint == "null" || ["sentry", "linear"].contains(&name), "{name}");
+        assert_eq!(logo.one_color, tint == "null" || painted.contains(&name), "{name}");
     }
-    let marks = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/tool-mark.ts"));
     let wider = marks.split_once("WIDE = new Set([").and_then(|(_, rest)| rest.split_once("])")).expect("the wide ones").0;
     assert_eq!(WIDE.to_vec(), wider.split('\'').skip(1).step_by(2).collect::<Vec<_>>());
     let mut seen = 0;

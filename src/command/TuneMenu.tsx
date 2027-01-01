@@ -1,6 +1,7 @@
 import { type RefObject, createContext, use, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { runsClaude } from '../../shared/api-accounts.ts';
 import { accountMoved, needsSignIn, EFFORTS, PERMISSION_MODES, providerCan, agentClis, agentOn, agentModel, type AccountInfo, type Effort, type PermissionMode, type TuneChange, type WorkerCli, type WorkerLimit, type WorkerOption } from '../../shared/protocol.ts';
+import { relayOrder } from '../../shared/providers.ts';
 import { isEffortOption, isSpeedOption, switchOf } from '../../shared/agent-options.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
@@ -347,7 +348,7 @@ function RunsOn({ provider, agents }: { provider: ProviderChoice; agents: readon
     <section className="cp-tune__section">
       <p className="cp-tune__heading" id={id}>{words.runsOn}</p>
       <div className="cp-tune__modes" role="radiogroup" aria-labelledby={id}>
-        {(['claude', ...agents] as const).map((each) => (
+        {relayOrder(['claude', ...agents], preferences.defaultProvider).filter((each) => each === 'claude' || agents.includes(each)).map((each) => (
           <button
             key={each} type="button" role="radio" aria-checked={provider.value === each}
             disabled={each !== 'claude' && (!!provider.blocked || status[each] !== 'ready')} onClick={() => { if (provider.value !== each) provider.onChange(each); }}

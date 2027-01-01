@@ -19,6 +19,7 @@ pub struct Dictionary {
     pub git: Git,
     pub onboarding: Onboarding,
     pub recap: Recap,
+    pub tour: Tour,
     pub computer: Computer,
     pub link: Link,
     pub offline: Offline,
@@ -1225,8 +1226,6 @@ pub struct CommonEmpty {
     pub automata_filtered: CommonEmptyAutomataFiltered,
     pub trigger_runs: CommonEmptyTriggerRuns,
     pub external_runs: &'static str,
-    pub pipeline_runs: CommonEmptyPipelineRuns,
-    pub missions: CommonEmptyMissions,
     pub branches: &'static str,
     pub not_repo: &'static str,
     pub logs: CommonEmptyLogs,
@@ -1275,38 +1274,6 @@ pub struct CommonEmptyTriggerRuns {
 }
 
 impl CommonEmptyTriggerRuns {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "text" => Some(self.text),
-            _ => None,
-        }
-    }
-}
-
-pub struct CommonEmptyPipelineRuns {
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-impl CommonEmptyPipelineRuns {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "title" => Some(self.title),
-            "text" => Some(self.text),
-            _ => None,
-        }
-    }
-}
-
-pub struct CommonEmptyMissions {
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-impl CommonEmptyMissions {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -3430,6 +3397,8 @@ pub struct SessionList {
     pub new_in: fn(&str) -> String,
     pub automata: &'static str,
     pub options: &'static str,
+    pub shown: &'static str,
+    pub shows: SessionListShows,
     pub sort_by: &'static str,
     pub sorts: SessionListSorts,
     pub section_up: &'static str,
@@ -3438,6 +3407,7 @@ pub struct SessionList {
     pub answer: &'static str,
     pub read_and_answer: &'static str,
     pub wants_to_run: &'static str,
+    pub wants_to_run_this: &'static str,
     pub wants_to_edit: &'static str,
     pub wants_keys: fn(&[String]) -> String,
     pub empty_section: &'static str,
@@ -3463,6 +3433,24 @@ pub struct SessionList {
     pub collapse: fn(&str) -> String,
     pub empty: &'static str,
     pub empty_below: &'static str,
+}
+
+pub struct SessionListShows {
+    pub tags: &'static str,
+    pub pulls: &'static str,
+    pub time: &'static str,
+}
+
+impl SessionListShows {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "tags" => Some(self.tags),
+            "pulls" => Some(self.pulls),
+            "time" => Some(self.time),
+            _ => None,
+        }
+    }
 }
 
 pub struct SessionListSorts {
@@ -3832,6 +3820,7 @@ pub struct ComposerTune {
     pub provider_signed_out: fn(&str) -> String,
     pub provider_switch: &'static str,
     pub agent_default: &'static str,
+    pub usual_agent: fn(&str) -> String,
     pub agent_model_next: &'static str,
     pub model: &'static str,
     pub effort: &'static str,
@@ -4003,6 +3992,7 @@ pub struct ComposerLauncher {
     pub model: &'static str,
     pub permissions: &'static str,
     pub start: &'static str,
+    pub claude_from_here: fn(&str) -> String,
     pub start_now_short: &'static str,
     pub mention_short: &'static str,
     pub see_others: fn(f64) -> String,
@@ -6732,7 +6722,7 @@ pub struct SettingsPrefsRowsSavedTags {
     pub color: &'static str,
     pub color_of: fn(&str) -> String,
     pub color_number: fn(f64) -> String,
-    pub color_auto: &'static str,
+    pub color_none: &'static str,
     pub none: &'static str,
     pub none_text: &'static str,
 }
@@ -8202,6 +8192,7 @@ pub struct Mods {
     pub rail_place: fn(&str, f64, f64) -> String,
     pub rail_pages: &'static str,
     pub rail_hide: &'static str,
+    pub rail_more: &'static str,
     pub rail_hidden: fn(&str) -> String,
     pub rail_hidden_later: fn(&str) -> String,
     pub rail_full: fn(f64) -> String,
@@ -8323,8 +8314,13 @@ pub struct ModsConnectMay {
 
 pub struct ModsSettingsView {
     pub title: fn(&str) -> String,
-    pub subtitle: &'static str,
-    pub window: &'static str,
+    pub tabs: ModsSettingsViewTabs,
+    pub look: &'static str,
+    pub r#where: &'static str,
+    pub rail: &'static str,
+    pub rail_hint: &'static str,
+    pub floating: &'static str,
+    pub floating_hint: &'static str,
     pub name: &'static str,
     pub description: &'static str,
     pub description_placeholder: &'static str,
@@ -8354,6 +8350,22 @@ pub struct ModsSettingsView {
     pub save: &'static str,
     pub close: &'static str,
     pub button_pick: &'static str,
+}
+
+pub struct ModsSettingsViewTabs {
+    pub overview: &'static str,
+    pub advanced: &'static str,
+}
+
+impl ModsSettingsViewTabs {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "overview" => Some(self.overview),
+            "advanced" => Some(self.advanced),
+            _ => None,
+        }
+    }
 }
 
 pub struct ModsOpenings {
@@ -8460,45 +8472,125 @@ pub struct ModsShortcutsLabels {
 
 pub struct ModsDashboards {
     pub label: &'static str,
-    pub hide_side: &'static str,
-    pub show_side: &'static str,
+    pub heading: &'static str,
+    pub intro: &'static str,
+    pub from_computer: &'static str,
     pub first_name: &'static str,
     pub tab_news: fn(&str) -> String,
     pub new_name: fn(f64) -> String,
     pub create: &'static str,
+    pub mine: &'static str,
+    pub start: &'static str,
+    pub open: fn(&str) -> String,
+    pub back: &'static str,
+    pub edit: &'static str,
+    pub done: &'static str,
+    pub full_screen: &'static str,
+    pub leave_full_screen: &'static str,
     pub rename: &'static str,
     pub name_label: &'static str,
     pub remove: &'static str,
+    pub rename_named: fn(&str) -> String,
+    pub remove_named: fn(&str) -> String,
     pub remove_question: fn(&str) -> String,
     pub remove_text: &'static str,
-    pub more: &'static str,
-    pub manage: &'static str,
     pub add: &'static str,
+    pub add_named: fn(&str) -> String,
     pub all_placed: &'static str,
     pub new_mod: &'static str,
-    pub new_mod_note: &'static str,
     pub all_mods: &'static str,
     pub tile_label: fn(&str) -> String,
     pub take_off: &'static str,
+    pub move_before: fn(&str) -> String,
+    pub take_off_named: fn(&str) -> String,
     pub resize: &'static str,
     pub empty: &'static str,
-    pub none: &'static str,
     pub empty_text: &'static str,
-    pub no_mods: &'static str,
     pub placed_from_computer: &'static str,
     pub cancel: &'static str,
-    pub heading: &'static str,
-    pub mods: &'static str,
     pub mod_count: fn(f64) -> String,
-    pub describe: &'static str,
+    pub to_install: fn(f64) -> String,
+    pub start_named: fn(&str) -> String,
+    pub start_installing: fn(&str, &str) -> String,
     pub mod_actions: fn(&str) -> String,
     pub open_window: &'static str,
     pub close_window: &'static str,
-    pub put_here: &'static str,
-    pub show_tile: fn(&str) -> String,
     pub remove_mod: &'static str,
     pub remove_mod_question: fn(&str) -> String,
     pub remove_mod_text: &'static str,
+    pub ask: ModsDashboardsAsk,
+    pub change: ModsDashboardsChange,
+    pub examples: &'static [ModsDashboardsExamples],
+    pub created: fn(&str) -> String,
+    pub updated: fn(&str) -> String,
+    pub unchanged: &'static str,
+    pub failed: &'static str,
+    pub prompt: fn(&str) -> String,
+    pub change_prompt: fn(&str, &str) -> String,
+    pub templates: &'static [ModsDashboardsTemplates],
+}
+
+pub struct ModsDashboardsAsk {
+    pub title: &'static str,
+    pub label: &'static str,
+    pub send: &'static str,
+    pub busy: &'static str,
+    pub follow: &'static str,
+    pub asking: &'static str,
+    pub see: &'static str,
+}
+
+impl ModsDashboardsAsk {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "label" => Some(self.label),
+            "send" => Some(self.send),
+            "busy" => Some(self.busy),
+            "follow" => Some(self.follow),
+            "asking" => Some(self.asking),
+            "see" => Some(self.see),
+            _ => None,
+        }
+    }
+}
+
+pub struct ModsDashboardsChange {
+    pub title: &'static str,
+    pub label: &'static str,
+    pub send: &'static str,
+    pub busy: &'static str,
+    pub follow: &'static str,
+    pub asking: &'static str,
+    pub see: &'static str,
+}
+
+impl ModsDashboardsChange {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "label" => Some(self.label),
+            "send" => Some(self.send),
+            "busy" => Some(self.busy),
+            "follow" => Some(self.follow),
+            "asking" => Some(self.asking),
+            "see" => Some(self.see),
+            _ => None,
+        }
+    }
+}
+
+pub struct ModsDashboardsExamples {
+    pub logo: &'static str,
+    pub words: &'static str,
+}
+
+pub struct ModsDashboardsTemplates {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub note: &'static str,
 }
 
 pub struct Addons {
@@ -8513,7 +8605,6 @@ pub struct Addons {
 }
 
 pub struct AddonsTools {
-    pub heading: &'static str,
     pub intro: &'static str,
     pub search: &'static str,
     pub installed: &'static str,
@@ -8527,12 +8618,23 @@ pub struct AddonsTools {
     pub own_local: &'static str,
     pub none: fn(&str) -> String,
     pub none_text: &'static str,
+    pub map: &'static str,
+    pub next: &'static str,
+    pub connect_named: fn(&str) -> String,
+    pub others: fn(f64) -> String,
+    pub connectable: &'static str,
+    pub filter: &'static str,
+    pub filters: AddonsToolsFilters,
+    pub kinds: &'static str,
+    pub kind: AddonsToolsKind,
+    pub r#use: fn(&str) -> String,
+    pub none_on: &'static str,
+    pub ask: AddonsToolsAsk,
+    pub examples: &'static [AddonsToolsExamples],
     pub install: &'static str,
     pub connect: &'static str,
     pub finish: &'static str,
     pub states: AddonsToolsStates,
-    pub map: &'static str,
-    pub next: &'static str,
 }
 
 pub struct AddonsToolsCategories {
@@ -8553,6 +8655,65 @@ impl AddonsToolsCategories {
             _ => None,
         }
     }
+}
+
+pub struct AddonsToolsFilters {
+    pub all: &'static str,
+    pub on: &'static str,
+}
+
+impl AddonsToolsFilters {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "all" => Some(self.all),
+            "on" => Some(self.on),
+            _ => None,
+        }
+    }
+}
+
+pub struct AddonsToolsKind {
+    pub all: &'static str,
+    pub code: &'static str,
+    pub team: &'static str,
+    pub product: &'static str,
+}
+
+impl AddonsToolsKind {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "all" => Some(self.all),
+            "code" => Some(self.code),
+            "team" => Some(self.team),
+            "product" => Some(self.product),
+            _ => None,
+        }
+    }
+}
+
+pub struct AddonsToolsAsk {
+    pub title: &'static str,
+    pub label: &'static str,
+    pub send: &'static str,
+}
+
+impl AddonsToolsAsk {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "label" => Some(self.label),
+            "send" => Some(self.send),
+            _ => None,
+        }
+    }
+}
+
+pub struct AddonsToolsExamples {
+    pub logo: &'static str,
+    pub words: &'static str,
 }
 
 pub struct AddonsToolsStates {
@@ -8675,6 +8836,7 @@ pub struct AddonsPanelGithub {
 pub struct AddonsServer {
     pub title: &'static str,
     pub intro: &'static str,
+    pub command_note: &'static str,
     pub name: &'static str,
     pub name_example: &'static str,
     pub url: &'static str,
@@ -8714,13 +8876,18 @@ impl AddonsServerWay {
 }
 
 pub struct AddonsMods {
-    pub heading: &'static str,
     pub intro: &'static str,
     pub from_computer: &'static str,
+    pub create: &'static str,
+    pub create_note: &'static str,
+    pub wanted: &'static str,
+    pub wanted_example: &'static str,
+    pub cancel: &'static str,
     pub mine: &'static str,
     pub ready: &'static str,
-    pub none: &'static str,
-    pub none_computer: &'static str,
+    pub search: &'static str,
+    pub none_found: fn(&str) -> String,
+    pub none_found_text: &'static str,
     pub open: &'static str,
     pub building: &'static str,
     pub unfinished: &'static str,
@@ -8729,6 +8896,7 @@ pub struct AddonsMods {
     pub sort: &'static str,
     pub sorts: AddonsModsSorts,
     pub describe: AddonsModsDescribe,
+    pub examples: &'static [AddonsModsExamples],
 }
 
 pub struct AddonsModsMaking {
@@ -8787,6 +8955,11 @@ impl AddonsModsDescribe {
             _ => None,
         }
     }
+}
+
+pub struct AddonsModsExamples {
+    pub logo: &'static str,
+    pub words: &'static str,
 }
 
 pub struct Automata {
@@ -8892,7 +9065,7 @@ impl AutomataRunInHints {
 }
 
 pub struct AutomataSections {
-    pub unsorted: &'static str,
+    pub take_out: &'static str,
     pub remove_title: &'static str,
 }
 
@@ -8900,7 +9073,7 @@ impl AutomataSections {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
-            "unsorted" => Some(self.unsorted),
+            "takeOut" => Some(self.take_out),
             "removeTitle" => Some(self.remove_title),
             _ => None,
         }
@@ -8908,22 +9081,30 @@ impl AutomataSections {
 }
 
 pub struct AutomataBoard {
+    pub note: &'static str,
+    pub describe: AutomataBoardDescribe,
     pub views: AutomataBoardViews,
-    pub summary: AutomataBoardSummary,
+    pub search: &'static str,
+    pub found: fn(f64) -> String,
+    pub all: &'static str,
+    pub by: AutomataBoardBy,
+    pub starts: AutomataBoardStarts,
+    pub group: AutomataBoardGroup,
+    pub see_all: fn(f64) -> String,
+    pub new_intro: &'static str,
+    pub start: &'static str,
+    pub categories: AutomataBoardCategories,
+    pub with_tool: fn(&str) -> String,
+    pub templates: &'static [AutomataBoardTemplates],
     pub live: &'static str,
     pub since: fn(&str) -> String,
     pub history: AutomataBoardHistory,
-    pub intro: &'static str,
     pub all_runs: &'static str,
     pub add: &'static str,
     pub more: &'static str,
-    pub stats: AutomataBoardStats,
     pub day: AutomataBoardDay,
     pub filters: AutomataBoardFilters,
     pub filters_label: &'static str,
-    pub sort: AutomataBoardSort,
-    pub sort_hint: &'static str,
-    pub columns: AutomataBoardColumns,
     pub r#in: fn(&str) -> String,
     pub never: &'static str,
     pub on_call: &'static str,
@@ -8942,6 +9123,25 @@ pub struct AutomataBoard {
     pub detail: AutomataBoardDetail,
 }
 
+pub struct AutomataBoardDescribe {
+    pub title: &'static str,
+    pub send: &'static str,
+    pub busy: &'static str,
+    pub created: fn(&str) -> String,
+    pub failed: &'static str,
+    pub unchanged: &'static str,
+    pub see: &'static str,
+    pub asking: &'static str,
+    pub follow: &'static str,
+    pub examples: &'static [AutomataBoardDescribeExamples],
+    pub prompt: fn(&str, &str) -> String,
+}
+
+pub struct AutomataBoardDescribeExamples {
+    pub logo: &'static str,
+    pub words: &'static str,
+}
+
 pub struct AutomataBoardViews {
     pub list: &'static str,
     pub history: &'static str,
@@ -8958,10 +9158,90 @@ impl AutomataBoardViews {
     }
 }
 
-pub struct AutomataBoardSummary {
-    pub active: fn(f64) -> String,
-    pub live: fn(f64) -> String,
+pub struct AutomataBoardBy {
+    pub label: &'static str,
+    pub folder: &'static str,
     pub next: &'static str,
+    pub name: &'static str,
+}
+
+impl AutomataBoardBy {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "label" => Some(self.label),
+            "folder" => Some(self.folder),
+            "next" => Some(self.next),
+            "name" => Some(self.name),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataBoardStarts {
+    pub today: &'static str,
+    pub tomorrow: &'static str,
+    pub later: &'static str,
+    pub on_call: &'static str,
+    pub paused: &'static str,
+    pub never: &'static str,
+}
+
+impl AutomataBoardStarts {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "today" => Some(self.today),
+            "tomorrow" => Some(self.tomorrow),
+            "later" => Some(self.later),
+            "onCall" => Some(self.on_call),
+            "paused" => Some(self.paused),
+            "never" => Some(self.never),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataBoardGroup {
+    pub paused: fn(f64) -> String,
+    pub next: &'static str,
+}
+
+pub struct AutomataBoardCategories {
+    pub all: &'static str,
+    pub watch: &'static str,
+    pub code: &'static str,
+    pub security: &'static str,
+    pub team: &'static str,
+    pub product: &'static str,
+}
+
+impl AutomataBoardCategories {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "all" => Some(self.all),
+            "watch" => Some(self.watch),
+            "code" => Some(self.code),
+            "security" => Some(self.security),
+            "team" => Some(self.team),
+            "product" => Some(self.product),
+            _ => None,
+        }
+    }
+}
+
+pub struct AutomataBoardTemplates {
+    pub id: &'static str,
+    pub category: &'static str,
+    pub logo: &'static str,
+    pub cron: &'static str,
+    pub place: &'static str,
+    pub name: &'static str,
+    pub about: &'static str,
+    pub when: &'static str,
+    pub needs: &'static str,
+    pub prompt: &'static str,
 }
 
 pub struct AutomataBoardHistory {
@@ -8978,20 +9258,6 @@ impl AutomataBoardHistory {
             _ => None,
         }
     }
-}
-
-pub struct AutomataBoardStats {
-    pub runs: &'static str,
-    pub capped: fn(f64) -> String,
-    pub success: &'static str,
-    pub trend: fn(f64) -> String,
-    pub no_ended: &'static str,
-    pub check: &'static str,
-    pub check_none: &'static str,
-    pub check_some: &'static str,
-    pub next: &'static str,
-    pub next_count: fn(f64) -> String,
-    pub no_next: &'static str,
 }
 
 pub struct AutomataBoardDay {
@@ -9047,44 +9313,6 @@ impl AutomataBoardFilters {
     }
 }
 
-pub struct AutomataBoardSort {
-    pub next: &'static str,
-    pub name: &'static str,
-}
-
-impl AutomataBoardSort {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "next" => Some(self.next),
-            "name" => Some(self.name),
-            _ => None,
-        }
-    }
-}
-
-pub struct AutomataBoardColumns {
-    pub name: &'static str,
-    pub when: &'static str,
-    pub model: &'static str,
-    pub last: &'static str,
-    pub next: &'static str,
-}
-
-impl AutomataBoardColumns {
-    /// The text under the key the page reads it with.
-    pub fn get(&self, key: &str) -> Option<&'static str> {
-        match key {
-            "name" => Some(self.name),
-            "when" => Some(self.when),
-            "model" => Some(self.model),
-            "last" => Some(self.last),
-            "next" => Some(self.next),
-            _ => None,
-        }
-    }
-}
-
 pub struct AutomataBoardWatch {
     pub title: &'static str,
     pub ask: &'static str,
@@ -9098,30 +9326,22 @@ pub struct AutomataBoardWatch {
 }
 
 pub struct AutomataBoardEditor {
-    pub add: &'static str,
-    pub back: &'static str,
-    pub preview: &'static str,
-    pub what: &'static str,
     pub nexts: &'static str,
     pub untitled: &'static str,
-    pub nothing_off: &'static str,
     pub off: fn(f64) -> String,
-    pub nobody: &'static str,
 }
 
 pub struct AutomataBoardDetail {
     pub tabs: AutomataBoardDetailTabs,
     pub open: &'static str,
-    pub waiting_hook: &'static str,
     pub paused_one: &'static str,
     pub what: &'static str,
     pub settings: &'static str,
+    pub run: &'static str,
     pub runs: &'static str,
     pub see_all: &'static str,
     pub see_less: &'static str,
     pub edit: &'static str,
-    pub back: &'static str,
-    pub pipeline: &'static str,
     pub folder: &'static str,
     pub cap: &'static str,
     pub no_cap: &'static str,
@@ -9133,7 +9353,6 @@ pub struct AutomataBoardDetail {
     pub tools_count: fn(f64) -> String,
     pub role: &'static str,
     pub effort: &'static str,
-    pub mode: &'static str,
     pub copy_hook: &'static str,
     pub hook_copied: &'static str,
     pub ok_count: fn(f64, f64) -> String,
@@ -9153,7 +9372,7 @@ pub struct AutomataBoardDetail {
 pub struct AutomataBoardDetailTabs {
     pub overview: &'static str,
     pub settings: &'static str,
-    pub runs: &'static str,
+    pub advanced: &'static str,
 }
 
 impl AutomataBoardDetailTabs {
@@ -9162,7 +9381,7 @@ impl AutomataBoardDetailTabs {
         match key {
             "overview" => Some(self.overview),
             "settings" => Some(self.settings),
-            "runs" => Some(self.runs),
+            "advanced" => Some(self.advanced),
             _ => None,
         }
     }
@@ -9191,11 +9410,9 @@ pub struct AutomataTriggers {
     pub monthly: fn(f64) -> String,
     pub fields: AutomataTriggersFields,
     pub groups: AutomataTriggersGroups,
-    pub remove_text: &'static str,
     pub cancel_new: &'static str,
     pub new_intro: &'static str,
     pub create: &'static str,
-    pub by_hook: &'static str,
     pub errors: AutomataTriggersErrors,
     pub save: &'static str,
     pub saved: &'static str,
@@ -9260,12 +9477,10 @@ pub struct AutomataTriggersFields {
     pub give_hint: &'static str,
     pub keys_script_hint: &'static str,
     pub task: &'static str,
-    pub task_hint: &'static str,
     pub task_placeholder: &'static str,
     pub kind: &'static str,
     pub cron: &'static str,
     pub webhook: &'static str,
-    pub schedule: &'static str,
     pub schedule_hint: &'static str,
     pub frequency: &'static str,
     pub at: &'static str,
@@ -9273,7 +9488,6 @@ pub struct AutomataTriggersFields {
     pub custom_cron: &'static str,
     pub frequencies: AutomataTriggersFieldsFrequencies,
     pub day_names: &'static [&'static str],
-    pub next: fn(&str) -> String,
     pub no_next: &'static str,
     pub agent: &'static str,
     pub agent_hint: &'static str,
@@ -9312,10 +9526,6 @@ pub struct AutomataTriggersFields {
     pub notify_done_hint: &'static str,
     pub enabled: &'static str,
     pub enabled_hint: &'static str,
-    pub name_hint: &'static str,
-    pub prompt_hint: &'static str,
-    pub kind_hint: &'static str,
-    pub model_hint: &'static str,
     pub effort: &'static str,
     pub effort_default: &'static str,
     pub effort_hint: &'static str,
@@ -9437,6 +9647,10 @@ impl AutomataTriggersFieldsBrowsers {
 pub struct AutomataTriggersGroups {
     pub what: &'static str,
     pub when: &'static str,
+    pub with: &'static str,
+    pub start: &'static str,
+    pub caps: &'static str,
+    pub condition: &'static str,
     pub how: &'static str,
     pub rules: &'static str,
     pub restrict: &'static str,
@@ -9449,6 +9663,10 @@ impl AutomataTriggersGroups {
         match key {
             "what" => Some(self.what),
             "when" => Some(self.when),
+            "with" => Some(self.with),
+            "start" => Some(self.start),
+            "caps" => Some(self.caps),
+            "condition" => Some(self.condition),
             "how" => Some(self.how),
             "rules" => Some(self.rules),
             "restrict" => Some(self.restrict),
@@ -10850,27 +11068,22 @@ impl ShowcaseWhatsNewActions {
 
 pub struct Teams {
     pub title: &'static str,
+    pub page_note: &'static str,
     pub summary: fn(f64, f64) -> String,
     pub add: &'static str,
-    pub describe_button: &'static str,
     pub none: &'static str,
     pub none_intro: &'static str,
     pub columns: TeamsColumns,
-    pub no_live: &'static str,
-    pub live_runs: fn(f64) -> String,
-    pub live_asking: fn(f64, f64) -> String,
     pub never: &'static str,
     pub states: TeamsStates,
     pub saved: &'static str,
     pub new_team: &'static str,
     pub describe: TeamsDescribe,
     pub settings: &'static str,
-    pub agents_count: fn(f64) -> String,
     pub name: &'static str,
     pub name_hint: &'static str,
     pub name_placeholder: &'static str,
     pub note: &'static str,
-    pub note_hint: &'static str,
     pub note_placeholder: &'static str,
     pub folder_hint: &'static str,
     pub folder: &'static str,
@@ -10881,7 +11094,6 @@ pub struct Teams {
     pub launch_account: &'static str,
     pub mode: &'static str,
     pub lead: &'static str,
-    pub lead_hint: &'static str,
     pub lead_name: &'static str,
     pub lead_prompt: &'static str,
     pub lead_prompt_placeholder: &'static str,
@@ -10898,8 +11110,6 @@ pub struct Teams {
     pub at_launch: &'static str,
     pub after: &'static str,
     pub you: &'static str,
-    pub after_you: &'static str,
-    pub starts_hint: &'static str,
     pub remove_agent: &'static str,
     pub remove: &'static str,
     pub confirm_remove: &'static str,
@@ -10911,11 +11121,14 @@ pub struct Teams {
     pub launch: &'static str,
     pub launch_title: &'static str,
     pub task_placeholder: &'static str,
-    pub launch_hint: &'static str,
     pub bar: TeamsBar,
     pub salon: TeamsSalon,
     pub run: TeamsRun,
     pub flow: TeamsFlow,
+    pub page: TeamsPage,
+    pub templates: &'static [TeamsTemplates],
+    pub template_steps: &'static [TeamsTemplateSteps],
+    pub live: TeamsLive,
     pub new_agent: fn(f64) -> String,
     pub no_server: &'static str,
     pub errors: TeamsErrors,
@@ -10971,6 +11184,7 @@ impl TeamsStates {
 
 pub struct TeamsDescribe {
     pub title: &'static str,
+    pub make: &'static str,
     pub send: &'static str,
     pub busy: &'static str,
     pub updated: fn(&str) -> String,
@@ -10980,7 +11194,13 @@ pub struct TeamsDescribe {
     pub see: &'static str,
     pub asking: &'static str,
     pub follow: &'static str,
+    pub examples: &'static [TeamsDescribeExamples],
     pub prompt: fn(&str, Option<&str>) -> String,
+}
+
+pub struct TeamsDescribeExamples {
+    pub logo: &'static str,
+    pub words: &'static str,
 }
 
 pub struct TeamsBar {
@@ -11067,7 +11287,6 @@ pub struct TeamsSalon {
 pub struct TeamsRun {
     pub no_task: &'static str,
     pub waits_go: fn(&str) -> String,
-    pub waits_blocked: fn(&str) -> String,
     pub waits_failed: fn(&str) -> String,
     pub answer: &'static str,
     pub conversation: &'static str,
@@ -11146,7 +11365,6 @@ pub struct TeamsFlow {
     pub undo: &'static str,
     pub redo: &'static str,
     pub unlink: &'static str,
-    pub hint: &'static str,
     pub go: &'static str,
     pub relaunch: &'static str,
     pub open: &'static str,
@@ -11488,6 +11706,149 @@ impl TeamsFlowLiveStates {
     }
 }
 
+pub struct TeamsPage {
+    pub search: &'static str,
+    pub search_agents: &'static str,
+    pub none_found: &'static str,
+    pub no_agent_found: &'static str,
+    pub start: &'static str,
+    pub categories: TeamsPageCategories,
+    pub needs: fn(&str) -> String,
+    pub back: &'static str,
+    pub views: TeamsPageViews,
+    pub beside: &'static str,
+    pub agents: &'static str,
+    pub runs: TeamsPageRuns,
+    pub draft: &'static str,
+}
+
+pub struct TeamsPageCategories {
+    pub all: &'static str,
+    pub code: &'static str,
+    pub product: &'static str,
+    pub safety: &'static str,
+}
+
+impl TeamsPageCategories {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "all" => Some(self.all),
+            "code" => Some(self.code),
+            "product" => Some(self.product),
+            "safety" => Some(self.safety),
+            _ => None,
+        }
+    }
+}
+
+pub struct TeamsPageViews {
+    pub flow: &'static str,
+    pub runs: &'static str,
+}
+
+impl TeamsPageViews {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "flow" => Some(self.flow),
+            "runs" => Some(self.runs),
+            _ => None,
+        }
+    }
+}
+
+pub struct TeamsPageRuns {
+    pub none: &'static str,
+    pub search: &'static str,
+    pub none_found: &'static str,
+    pub now: &'static str,
+    pub states: TeamsPageRunsStates,
+    pub back: &'static str,
+    pub more: &'static str,
+    pub end: &'static str,
+    pub file: &'static str,
+    pub take: &'static str,
+    pub says: fn(&str, &str) -> String,
+}
+
+pub struct TeamsPageRunsStates {
+    pub ask: &'static str,
+    pub work: &'static str,
+    pub halted: &'static str,
+    pub failed: &'static str,
+    pub done: &'static str,
+}
+
+impl TeamsPageRunsStates {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "ask" => Some(self.ask),
+            "work" => Some(self.work),
+            "halted" => Some(self.halted),
+            "failed" => Some(self.failed),
+            "done" => Some(self.done),
+            _ => None,
+        }
+    }
+}
+
+pub struct TeamsTemplates {
+    pub id: &'static str,
+    pub category: &'static str,
+    pub name: &'static str,
+    pub about: &'static str,
+    pub task: &'static str,
+    pub needs: &'static str,
+    pub lead: &'static str,
+}
+
+pub struct TeamsTemplateSteps {
+    pub template: &'static str,
+    pub id: &'static str,
+    pub name: &'static str,
+    pub job: &'static str,
+    pub prompt: &'static str,
+    pub go: &'static str,
+    pub after: &'static str,
+    pub ko: &'static str,
+}
+
+pub struct TeamsLive {
+    pub label: &'static str,
+    pub waits: &'static str,
+    pub publish: &'static str,
+    pub go: &'static str,
+    pub asks: &'static str,
+    pub if_ko: &'static str,
+    pub states: TeamsLiveStates,
+}
+
+pub struct TeamsLiveStates {
+    pub wait: &'static str,
+    pub work: &'static str,
+    pub ok: &'static str,
+    pub ko: &'static str,
+    pub go: &'static str,
+    pub ask: &'static str,
+}
+
+impl TeamsLiveStates {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "wait" => Some(self.wait),
+            "work" => Some(self.work),
+            "ok" => Some(self.ok),
+            "ko" => Some(self.ko),
+            "go" => Some(self.go),
+            "ask" => Some(self.ask),
+            _ => None,
+        }
+    }
+}
+
 pub struct TeamsErrors {
     pub invalid: &'static str,
     pub name: &'static str,
@@ -11538,6 +11899,7 @@ impl TeamsErrors {
 
 pub struct TeamsViews {
     pub missions: &'static str,
+    pub runs: &'static str,
     pub agents: &'static str,
 }
 
@@ -11546,6 +11908,7 @@ impl TeamsViews {
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
             "missions" => Some(self.missions),
+            "runs" => Some(self.runs),
             "agents" => Some(self.agents),
             _ => None,
         }
@@ -11554,9 +11917,14 @@ impl TeamsViews {
 
 pub struct TeamsAgents {
     pub title: &'static str,
+    pub describe: TeamsAgentsDescribe,
+    pub provided: &'static str,
+    pub review: &'static str,
+    pub save: &'static str,
+    pub ready: &'static str,
+    pub templates: &'static [TeamsAgentsTemplates],
     pub summary: fn(f64) -> String,
     pub add: &'static str,
-    pub none: &'static str,
     pub mine: &'static str,
     pub new_name: &'static str,
     pub name: &'static str,
@@ -11581,6 +11949,33 @@ pub struct TeamsAgents {
     pub reset_hint: &'static str,
     pub modified: &'static str,
     pub no_name: &'static str,
+}
+
+pub struct TeamsAgentsDescribe {
+    pub title: &'static str,
+    pub send: &'static str,
+    pub busy: &'static str,
+    pub created: fn(&str) -> String,
+    pub failed: &'static str,
+    pub unchanged: &'static str,
+    pub see: &'static str,
+    pub asking: &'static str,
+    pub follow: &'static str,
+    pub examples: &'static [TeamsAgentsDescribeExamples],
+    pub prompt: fn(&str) -> String,
+}
+
+pub struct TeamsAgentsDescribeExamples {
+    pub logo: &'static str,
+    pub words: &'static str,
+}
+
+pub struct TeamsAgentsTemplates {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub role: &'static str,
+    pub about: &'static str,
+    pub prompt: &'static str,
 }
 
 pub struct TeamsList {
@@ -11613,7 +12008,6 @@ pub struct TeamsPipes {
     pub views: TeamsPipesViews,
     pub account: fn(&str) -> String,
     pub account_default: &'static str,
-    pub accounts_per_agent: &'static str,
     pub duplicate: &'static str,
     pub copy_name: fn(&str) -> String,
     pub launch: &'static str,
@@ -11700,6 +12094,7 @@ pub struct TeamsPipesAdd {
     pub title: &'static str,
     pub after: fn(&str) -> String,
     pub between: fn(&str, &str) -> String,
+    pub beside: fn(&str) -> String,
     pub anywhere: &'static str,
     pub search: &'static str,
     pub provided: &'static str,
@@ -11721,6 +12116,7 @@ pub struct Focus {
     pub resting_show: &'static str,
     pub resting_hide: &'static str,
     pub resting_group: &'static str,
+    pub give_go: &'static str,
     pub go_on_title: fn(&str) -> String,
     pub more: fn(f64) -> String,
     pub more_title: &'static str,
@@ -11810,6 +12206,8 @@ impl FocusTabs {
 
 pub struct FocusOpenTabs {
     pub label: &'static str,
+    pub pages: &'static str,
+    pub close_pages: &'static str,
     pub add: fn(&str) -> String,
     pub close: &'static str,
     pub close_one: fn(&str) -> String,
@@ -11832,7 +12230,6 @@ pub struct FocusOpenTabs {
     pub fold: fn(&str) -> String,
     pub unfold: fn(&str) -> String,
     pub draft: &'static str,
-    pub preview_hint: &'static str,
     pub goes_on: fn(&str) -> String,
     pub close_window: &'static str,
     pub none_waiting: &'static str,
@@ -12813,6 +13210,432 @@ impl RecapStartsMod {
         match key {
             "title" => Some(self.title),
             "hint" => Some(self.hint),
+            _ => None,
+        }
+    }
+}
+
+pub struct Tour {
+    pub again: &'static str,
+    pub skip: &'static str,
+    pub close: &'static str,
+    pub next: &'static str,
+    pub go: &'static str,
+    pub pages: TourPages,
+    pub scene: TourScene,
+    pub film: TourFilm,
+    pub first: TourFirst,
+}
+
+pub struct TourPages {
+    pub automata: TourPagesAutomata,
+    pub pipelines: TourPagesPipelines,
+    pub tools: TourPagesTools,
+    pub mods: TourPagesMods,
+    pub dashboards: TourPagesDashboards,
+}
+
+pub struct TourPagesAutomata {
+    pub title: &'static str,
+    pub note: &'static str,
+    pub steps: &'static [TourPagesAutomataSteps],
+}
+
+pub struct TourPagesAutomataSteps {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+pub struct TourPagesPipelines {
+    pub title: &'static str,
+    pub note: &'static str,
+    pub steps: &'static [TourPagesPipelinesSteps],
+}
+
+pub struct TourPagesPipelinesSteps {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+pub struct TourPagesTools {
+    pub title: &'static str,
+    pub note: &'static str,
+    pub steps: &'static [TourPagesToolsSteps],
+}
+
+pub struct TourPagesToolsSteps {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+pub struct TourPagesMods {
+    pub title: &'static str,
+    pub note: &'static str,
+    pub steps: &'static [TourPagesModsSteps],
+}
+
+pub struct TourPagesModsSteps {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+pub struct TourPagesDashboards {
+    pub title: &'static str,
+    pub note: &'static str,
+    pub steps: &'static [TourPagesDashboardsSteps],
+}
+
+pub struct TourPagesDashboardsSteps {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+pub struct TourScene {
+    pub request: &'static str,
+    pub ticket: &'static str,
+    pub parts: &'static [&'static str],
+    pub roles: TourSceneRoles,
+    pub pull: &'static str,
+    pub checks: &'static [&'static str],
+    pub refused: &'static str,
+    pub fixes: &'static str,
+    pub fixed: &'static str,
+    pub delivered: &'static str,
+    pub night: &'static [&'static str],
+}
+
+pub struct TourSceneRoles {
+    pub lead: TourSceneRolesLead,
+    pub screen: TourSceneRolesScreen,
+    pub server: TourSceneRolesServer,
+    pub review: TourSceneRolesReview,
+    pub tests: TourSceneRolesTests,
+    pub ship: TourSceneRolesShip,
+}
+
+pub struct TourSceneRolesLead {
+    pub name: &'static str,
+    pub job: &'static str,
+    pub says: &'static [&'static str],
+}
+
+pub struct TourSceneRolesScreen {
+    pub name: &'static str,
+    pub job: &'static str,
+    pub says: &'static [&'static str],
+}
+
+pub struct TourSceneRolesServer {
+    pub name: &'static str,
+    pub job: &'static str,
+    pub says: &'static [&'static str],
+}
+
+pub struct TourSceneRolesReview {
+    pub name: &'static str,
+    pub job: &'static str,
+    pub says: &'static [&'static str],
+}
+
+pub struct TourSceneRolesTests {
+    pub name: &'static str,
+    pub job: &'static str,
+    pub says: &'static [&'static str],
+}
+
+pub struct TourSceneRolesShip {
+    pub name: &'static str,
+    pub job: &'static str,
+    pub says: &'static [&'static str],
+}
+
+pub struct TourFilm {
+    pub daily: &'static str,
+    pub pull_opens: &'static str,
+    pub error_falls: &'static str,
+    pub server_calls: &'static str,
+    pub triage: &'static str,
+    pub on_error: &'static str,
+    pub active: &'static str,
+    pub asked: &'static str,
+    pub when: &'static str,
+    pub folder: &'static str,
+    pub with_tool: &'static str,
+    pub limit: &'static str,
+    pub limit_set: &'static str,
+    pub ready: &'static str,
+    pub crash: &'static str,
+    pub crash_times: &'static str,
+    pub errors_read: &'static str,
+    pub finding: &'static str,
+    pub add_test: &'static str,
+    pub tests_pass: &'static str,
+    pub asks_you: &'static str,
+    pub publish: &'static str,
+    pub yes: &'static str,
+    pub no: &'static str,
+    pub online: &'static str,
+    pub recap: &'static str,
+    pub packages: &'static str,
+    pub links: &'static str,
+    pub calm_night: &'static str,
+    pub calm_note: &'static str,
+    pub tickets: &'static str,
+    pub connect: &'static str,
+    pub connected: &'static str,
+    pub ticket_read: &'static str,
+    pub design_read: &'static str,
+    pub who_uses: &'static str,
+    pub no_access: &'static str,
+    pub access: &'static str,
+    pub wants_to_write: &'static str,
+    pub allow: &'static str,
+    pub allowed: &'static str,
+    pub address: &'static str,
+    pub company: &'static str,
+    pub looks_for_tools: &'static str,
+    pub tools_found: &'static str,
+    pub tool_clients: &'static str,
+    pub tool_stock: &'static str,
+    pub tool_bills: &'static str,
+    pub tool_orders: &'static str,
+    pub tool_staff: &'static str,
+    pub tool_stats: &'static str,
+    pub beside_others: &'static str,
+    pub reviews_asked: &'static str,
+    pub building: &'static str,
+    pub reviews: &'static str,
+    pub rating: &'static str,
+    pub rating_up: &'static str,
+    pub just_now: &'static str,
+    pub review: &'static str,
+    pub answer: &'static str,
+    pub send: &'static str,
+    pub bigger: &'static str,
+    pub reviews_count: &'static str,
+    pub review_one: &'static str,
+    pub review_two: &'static str,
+    pub review_three: &'static str,
+    pub review_old: &'static str,
+    pub bad_review: &'static str,
+    pub fix: &'static str,
+    pub fixed: &'static str,
+    pub seeking: &'static str,
+    pub found: &'static str,
+    pub fix_ready: &'static str,
+    pub errors: &'static str,
+    pub pulls: &'static str,
+    pub sales: &'static str,
+    pub new_today: &'static str,
+    pub to_review: &'static str,
+    pub sales_today: &'static str,
+    pub morning: &'static str,
+    pub release_day: &'static str,
+    pub board_asked: &'static str,
+    pub new_sale: &'static str,
+}
+
+impl TourFilm {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "daily" => Some(self.daily),
+            "pullOpens" => Some(self.pull_opens),
+            "errorFalls" => Some(self.error_falls),
+            "serverCalls" => Some(self.server_calls),
+            "triage" => Some(self.triage),
+            "onError" => Some(self.on_error),
+            "active" => Some(self.active),
+            "asked" => Some(self.asked),
+            "when" => Some(self.when),
+            "folder" => Some(self.folder),
+            "withTool" => Some(self.with_tool),
+            "limit" => Some(self.limit),
+            "limitSet" => Some(self.limit_set),
+            "ready" => Some(self.ready),
+            "crash" => Some(self.crash),
+            "crashTimes" => Some(self.crash_times),
+            "errorsRead" => Some(self.errors_read),
+            "finding" => Some(self.finding),
+            "addTest" => Some(self.add_test),
+            "testsPass" => Some(self.tests_pass),
+            "asksYou" => Some(self.asks_you),
+            "publish" => Some(self.publish),
+            "yes" => Some(self.yes),
+            "no" => Some(self.no),
+            "online" => Some(self.online),
+            "recap" => Some(self.recap),
+            "packages" => Some(self.packages),
+            "links" => Some(self.links),
+            "calmNight" => Some(self.calm_night),
+            "calmNote" => Some(self.calm_note),
+            "tickets" => Some(self.tickets),
+            "connect" => Some(self.connect),
+            "connected" => Some(self.connected),
+            "ticketRead" => Some(self.ticket_read),
+            "designRead" => Some(self.design_read),
+            "whoUses" => Some(self.who_uses),
+            "noAccess" => Some(self.no_access),
+            "access" => Some(self.access),
+            "wantsToWrite" => Some(self.wants_to_write),
+            "allow" => Some(self.allow),
+            "allowed" => Some(self.allowed),
+            "address" => Some(self.address),
+            "company" => Some(self.company),
+            "looksForTools" => Some(self.looks_for_tools),
+            "toolsFound" => Some(self.tools_found),
+            "toolClients" => Some(self.tool_clients),
+            "toolStock" => Some(self.tool_stock),
+            "toolBills" => Some(self.tool_bills),
+            "toolOrders" => Some(self.tool_orders),
+            "toolStaff" => Some(self.tool_staff),
+            "toolStats" => Some(self.tool_stats),
+            "besideOthers" => Some(self.beside_others),
+            "reviewsAsked" => Some(self.reviews_asked),
+            "building" => Some(self.building),
+            "reviews" => Some(self.reviews),
+            "rating" => Some(self.rating),
+            "ratingUp" => Some(self.rating_up),
+            "justNow" => Some(self.just_now),
+            "review" => Some(self.review),
+            "answer" => Some(self.answer),
+            "send" => Some(self.send),
+            "bigger" => Some(self.bigger),
+            "reviewsCount" => Some(self.reviews_count),
+            "reviewOne" => Some(self.review_one),
+            "reviewTwo" => Some(self.review_two),
+            "reviewThree" => Some(self.review_three),
+            "reviewOld" => Some(self.review_old),
+            "badReview" => Some(self.bad_review),
+            "fix" => Some(self.fix),
+            "fixed" => Some(self.fixed),
+            "seeking" => Some(self.seeking),
+            "found" => Some(self.found),
+            "fixReady" => Some(self.fix_ready),
+            "errors" => Some(self.errors),
+            "pulls" => Some(self.pulls),
+            "sales" => Some(self.sales),
+            "newToday" => Some(self.new_today),
+            "toReview" => Some(self.to_review),
+            "salesToday" => Some(self.sales_today),
+            "morning" => Some(self.morning),
+            "releaseDay" => Some(self.release_day),
+            "boardAsked" => Some(self.board_asked),
+            "newSale" => Some(self.new_sale),
+            _ => None,
+        }
+    }
+}
+
+pub struct TourFirst {
+    pub title: &'static str,
+    pub count: fn(f64, f64) -> String,
+    pub hide: &'static str,
+    pub done: &'static str,
+    pub over: &'static str,
+    pub steps: TourFirstSteps,
+}
+
+pub struct TourFirstSteps {
+    pub agent: TourFirstStepsAgent,
+    pub folder: TourFirstStepsFolder,
+    pub tool: TourFirstStepsTool,
+    pub pipeline: TourFirstStepsPipeline,
+    pub automation: TourFirstStepsAutomation,
+    pub phone: TourFirstStepsPhone,
+}
+
+pub struct TourFirstStepsAgent {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+impl TourFirstStepsAgent {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "text" => Some(self.text),
+            _ => None,
+        }
+    }
+}
+
+pub struct TourFirstStepsFolder {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+impl TourFirstStepsFolder {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "text" => Some(self.text),
+            _ => None,
+        }
+    }
+}
+
+pub struct TourFirstStepsTool {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+impl TourFirstStepsTool {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "text" => Some(self.text),
+            _ => None,
+        }
+    }
+}
+
+pub struct TourFirstStepsPipeline {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+impl TourFirstStepsPipeline {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "text" => Some(self.text),
+            _ => None,
+        }
+    }
+}
+
+pub struct TourFirstStepsAutomation {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+impl TourFirstStepsAutomation {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "text" => Some(self.text),
+            _ => None,
+        }
+    }
+}
+
+pub struct TourFirstStepsPhone {
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+impl TourFirstStepsPhone {
+    /// The text under the key the page reads it with.
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        match key {
+            "title" => Some(self.title),
+            "text" => Some(self.text),
             _ => None,
         }
     }

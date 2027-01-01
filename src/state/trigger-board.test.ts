@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_TRIGGER, type Trigger, type TriggerRun } from '../../shared/triggers.ts';
-import { boardStats, DAY, dayMarks, dayTicks, dayTones, lastFive, lastTones, matchesFilter, scriptRunOf, sortTriggers, toneOf, watchOf, weekBars } from './trigger-board.ts';
+import { byFolder, byStart, dayTones, lastRuns, lastTones, matchesFilter, needsCheck, saysQuery, scriptRunOf, sortTriggers, toneOf, watchOf } from './trigger-board.ts';
 
 const now = new Date(2026, 11, 18, 1, 0).getTime();
 const trigger = (id: string, input: Partial<Trigger> = {}): Trigger => ({ ...DEFAULT_TRIGGER, name: id, cwd: '/work', prompt: 'go', cron: '0 8 * * *', enabled: true, id, token: 't', createdAt: 0, ...input });
@@ -14,34 +14,25 @@ describe('the Automates board', () => {
     run('e', 'daily', 24 * 9), run('f', 'daily', 24 * 10, { end: 'errored' }),
   ];
 
-  it('counts the week, its success and its trend, what to check and the next start', () => {
-    const stats = boardStats(triggers, runs, {}, now);
-    assert.equal(stats.runs, 3);
-    assert.equal(stats.capped, 1);
-    assert.equal(stats.success, 33);
-    assert.equal(stats.trend, -17);
-    assert.equal(stats.check, 1);
-    assert.deepEqual(stats.next, { at: new Date(2026, 11, 18, 3, 0).getTime(), count: 1 });
-  });
-
-  it('counts the runs of each of the last seven days, today last', () => {
-    assert.deepEqual(weekBars(runs, now), [0, 0, 0, 0, 1, 2, 0]);
-  });
-
-  it('filters, sorts by next start, and shows the last five runs oldest first', () => {
+  it('filters, sorts by next start, and shows the last seven runs oldest first', () => {
     assert.deepEqual(triggers.filter((each) => matchesFilter('webhook', each, undefined)).map((each) => each.id), ['hook']);
     assert.deepEqual(triggers.filter((each) => matchesFilter('paused', each, undefined)).map((each) => each.id), ['off']);
     assert.equal(matchesFilter('check', triggers[0], 'capped'), true);
     assert.deepEqual(sortTriggers(triggers, 'next', now).map((each) => each.id), ['early', 'daily', 'hook', 'off']);
-    assert.deepEqual(lastFive(runs, 'daily', {}), [null, 'errored', 'succeeded', 'errored', 'succeeded']);
+    assert.deepEqual(lastRuns(runs, 'daily', {}), [null, null, null, 'errored', 'succeeded', 'errored', 'succeeded']);
   });
 
-  it('puts the runs of the last day and the starts of the next on one track', () => {
-    const marks = dayMarks(triggers, runs, {}, now);
-    assert.deepEqual(marks.map((mark) => [mark.triggerId, mark.tone]), [['early', 'capped'], ['daily', 'ok'], ['early', 'planned'], ['daily', 'planned']]);
-    assert.ok(marks.every((mark) => mark.left >= 0 && mark.left <= 1));
-    const ticks = dayTicks(now, DAY);
-    assert.deepEqual(ticks.map((tick) => tick.hour), [6, 12, 18, 0, 6, 12, 18, 0]);
+  it('puts together those of a folder, with those of its pipelines', () => {
+    const teams = [{ id: 'team00000001', name: 'Release', cwd: '/work/App' }];
+    const all = [trigger('a', { cwd: '/work/shop' }), trigger('b', { cwd: '', team: 'team00000001' }), trigger('c', { cwd: '/home/shop' }), trigger('d', { cwd: '/work/shop' })];
+    assert.deepEqual(byFolder(all, teams).map(([folder, held]) => [folder, held.map((each) => each.id)]), [['/work/App', ['b']], ['/home/shop', ['c']], ['/work/shop', ['a', 'd']]]);
+    assert.deepEqual(all.filter((each) => saysQuery(each, teams, ' SHOP ')).map((each) => each.id), ['a', 'c', 'd']);
+    assert.deepEqual(all.filter((each) => saysQuery(each, teams, 'rélease')).map((each) => each.id), ['b']);
+  });
+
+  it('groups them by when they start, the paused last', () => {
+    const all = [trigger('off', { enabled: false }), trigger('never', { cron: '0 0 31 2 *' }), trigger('hook', { kind: 'webhook', cron: '' }), trigger('monday', { cron: '0 9 * * 1' }), trigger('past', { cron: '30 0 * * *' }), trigger('soon')];
+    assert.deepEqual(byStart(all, now).map(([group, held]) => [group, held[0].id]), [['today', 'soon'], ['tomorrow', 'past'], ['later', 'monday'], ['onCall', 'hook'], ['never', 'never'], ['paused', 'off']]);
   });
 
   it('gives each of the last 14 days the worst end of its runs, tests left out', () => {
@@ -64,9 +55,8 @@ describe('the Automates board', () => {
   });
 
   it('counts a script run alone that failed as to check, and leaves one that found nothing quiet', () => {
-    const alone = trigger('alone', { script: { command: 'false', minutes: 1, keys: [], cwd: '', only: true } });
     const failed = run('g', 'alone', 1, { end: 'errored' });
-    assert.equal(boardStats([alone], [failed], {}, now).check, 1);
+    assert.equal(needsCheck(lastTones([failed], {}).get('alone')), true);
     const nothing = run('h', 'alone', 0, { outcome: 'skipped', end: undefined, times: 12 });
     assert.equal(toneOf('nothing'), 'idle');
     assert.equal(lastTones([nothing, failed], {}).get('alone'), 'idle');

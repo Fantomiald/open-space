@@ -8,7 +8,7 @@ A Telegram bot you create tells you when a session needs you, with buttons to an
 
 1. In Telegram, open @BotFather and send `/newbot`. It asks for a name, then a username ending in `bot`.
 2. Copy the token it gives you (a long string like `123456789:AAH…`).
-3. In Snowkite, open **Settings > Automatons and connections**, click **Telegram** (or **Add a bot**) and paste the token.
+3. In Snowkite, open **Settings > Automations and connections**, click **Telegram** (or **Add a bot**) and paste the token.
 
 The token stays on this computer, in `messengers.json` under `OFFICE_DIR`, readable by your account only. It is never shown again. You can add 10 bots at most.
 

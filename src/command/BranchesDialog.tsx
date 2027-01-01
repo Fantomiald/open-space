@@ -14,8 +14,8 @@ import { SessionPin, StatusPin } from './SessionFace.tsx';
 
 /** The face of a line: the session's own when there is one, else the crew member it was for, else a stranger's. */
 function LineFace({ line }: { line: BranchLine }) {
-  if (line.session) return <SessionPin session={line.session} resting={line.state === 'resting'} tile />;
-  return <StatusPin status={null} tile />;
+  if (line.session) return <SessionPin session={line.session} resting={line.state === 'resting'} />;
+  return <StatusPin status={null} />;
 }
 
 /**

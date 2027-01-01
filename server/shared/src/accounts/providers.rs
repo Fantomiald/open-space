@@ -134,15 +134,15 @@ pub fn provider_name(cli: &str, agents: &[AddedAgent], unnamed: &str) -> String 
     added_agent(agents, cli).map(|agent| agent.name.as_str()).filter(|name| !name.is_empty()).unwrap_or(unnamed).to_owned()
 }
 
-/// What a session the page starts without naming an agent runs on: the default agent when it is ready; without Claude Code,
-/// the first ready agent of the fallback order (nothing else could start); else Claude.
+/// What a session started without naming an agent runs on: the default agent when it is ready, else the first of the
+/// fallback order that is, Claude among them; Claude when there is none.
 pub fn new_session_provider(default: Option<&str>, agents: &[AddedAgent], order: &[Relay], ready: &[WorkerCli], claude_found: bool) -> Provider {
+    let is_ready = |cli: &str| if cli == "claude" { claude_found } else { ready.iter().any(|each| each == cli) };
     let wanted = default.unwrap_or("claude");
-    if wanted != "claude" && ready.iter().any(|cli| cli == wanted) {
+    if is_ready(wanted) {
         return wanted.to_owned();
     }
-    let first_ready = || provider_order(agents, order).into_iter().find(|cli| is_worker_cli(cli) && ready.contains(cli));
-    (!claude_found).then(first_ready).flatten().unwrap_or_else(|| "claude".to_owned())
+    provider_order(agents, order).into_iter().find(|cli| is_ready(cli)).unwrap_or_else(|| "claude".to_owned())
 }
 
 /// The agents that draw pictures: the generate_image tool hands them its work.
@@ -279,6 +279,8 @@ mod tests {
         assert_eq!(start(Some("opencode"), &["codex"]), "claude");
         assert_eq!(start(None, &["codex"]), "claude");
         assert_eq!(start(Some("claude"), &["codex"]), "claude");
+        let order = words(&["gemini", "claude", "codex"]);
+        assert_eq!(new_session_provider(Some("opencode"), &[], &order, &words(&["codex", "gemini"]), true), "gemini", "the user's own order, Claude second");
     }
 
     /// without Claude Code, takes the first ready agent of the fallback order, the unlisted ones last

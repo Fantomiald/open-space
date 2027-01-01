@@ -328,7 +328,7 @@ fn four_steps_made_by_the_mouse_are_saved_as_the_page_saves_them() {
     let [x, y] = desk.link("m1>m2");
     desk.rt.pointer_move(x, y);
     desk.frames();
-    desk.click("insert");
+    desk.click("insert:m1>m2");
     desk.press("one-off");
     desk.pick("wait", "you");
     // the script's KO goes back to the first
@@ -770,6 +770,23 @@ fn an_agent_is_told_the_tools_it_starts_without() {
 }
 
 #[test]
+fn the_lead_follows_the_default_agent_until_another_or_one_of_its_models_is_chosen() {
+    let hello = json!({ "t": "hello", "sessions": [], "claude": { "found": true }, "preferences": { "language": "en", "defaultProvider": "codex" }, "workerStatus": { "codex": "ready", "gemini": "ready" },
+        "workerDetails": { "codex": { "models": [{ "id": "gpt-6", "name": "GPT 6" }] } } });
+    let mut desk = Desk::new(T, &[hello, teams(&three(), &[])]);
+    desk.tap(desk.card(LEAD));
+    desk.press("tabs-run");
+    assert!(desk.says("Default (Codex)") && !desk.says("Opus"), "{}", desk.tree());
+    desk.pick("model", "gpt-6");
+    assert_eq!((desk.draft().lead.model.as_str(), desk.draft().lead.provider.as_deref()), ("gpt-6", Some("codex")));
+    desk.pick("provider", "claude");
+    assert_eq!((desk.draft().lead.model.as_str(), desk.draft().lead.provider.as_deref()), ("", Some("claude")));
+    desk.pick("provider", "");
+    assert_eq!(desk.draft().lead.provider, None);
+    assert!(json!(desk.draft().lead).get("provider").is_none(), "nothing more is saved");
+}
+
+#[test]
 fn the_lead_is_told_the_tools_it_starts_without_and_keeps_them() {
     let mut desk = Desk::of(&three());
     let at = desk.card(LEAD);
@@ -819,7 +836,7 @@ fn a_wait_is_set_in_its_own_panel() {
     let [x, y] = desk.link("a>b");
     desk.rt.pointer_move(x, y);
     desk.frames();
-    desk.click("insert");
+    desk.click("insert:a>b");
     desk.press("wait-delay");
     assert_eq!(desk.board().ui.open.as_deref(), Some("pause:b"));
     desk.click(&panel::field_key(T, "wait-label"));

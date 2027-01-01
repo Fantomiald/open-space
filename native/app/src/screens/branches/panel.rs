@@ -180,8 +180,8 @@ fn branch(app: &Snowkite, line: &BranchLine, at: usize, on: bool, now: f64) -> E
     };
     let key = format!("branches-row-{at}");
     let face = match line.session {
-        Some(session) => session_pin(&format!("{key}-face"), session, app.state.store.seen(), line.state == RowSession::Resting, None, true, theme),
-        None => status_pin(&format!("{key}-face"), None, false, None, true, theme),
+        Some(session) => session_pin(&format!("{key}-face"), session, app.state.store.seen(), line.state == RowSession::Resting, None, theme),
+        None => status_pin(&format!("{key}-face"), None, false, None, theme),
     };
     let mut pills = vec![];
     if line.locked {

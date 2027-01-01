@@ -1,17 +1,20 @@
 //! The user's tools plugged into Snowkite, and who uses them (`src/command/ToolsMap.tsx`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Cursor, Cx, El, Icon, LineCap, LiveRev, Shape, Tx, canvas, canvas_with, canvas_with_live, el, icon, row};
+use rune::{Cursor, Cx, El, Icon, LineCap, LiveRev, Shape, Tx, canvas, canvas_with, canvas_with_live, el, icon, row, text};
 use rune_kit::headless;
+
+use snowkite_core::state::tools::in_language;
 
 use super::read::Page;
 use super::{open_panel, words};
-use crate::icons::tools::Tile;
+use crate::icons::tools::{Tile, tool_logo};
 use crate::kit::ring;
-use crate::theme::sizes;
+use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
 const WIDTH: f32 = 720.0;
@@ -21,8 +24,8 @@ const HUB_TILE: f32 = 56.0;
 const HUB: [f32; 2] = [WIDTH / 2.0, HEIGHT / 2.0];
 /// what is left over and under the tiles
 const EDGE: f32 = 8.0;
-const MOST_TOOLS: usize = 2;
-const MOST_RUNNERS: usize = 3;
+/// on each side, what says that there is more included
+const MOST: usize = 3;
 const STEP: f32 = 56.0;
 /// between two points of the ground, that of the canvas of a pipeline
 const DOTS: f32 = 20.0;
@@ -50,6 +53,8 @@ pub struct Wires {
     /// the map is drawn, and may move
     drawn: Cell<bool>,
     since: Option<f64>,
+    /// the tools someone could use when it was opened, by key: they come first
+    first: RefCell<Option<BTreeSet<String>>>,
 }
 
 impl Wires {
@@ -146,7 +151,7 @@ fn wires(page: &Page, lines: Vec<(Vec<[f32; 2]>, bool)>) -> [El; 2] {
         // 3 points drawn, 4 left out
         for dash in 0..(length(points) / 7.0).ceil() as u16 {
             let from = f32::from(dash) * 7.0;
-            still = still.stroke_with(stretch(points, from, from + 3.0), false, 1.0, LineCap::Butt, c.tint_3);
+            still = still.stroke_with(stretch(points, from, from + 3.0), false, 1.0, LineCap::Butt, c.tint_4);
         }
     }
     let live: Vec<_> = lines.into_iter().filter(|line| line.1).map(|line| line.0).collect();
@@ -163,47 +168,69 @@ fn wires(page: &Page, lines: Vec<(Vec<[f32; 2]>, bool)>) -> [El; 2] {
     [canvas(still), run].map(|drawn| drawn.absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden())
 }
 
-/// `room`: how much of it the map has; it is drawn smaller when it needs more.
+/// What is at the end of a wire to say that there is more.
+fn more(key: &str, said: &str, held: El, theme: &Theme) -> El {
+    let c = &theme.colors;
+    el().key(key.to_owned()).center().radius(sizes::RADIUS_MD).fill(c.work).border(1.0, c.tint_4).border_dash(3.0, 3.0).hover_group().help(said.to_owned()).child(held)
+}
+
+/// The tools plugged into Snowkite and who uses them; those to connect take the places left, at the end of a dashed
+/// wire. `room`: how much of it the map has; it is drawn smaller when it needs more.
 pub fn map(page: &Page, room: f32, cx: &Cx<Snowkite>) -> El {
     let theme = page.theme;
     let c = &theme.colors;
+    let said = &words().tools;
     let scale = ((room - 2.0 * TILE) / WIDTH).min(1.0);
     page.app.tools_page.wires.drawn.set(!cx.is_reduced_motion());
     let mut tools: Vec<_> = page.installed.iter().collect();
-    tools.sort_by_key(|one| !page.live(one));
-    tools.truncate(MOST_TOOLS);
-    let runners = &page.runners[..page.runners.len().min(MOST_RUNNERS)];
-    let (count, next) = (tools.len() + 1, tool_spot(tools.len(), tools.len() + 1));
+    // the order of when it was opened: what is turned on and off under it does not move it
+    let mut first = page.app.tools_page.wires.first.borrow_mut();
+    if first.is_none() && page.state.is_some() {
+        *first = Some(tools.iter().filter(|one| page.live(one)).map(|one| one.key.clone()).collect());
+    }
+    tools.sort_by_key(|one| !first.as_ref().is_some_and(|first| first.contains(&one.key)));
+    let left = tools.len().saturating_sub(MOST - 1);
+    tools.truncate(MOST - 1);
+    let proposed = &page.offered[..page.offered.len().min(MOST - 1 - tools.len())];
+    let shown = if page.runners.len() > MOST { MOST - 1 } else { page.runners.len() };
+    let (runners, others) = page.runners.split_at(shown);
+    let users = shown + usize::from(!others.is_empty());
+    let count = tools.len() + proposed.len() + 1;
 
     let mut lines: Vec<_> = tools.iter().enumerate().map(|(at, one)| (curve(tool_spot(at, count), HUB), page.live(one))).collect();
-    lines.push((curve(next, HUB), false));
-    lines.extend(runners.iter().enumerate().map(|(at, runner)| (curve(HUB, runner_spot(at, runners.len())), tools.iter().any(|one| page.serves(one, &runner.id)))));
+    lines.extend((tools.len()..count).map(|at| (curve(tool_spot(at, count), HUB), false)));
+    lines.extend(runners.iter().enumerate().map(|(at, runner)| (curve(HUB, runner_spot(at, users)), page.installed.iter().any(|one| page.serves(one, &runner.id)))));
+    lines.extend((shown..users).map(|at| (curve(HUB, runner_spot(at, users)), false)));
 
     let put = |spot: [f32; 2], size: f32, held: El| held.absolute(spot[0] - size / 2.0, spot[1] - size / 2.0).size(size, size);
     let mut drawn = el().size(WIDTH, HEIGHT).children(wires(page, lines));
-    for (at, one) in tools.into_iter().enumerate() {
-        let (name, key) = (one.name().to_owned(), one.key.clone());
-        let node = el().key(format!("map-{key}")).radius(sizes::RADIUS_MD).fill(c.node).cursor(Cursor::Pointer).help(name.clone());
-        let node = put(tool_spot(at, count), TILE, node.child(page.logo(one, Tile::Normal).hover_border(c.tint_4)));
-        drawn = drawn.child(headless::Button::new(ring(node, theme)).label(name).on_press(move |app: &mut Snowkite, _: &mut Tx| open_panel(app, &key)).build());
-    }
-    let more = el()
-        .key("map-next")
-        .center()
-        .radius(sizes::RADIUS_MD)
-        .fill(c.work)
-        .border(1.0, c.tint_4)
-        .border_dash(3.0, 3.0)
-        .cursor(Cursor::Pointer)
-        .hover_group()
-        .help(words().tools.next);
-    let more = put(next, TILE, more.child(icons::sized(icons::plus(), icons::SIZE).color(c.text_muted).group_color(c.text)));
-    drawn = drawn.child(headless::Button::new(ring(more, theme)).label(words().tools.next).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus("tools-search", true)).build());
+    let node = |at: usize, key: String, name: String, logo: El| {
+        let node = el().key(format!("map-{key}")).radius(sizes::RADIUS_MD).fill(c.node).cursor(Cursor::Pointer).hover_group().help(name.clone());
+        let node = put(tool_spot(at, count), TILE, node.child(logo.hover_border(c.tint_4)));
+        headless::Button::new(ring(node, theme)).label(name).on_press(move |app: &mut Snowkite, _: &mut Tx| open_panel(app, &key)).build()
+    };
+    drawn = drawn.children(tools.iter().enumerate().map(|(at, one)| node(at, one.key.clone(), one.name().to_owned(), page.logo(one, Tile::Normal))));
+    let quiet = proposed.iter().enumerate().map(|(at, tool)| {
+        let logo = tool_logo(Some(tool.id), false, Tile::Normal, theme).group_opacity(0.6, 1.0);
+        node(tools.len() + at, tool.id.to_owned(), (said.connect_named)(in_language(&tool.name)), logo)
+    });
+    drawn = drawn.children(quiet.collect::<Vec<_>>());
+    let (name, held) = match left {
+        0 => (said.next.to_owned(), icons::sized(icons::plus(), icons::SIZE).color(c.text_muted).group_color(c.text)),
+        left => ((said.others)(left as f64), text(format!("+{left}")).font(sizes::LABEL).color(c.text_muted).group_color(c.text).a11y_hidden()),
+    };
+    let next = put(tool_spot(count - 1, count), TILE, more("map-next", &name, held, theme).cursor(Cursor::Pointer));
+    drawn = drawn.child(headless::Button::new(ring(next, theme)).label(name).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus("tools-search", true)).build());
     let hub = el().center().radius(sizes::RADIUS_LG).fill(c.node).border(1.0, c.line);
     drawn = drawn.child(put(HUB, HUB_TILE, hub.child(icon(&BRAND, 28.0).icon_one_color().color(c.text)).a11y_hidden()));
     for (at, runner) in runners.iter().enumerate() {
         let badge = el().radius(sizes::RADIUS_MD).fill(c.work).help(runner.name.clone()).child(runner.badge(TILE, sizes::RADIUS_MD, theme));
-        drawn = drawn.child(put(runner_spot(at, runners.len()), TILE, badge));
+        drawn = drawn.child(put(runner_spot(at, users), TILE, badge));
+    }
+    if !others.is_empty() {
+        let names = others.iter().map(|runner| runner.name.as_str()).collect::<Vec<_>>().join(", ");
+        let held = text(format!("+{}", others.len())).font(sizes::LABEL).color(c.text_muted);
+        drawn = drawn.child(put(runner_spot(shown, users), TILE, more("map-others", &names, held, theme)));
     }
     let drawn = if scale < 1.0 { drawn.absolute((WIDTH * scale - WIDTH) / 2.0, (HEIGHT * scale - HEIGHT) / 2.0).scale(scale) } else { drawn };
     let drawn = el().size(WIDTH * scale, HEIGHT * scale).child(drawn);

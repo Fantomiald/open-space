@@ -1,18 +1,19 @@
 //! A server of the user's own, by its address (`src/command/ServerDialog.tsx`).
 
-use rune::{Cx, El, TextEdit, Tx, col};
+use rune::{El, TextEdit, Tx, col, row};
 use snowkite_core::protocol::{ClientMessage, Secret};
 use snowkite_core::rules::custom_command::{MAX_CUSTOM_COMMAND, parse_custom_command};
 use snowkite_core::rules::js;
 use snowkite_core::rules::tools::{is_header_name, is_server_name, server_url};
 use snowkite_core::rules::triggers::is_own_server;
 
-use super::connections::note;
-use super::{open_panel, tell, words};
+use super::{close_panel, open_panel, tell, words};
 use crate::Snowkite;
+use crate::icons::tools::{Tile, tool_logo};
 use crate::kit::sheet::labelled;
-use crate::kit::{Button, Choice, Dialog, Field, Tone, segmented};
+use crate::kit::{Button, Choice, Field, Tone, segmented};
 use crate::screens::accounts::agents::command_error;
+use crate::screens::shared::place;
 
 const MAX_NAME: usize = 64;
 const MAX_KEY: usize = 500;
@@ -46,7 +47,22 @@ fn name_of(query: &str) -> String {
 
 pub fn open(app: &mut Snowkite, tx: &mut Tx) {
     let name = name_of(js::trim(&app.tools_page.query.text));
-    app.tools_page.adding = Some(Adding { name: TextEdit::new(name), ..Adding::default() });
+    start(app, Adding { name: TextEdit::new(name), ..Adding::default() }, tx);
+}
+
+/// One whose address is known.
+pub fn open_address(app: &mut Snowkite, name: &str, url: &str, tx: &mut Tx) {
+    start(app, Adding { name: TextEdit::new(name_of(name)), url: TextEdit::new(url), ..Adding::default() }, tx);
+}
+
+/// One whose command is known.
+pub fn open_command(app: &mut Snowkite, name: &str, command: &str, tx: &mut Tx) {
+    start(app, Adding { name: TextEdit::new(name_of(name)), by_command: true, command: TextEdit::new(command), ..Adding::default() }, tx);
+}
+
+fn start(app: &mut Snowkite, adding: Adding, tx: &mut Tx) {
+    close_panel(app);
+    app.tools_page.adding = Some(adding);
     tx.focus_when_shown("server-name", true);
 }
 
@@ -102,7 +118,8 @@ fn named(app: &mut Snowkite, _: &mut Tx) {
     }
 }
 
-pub fn dialog(app: &Snowkite, adding: &Adding, cx: &Cx<Snowkite>) -> El {
+/// The panel where it is added.
+pub fn panel(app: &Snowkite, adding: &Adding) -> El {
     let theme = &app.look.theme;
     let said = &words().server;
     let why = |wrong: Option<&'static str>| wrong.filter(|_| adding.tried);
@@ -142,12 +159,13 @@ pub fn dialog(app: &Snowkite, adding: &Adding, cx: &Cx<Snowkite>) -> El {
         let header = (!js::trim(&adding.key.text).is_empty()).then(|| labelled(said.header, header, hint, theme));
         [label(said.url, url), labelled(said.key, key, Some(said.key_hint), theme)].into_iter().chain(header).collect()
     };
-    let cancel = Button::new("server-cancel", said.cancel).on_press(close).build(theme);
+    let cancel = Button::new("server-cancel", said.cancel).tone(Tone::Quiet).on_press(close).build(theme);
     let add = Button::new("server-add", said.add).tone(Tone::Primary).on_press(submit).build(theme);
-    let dialog = Dialog::new("server", said.title);
-    let dialog = if adding.by_command { dialog } else { dialog.child(note(None, said.intro, theme)) };
-    let dialog = dialog.child(label(said.name, name)).child(ways.build(theme)).child(col().w_full().gap(16.0).children(fields));
-    dialog.actions([cancel, add]).on_close(close).build(theme, cx.window_size())
+    let note = if adding.by_command { said.command_note } else { said.intro };
+    let title = place::panel_title(Some(tool_logo(None, adding.by_command, Tile::Normal, theme)), said.title, note, theme);
+    let inside = col().w_full().pt(20.0).gap(16.0).child(label(said.name, name)).child(row().child(ways.build(theme))).children(fields);
+    let whole = col().key("server-panel").w_full().h_full().min_h(0.0).role("form").label(said.title);
+    whole.child(place::panel_head("server", close, [cancel, add], theme)).child(title).child(place::panel_body("server", [inside]))
 }
 
 #[cfg(test)]

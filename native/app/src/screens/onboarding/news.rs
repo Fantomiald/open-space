@@ -22,7 +22,7 @@ use crate::{Snowkite, icons};
 /// The version the news were last closed on, under the page's key.
 pub const SEEN: &str = "whats-new";
 const RELEASES_PAGE: &str = "https://github.com/Fantomiald/snowkite/releases";
-const WIDTH: f32 = 704.0;
+const WIDTH: f32 = 600.0;
 const NARROW: f32 = 640.0;
 const PADDING: f32 = 24.0;
 

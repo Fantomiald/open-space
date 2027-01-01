@@ -50,6 +50,8 @@ pub struct Describe<'a> {
     pub idea: Option<(&'static str, &'static str)>,
 }
 
+/// How high the field is.
+const HIGH: f32 = 50.0;
 /// The light that runs round the field while its agent works, as in the page (`fibre.css`).
 const LIGHT: [(f32, f32); 5] = [(0.0, 0.0), (0.72, 0.0), (0.80, 0.15), (0.88, 0.9), (0.92, 0.0)];
 
@@ -94,7 +96,7 @@ impl Describe<'_> {
             writing.is_none() && self.value.text.is_empty() && session.is_some() && self.writer.is_some_and(|writer| matches!(writer.step, Step::Unchanged | Step::Failed));
 
         let asked = writing.map(|writer| TextEdit::new(writer.request));
-        let input = TextField::input(asked.as_ref().unwrap_or(self.value), sizes::BODY)
+        let input = TextField::input(asked.as_ref().unwrap_or(self.value), sizes::READING)
             .key(key.to_owned())
             .label(words.label.unwrap_or(words.title))
             .placeholder(words.title, c.text_muted);
@@ -129,10 +131,9 @@ impl Describe<'_> {
                 follow(app, id, tx);
             }
         };
-        let mut body =
-            row().key(format!("{key}-box")).w_full().h(44.0).pl(14.0).pr(7.0).gap(sizes::SPACE_2).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line);
+        let mut body = row().key(format!("{key}-box")).w_full().h(HIGH).pl(15.0).pr(10.0).gap(11.0).items_center().radius(sizes::RADIUS_LG).fill(c.field).border(1.0, c.line);
         body = crate::kit::field_focus(body, c.accent).busy(busy);
-        body = body.child(icons::sized(icons::sparkles(), sizes::ICON_SM).color(c.text_muted)).child(input);
+        body = body.child(icons::sized(icons::sparkles(), sizes::ICON_MD).color(c.text_secondary)).child(input);
         if busy {
             body = body.child(el().size(0.0, 0.0).role("status").label(words.busy));
             body = body.child(icon_button(format!("{key}-follow"), words.follow, icons::starting()).disabled(session.is_none()).on_press(see).build(theme));
@@ -143,8 +144,9 @@ impl Describe<'_> {
         }
         if writing.is_none() && self.named {
             body = body.child(Button::new(format!("{key}-send"), words.send).tone(Tone::Primary).disabled(empty).on_press(self.send).build(theme).shrink_by(0.0));
-        } else if writing.is_none() && !empty {
-            body = body.child(icon_button(format!("{key}-send"), words.send, icons::send_up()).tone(Tone::Primary).on_press(self.send).build(theme));
+        } else if writing.is_none() {
+            let tone = if empty { Tone::Secondary } else { Tone::Primary };
+            body = body.child(icon_button(format!("{key}-send"), words.send, icons::send_up()).tone(tone).disabled(empty).on_press(self.send).build(theme));
         }
         if let Some((idea, name)) = self.idea.filter(|_| empty && writing.is_none()) {
             let edit = self.edit;

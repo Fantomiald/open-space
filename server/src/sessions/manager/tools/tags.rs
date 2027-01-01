@@ -43,7 +43,7 @@ impl SessionManager {
             return;
         }
         self.state.borrow_mut().awaiting_tag.remove(&info.id);
-        let Some(tagger) = self.deps.tagger() else { return };
+        let Some(tagger) = self.deps.tagger(info.provider.as_deref().unwrap_or("claude")) else { return };
         if !self.deps.auto_tag() || info.manual.is_some_and(|manual| manual.tags) || info.auto_tag.is_some() {
             return;
         }
@@ -95,7 +95,6 @@ impl SessionManager {
 
     /// Writes what the finished sessions nobody read came to, asked at most twice a turn.
     pub async fn write_results(&self, since: f64, language: &Language) {
-        let Some(writer) = self.deps.result_writer() else { return };
         if std::mem::replace(&mut self.state.borrow_mut().writing_results, true) {
             return;
         }
@@ -107,6 +106,7 @@ impl SessionManager {
             if !awaits_result(&info, since) || tried >= RESULT_TRIES {
                 continue;
             }
+            let Some(writer) = self.deps.result_writer(info.provider.as_deref().unwrap_or("claude")) else { continue };
             self.state.borrow_mut().result_tries.insert(info.id.clone(), (turns, tried + 1));
             let said = self.said_in_last_turn(&info.id);
             if said.is_empty() {

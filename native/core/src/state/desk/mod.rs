@@ -8,6 +8,7 @@
 
 mod ask;
 mod heard;
+mod page_tabs;
 mod pages;
 mod tabs;
 mod toasts;
@@ -31,7 +32,7 @@ pub use super::teams::NoticeKind as ToastKind;
 use super::workspace::{self, Notice};
 use super::{Effects, State};
 use super::{list, teams};
-use crate::protocol::{Absence, Background, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Ticket, Trust};
+use crate::protocol::{Absence, FolderCode, InspectView, Inspection, LogLevel, NoteFile, NoteMatch, SearchHit, Secret, Session, SessionOptions, Ticket, Trust};
 use crate::words::t;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -80,7 +81,7 @@ pub enum Change {
 }
 
 /// The keys of what is remembered that the desk writes; `seen` and `drafts` are the store's.
-const KEYS: [&str; 12] = ["layout", "tabs", "windows", "listHidden", "awaited", "view", "project", "mods-open", "mod-page", "pip", "sound", "branchSnoozes"];
+const KEYS: [&str; 13] = ["layout", "tabs", "pageTabs", "windows", "listHidden", "awaited", "view", "project", "mods-open", "mod-page", "pip", "sound", "branchSnoozes"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum View {
@@ -345,6 +346,8 @@ pub struct Ui {
     alone: BTreeMap<String, String>,
     /// the list of sessions is hidden, where there is a button to show it again
     pub list_hidden: bool,
+    /// the pages open as tabs beside those of the sessions
+    pub page_tabs: Vec<String>,
     /// by session: what was typed for a machine and did not reach it, until its field takes it back
     pub returned: BTreeMap<String, Secret>,
     /// the search palette, with what its field starts with
@@ -531,6 +534,7 @@ impl Desk {
             "windows" => json!({ "version": 3, "free": self.ui.free, "sizes": self.ui.grid_sizes }),
             "tabs" => json!(self.tabs),
             "listHidden" => json!(self.ui.list_hidden),
+            "pageTabs" => json!(self.ui.page_tabs),
             "awaited" => json!(self.awaited),
             "view" => json!(self.ui.view.as_str()),
             "project" => json!(self.ui.project),
@@ -560,6 +564,7 @@ impl Desk {
         }
         self.tabs = read("tabs").map(|tabs| Tabs::parse(&tabs)).unwrap_or_default();
         self.ui.list_hidden = as_read(read("listHidden"));
+        self.ui.page_tabs = as_read(read("pageTabs"));
         self.awaited = as_read(read("awaited"));
         self.ui.view = if read("view").as_ref().and_then(Value::as_str) == Some("dashboards") { View::Dashboards } else { View::Focus };
         self.ui.project = as_read(read("project"));
@@ -660,9 +665,9 @@ impl State {
         })
     }
 
-    /// Asks Claude to write or change a pipeline. What was asked is kept: a folder not trusted yet asks, then it goes again.
+    /// Asks an agent to write or change a pipeline, or to make an automation. What was asked is kept: a folder not trusted yet asks, then it goes again.
     pub fn describe_team(&mut self, team: &str, request: &str, mut options: SessionOptions) -> (bool, Effects) {
-        options.extras.background = Some(Background::Pipeline);
+        options.extras.background = Some(super::teams::background_of(team));
         self.edit(|state, effects| {
             let asked = state.teams.describe_team(&state.store, team, request, options.clone(), effects);
             if asked {
@@ -750,6 +755,9 @@ impl State {
         if effects.changes.contains(&list::Change::PutOff.into()) {
             let later = json!(self.list.later());
             Click { desk: &mut self.desk, store: &mut self.store, effects: &mut *effects }.keep("pendingLater", later);
+        }
+        if let Some(tabs) = page_tabs::with_page(&self.desk.ui.page_tabs, self.desk.ui.page_shown().as_deref()) {
+            self.desk.ui.page_tabs = tabs;
         }
         let mut told = HashSet::new();
         effects.changes.retain(|change| told.insert(change.clone()));

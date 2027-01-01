@@ -35,6 +35,7 @@ import { attentionKind } from '../state/queue.ts';
 import { quotesOf, useQuotes, withQuotes } from '../state/quotes.ts';
 import { useSessions } from '../state/sessions.ts';
 import { OpenTabs, useTabbed } from './OpenTabs.tsx';
+import { useTabsOnTop } from './TabStrip.tsx';
 import { MessageButtons, type ThreadMessages } from './MessageLayer.tsx';
 import { Quotes } from './Quotes.tsx';
 import { addressedParts, failedMember, handedIn, koTakenBy, postOutcome, type RunProgress, roomPages, runProgress, runSessions, runState, scriptEnd, scriptRuns } from '../state/teams.ts';
@@ -200,7 +201,8 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
   const active = useSessions((s) => s.selectedId === sessionId);
   const agents = useSessions((s) => s.agents);
   const { closeOpen, closeWindow, focus } = useSessions.getState();
-  const inTabs = useTabbed() && !detached;
+  const tabbedHere = useTabbed(), onTop = useTabsOnTop();
+  const inTabs = tabbedHere && !onTop && !detached;
   const closeLabel = inTabs ? t.focus.openTabs.closeWindow : t.session.detail.hide;
   const people = useMemo(() => (run ? peopleOf(run, team, agents) : []), [run, team, agents]);
   const several = useSessions((s) => s.openIds.length > 1);
@@ -296,7 +298,7 @@ export function TeamSalon({ sessionId, detached = false }: { sessionId: string; 
         run={run} name={name} session={session} onOff={hide} onRename={() => setRenaming(true)} searching={searching} onSearch={() => openSearch(!searching)}
         zoom={several ? { zoomed, toggle: toggleZoom } : undefined} popOut={detached || phone ? undefined : () => popOut({ kind: 'session', sessionId })}
       />
-      {(!inTabs || several) && (
+      {(detached || several || !tabbedHere) && (
         <Tooltip text={closeLabel}>
           <button type="button" className="cp-icon-button cp-detail__hide" aria-label={closeLabel} onClick={inTabs ? () => closeWindow(sessionId) : hide}><CloseIcon /></button>
         </Tooltip>

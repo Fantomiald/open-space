@@ -197,6 +197,11 @@ const WITH_APPROVAL_TOOL: &str = "mcp__open-space__with_approval";
 const USE_MAC_APPS_TOOL: &str = "mcp__open-space__use_mac_apps";
 const CONNECT_TOOL_TOOL: &str = "mcp__open-space__connect_tool";
 
+/// What a request wants, said above it: a command is not called by the name of its tool.
+pub fn request_title(tool: &str) -> &str {
+    if tool == "Bash" { t().session.list.wants_to_run_this } else { permission_title(tool) }
+}
+
 /// A permission's title: the tool's name, in words for Snowkite's own.
 pub fn permission_title(tool: &str) -> &str {
     let words = &t().composer.permission;

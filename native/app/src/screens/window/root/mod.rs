@@ -27,13 +27,13 @@ use crate::screens::browser::Browser;
 use crate::screens::changes::Changes;
 use crate::screens::computer;
 use crate::screens::decoration::banner::{self, Banner};
-use crate::screens::mods::dashboards::Dashboards;
+use crate::screens::mods::dashboards::{self, Dashboards};
 use crate::screens::mods::page::ModsPage;
 use crate::screens::mods::windows::ModWindows;
 use crate::screens::new_session::NewSession;
 use crate::screens::pipelines::graph::Graph;
 use crate::screens::pipelines::page::PipelinesPage;
-use crate::screens::rail::{dashboards_closed, rail};
+use crate::screens::rail::{WIDTH, dashboards_closed, rail};
 use crate::screens::sessions::{self, Sessions};
 use crate::screens::settings::main::Settings;
 use crate::screens::terminal::Terminal;
@@ -56,14 +56,16 @@ mod tools;
 use presence::{AWAY, INPUT_EVERY};
 
 /// The list, until it is dragged, and beside the launcher in a window of middling width.
-const LIST: f32 = 268.0;
-const LIST_SPLIT: f32 = 240.0;
+const LIST: f32 = 300.0;
+const LIST_SPLIT: f32 = 260.0;
+/// From this wide on, the list has all its width and the tools still fit beside a conversation.
+const ROOMY: f32 = 1280.0;
 /// What the system's buttons take at the top of the window, and how far down it can be dragged.
-const TITLE_BAR: f32 = 20.0;
-const DRAGGED: f32 = 28.0;
-/// The button that hides the list: this far after the three of the system, or this far in from the corner without them.
-const AFTER_BUTTONS: f32 = 12.0;
-const IN_CORNER: f32 = 8.0;
+const TITLE_BAR: f32 = 32.0;
+const DRAGGED: f32 = 40.0;
+/// The button that hides the list: this far after the three of the system.
+const AFTER_BUTTONS: f32 = 8.0;
+const LIST_BUTTON: f32 = 28.0;
 /// How long a link waits for the server, or for the machine of its session, in milliseconds.
 const PATIENCE: f64 = 30_000.0;
 
@@ -171,6 +173,13 @@ fn connection(app: &Snowkite) -> El {
 
 fn frame(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     app.root.launching.set(false);
+    if dashboards::fills(app) {
+        let inset = title_bar(cx) == Some(TitleBar::Inset);
+        let drag = inset.then(|| el().key("title-bar").absolute(0.0, 0.0).w_full().h(DRAGGED).window_drag().a11y_hidden());
+        let whole = col().w_full().h_full().padding(sizes::GAP).children(drag);
+        let whole = if inset { whole.pt(TITLE_BAR) } else { whole };
+        return whole.child(el().w_full().grow(1.0).min_h(0.0).child(Dashboards::view(app, cx)));
+    }
     let width = cx.window_width();
     let tools = tools::tools(app, cx);
     let mut room = col().grow(1.0).min_w(0.0).h_full();
@@ -178,17 +187,31 @@ fn frame(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         room = room.child(col().w_full().pt(sizes::GAP).px(sizes::GAP).child(computer::bar(app, cx)));
     }
     let room = room.child(col().w_full().grow(1.0).min_h(0.0).child(page(app, width, cx)));
-    // keyed: it is the same one whether something is over it or not
-    let body = row().key("frame").w_full().grow(1.0).min_h(0.0).child(rail(app, Some(tools), cx)).child(room);
     let bar = title_bar(cx);
     let button = hides_list(app, width, bar, cx.titlebar_inset());
     // in full screen the page has the whole height, unless the list is to be shown again
     let bar = bar.filter(|bar| *bar == TitleBar::Inset || button.is_some());
     let mut whole = col().w_full().h_full();
-    if bar.is_some() {
-        whole = whole.pt(TITLE_BAR).child(el().key("title-bar").absolute(0.0, 0.0).w_full().h(DRAGGED).window_drag().a11y_hidden());
-        whole = whole.children(button);
+    let left = match bar {
+        Some(TitleBar::Inset) => cx.titlebar_inset() + AFTER_BUTTONS + LIST_BUTTON + sizes::SPACE_2,
+        Some(TitleBar::Full) => WIDTH + sizes::GAP + LIST_BUTTON + sizes::SPACE_2,
+        None => WIDTH + sizes::GAP,
+    };
+    let strip = is_wide(width).then(|| tabs::strip(app, left, cx)).flatten();
+    let topped = bar.is_some() || strip.is_some();
+    let over = banner::shown(app).is_some_and(|(_, place)| place == BannerPlace::Top) && !is_small(width);
+    // only the buttons of the system keep the rail down: without them it goes up to the edge, beside the tabs
+    let lowered = topped && (bar == Some(TitleBar::Inset) || over);
+    if lowered {
+        whole = whole.pt(TITLE_BAR);
     }
+    let room = if topped && !lowered { room.pt(TITLE_BAR) } else { room };
+    // keyed: it is the same one whether something is over it or not
+    let body = row().key("frame").w_full().grow(1.0).min_h(0.0).child(rail(app, Some(tools), cx)).child(room);
+    if bar.is_some() {
+        whole = whole.child(el().key("title-bar").absolute(0.0, 0.0).w_full().h(DRAGGED).window_drag().a11y_hidden());
+    }
+    whole = whole.children(strip).children(button);
     let strip = banner::shown(app).filter(|_| !is_small(width)).map(|(_, place)| (place, el().w_full().px(sizes::GAP).child(Banner::view(app, cx))));
     match strip {
         Some((BannerPlace::Top, strip)) => whole.child(strip.pt(sizes::GAP)).child(body),
@@ -211,7 +234,7 @@ fn hides_list(app: &Snowkite, width: f32, bar: Option<TitleBar>, inset: f32) -> 
     let left = match bar? {
         // where the system's last button ends, which the zoom does not move on screen
         TitleBar::Inset => inset + AFTER_BUTTONS,
-        TitleBar::Full if hidden => IN_CORNER,
+        TitleBar::Full if hidden => WIDTH + sizes::GAP,
         TitleBar::Full => return None,
     };
     // the settings take the place of the sessions too
@@ -222,10 +245,10 @@ fn hides_list(app: &Snowkite, width: f32, bar: Option<TitleBar>, inset: f32) -> 
     let c = &theme.colors;
     let words = &t().session.list;
     let (name, icon) = if hidden { (words.show_list, icons::unfold_list()) } else { (words.hide_list, icons::fold_list()) };
-    let body = row().key("list-hide").size(28.0, 24.0).center().radius(sizes::RADIUS_SM).hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer);
+    let body = row().key("list-hide").size(LIST_BUTTON, LIST_BUTTON).center().radius(sizes::RADIUS_SM).hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer);
     let body = body.child(icons::sized(icon, sizes::ICON_MD).color(c.text_muted).group_color(c.text));
     let button = headless::Button::new(ring(body, theme).help(name)).label(name).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.hide_list(!hidden)));
-    Some(button.build().absolute(left, 2.0))
+    Some(button.build().absolute(left, 6.0))
 }
 
 /// The view of the Mac apps of this session is in sight, with a Stop of its own.
@@ -277,11 +300,12 @@ fn sessions(app: &Snowkite, width: f32, cx: &mut Cx<Snowkite>) -> El {
     let open = app.state.opened().is_some();
     let docked = !app.state.desk.shown().is_empty() || !app.state.desk.ui().columns.is_empty();
     let small = !is_split_home(width) && !open;
+    let usual = if width < ROOMY { LIST_SPLIT } else { LIST };
     let list = col().key("room-list").h_full().gap(sizes::GAP).child(col().w_full().grow(1.0).min_h(0.0).child(Sessions::view(app, cx)));
     let (list, beside) = if list_hidden(app, width, title_bar(cx)) {
-        (behind(list.w(sessions::width(app).unwrap_or(LIST))), true)
+        (behind(list.w(sessions::width(app).unwrap_or(usual))), true)
     } else if is_wide(width) {
-        (list.w(sessions::width(app).unwrap_or(LIST)), true)
+        (list.w(sessions::width(app).unwrap_or(usual)), true)
     } else if open || small && app.root.unfolded {
         (behind(list.w_full().padding(sizes::GAP)), true)
     } else if small {
@@ -304,7 +328,7 @@ fn sessions(app: &Snowkite, width: f32, cx: &mut Cx<Snowkite>) -> El {
 
 /// The launcher, when no session is open, and the tabs closed lately in its corner.
 fn none_open(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
-    let closed = tabs::closed(app, cx).map(|closed| row().pin(None, Some(12.0), Some(16.0), None).child(closed));
+    let closed = tabs::closed(app, cx).filter(|_| app.state.desk.ui().page_tabs.is_empty()).map(|closed| row().pin(None, Some(12.0), Some(16.0), None).child(closed));
     el().w_full().h_full().child(NewSession::view(app, cx)).children(closed)
 }
 

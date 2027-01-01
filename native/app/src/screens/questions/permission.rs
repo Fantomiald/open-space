@@ -4,7 +4,7 @@ use rune::{Color, El, Key, ScrollPos, ScrollSpec, Shadow, Span, TextEdit, TextSt
 use rune_kit::headless::text_field::TextField;
 use rune_kit::syntax::{Highlighter, Paint, Syntax, lang_for_path};
 use snowkite_core::protocol::{FileDiff, PermissionDecision, PermissionPrompt, Session};
-use snowkite_core::state::list::labels::permission_title;
+use snowkite_core::state::list::labels::{permission_title, request_title};
 use snowkite_core::state::thread::diff::{DiffHunk, EditRow, Kind, edit_rows};
 use snowkite_core::words::t;
 
@@ -48,8 +48,14 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
         .gap(6.0)
         .items_center()
         .mb(sizes::SPACE_2)
-        .children((spot == Spot::Dock).then(|| session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, false, theme)))
-        .child(text(title.to_owned()).font(TextStyle::new(sizes::TEXT_XS, sizes::SEMIBOLD)).color(c.text).truncate().shrink())
+        .children((spot == Spot::Dock).then(|| session_pin(&format!("{base}-pin"), session, app.state.store.seen(), false, None, theme)))
+        .child(
+            text(request_title(&prompt.tool).to_owned())
+                .font(TextStyle::new(if in_card { sizes::TEXT_MD } else { sizes::TEXT_XS }, sizes::SEMIBOLD))
+                .color(c.text)
+                .truncate()
+                .shrink(),
+        )
         .children((more > 0).then(|| text((said.more_pending)(more as f64)).font(sizes::SMALL).color(c.text_muted)));
     let about = |name: &str, words_: &Option<String>, color| {
         let said = words_.as_ref().filter(|said| !said.is_empty())?;

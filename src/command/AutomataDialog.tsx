@@ -1,47 +1,34 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { automatonPersonId, roleLabel, type AutomatonRun } from '../../shared/automata.ts';
-import { ACCOUNTS_BROWSERS, PERMISSION_MODES, providerCan, type PermissionMode } from '../../shared/protocol.ts';
-import type { TriggerScript } from '../../shared/scripts.ts';
-import { ALL_PLUGINS, ALLOW_PRESETS, DEFAULT_HOOK_RUNS, DEFAULT_TRIGGER, hookUrl, inputOf, MAX_HOOK_RUNS, MAX_RUN_COST, MAX_RUN_MINUTES, parseTriggerInput, type AllowPreset, type Trigger, type TriggerAuthor, type TriggerInput, type TriggerRestrict } from '../../shared/triggers.ts';
+import { inputOf, type Trigger, type TriggerAuthor, type TriggerInput } from '../../shared/triggers.ts';
 import { locale, t } from '../i18n/index.ts';
 import { capitalized, formatAgo, formatClock, formatDuration, homeRelative } from '../lib/format.ts';
 import { useNow } from '../lib/useNow.ts';
+import { agentName } from '../state/agent-name.ts';
 import { allRuns, roleOf } from '../state/automata.ts';
 import { buildFeed } from '../state/feed.ts';
-import { modeLabel, models } from '../state/labels.ts';
-import { canNow, useCan } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
-import { useRunOptions } from '../state/agent-options.ts';
-import { dayGroups, folderChoices, monthlyOf, nextStart, SCRIPT_ONLY, scheduleOf, startsChanged, versionChanges, withCondition } from '../state/triggers.ts';
-import { AgentModel, AgentSelect, useOffersAgents } from './AgentFields.tsx';
-import { Copyable } from './Copyable.tsx';
-import { Feed } from './Feed.tsx';
-import { FolderPicker } from './FolderPicker.tsx';
-import {
-  AutomatonIcon, BackIcon, BrandIcon, CheckIcon, ClockIcon, FolderIcon, RestoreIcon, UndoIcon, TerminalIcon, PipelineIcon, WebhookIcon, TestIcon,
-} from './Icons.tsx';
-import { TriggerKeys } from './SecretPrompt.tsx';
-import { EmptyState, NumberField, Row } from './PrefsRow.tsx';
-import { DEFAULT_MAX_LIVE, sharedPlaces } from '../../shared/places.ts';
-import { RunInRow } from './RunInRow.tsx';
-import { SpawnedRow } from './SpawnedRow.tsx';
-import { SaveNote } from './SaveNote.tsx';
-import { ScheduleField } from './ScheduleField.tsx';
-import { ScriptFields } from './ScriptFields.tsx';
-import { Segmented } from './Segmented.tsx';
-import { BesideGroup } from './Beside.tsx';
-import { Group } from './Group.tsx';
-import { Switch } from './Switch.tsx';
-import { AccountMenu } from './Accounts.tsx';
-import { useAutosave } from './useAutosave.ts';
-import { agentName } from '../state/agent-name.ts';
-import { ModMark } from './ModLogo.tsx';
+import { dayGroups, monthlyOf, scheduleOf, versionChanges } from '../state/triggers.ts';
 import { AgentMark } from './AgentMark.tsx';
-import { SureButton } from './Sure.tsx';
+import { Feed } from './Feed.tsx';
+import { AutomatonIcon, ClockIcon, FolderIcon, PipelineIcon, RestoreIcon, TerminalIcon, UndoIcon, WebhookIcon } from './Icons.tsx';
+import { ModMark } from './ModLogo.tsx';
+import { PanelPart } from './Place.tsx';
+import { EmptyState } from './PrefsRow.tsx';
+import { Segmented } from './Segmented.tsx';
+import { useCan } from './useCan.ts';
 
 const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
 
-export const familyOf = (model: string) => !model ? 'Claude' : capitalized(MODEL_FAMILIES.find((family) => model.toLowerCase().includes(family)) ?? model);
+const familyOf = (model: string) => capitalized(MODEL_FAMILIES.find((family) => model.toLowerCase().includes(family)) ?? model);
+
+/** The agent and the model the runs of an automation work on. */
+export function useRunsOn({ provider, model }: Pick<TriggerInput, 'provider' | 'model'>): string {
+  const preferences = useSessions((s) => s.preferences);
+  if (provider) return [agentName(provider, preferences), model].filter(Boolean).join(' ');
+  const wanted = model || preferences.model;
+  return wanted ? familyOf(wanted) : agentName('claude', preferences);
+}
 
 export const KindIcon = ({ trigger }: { trigger: Pick<Trigger, 'kind'> }) => (trigger.kind === 'webhook' ? <WebhookIcon /> : <ClockIcon />);
 
@@ -65,425 +52,6 @@ export function LinesField({ value, label, placeholder, onChange }: { value: rea
   return <textarea className="cp-trigger__body" rows={Math.min(Math.max(text.split('\n').length, 2), 12)} spellCheck={false} value={text} placeholder={placeholder} aria-label={label} onChange={(e) => type(e.target.value)} />;
 }
 
-type Section = 'what' | 'when' | 'how' | 'rules' | 'restrict' | 'options';
-
-export function TriggerForm({ trigger, focus, onCancel }: { trigger: Trigger | null; focus?: 'test'; onCancel: () => void }) {
-  const sessions = useSessions((s) => s.sessions);
-  const roots = useSessions((s) => s.roots);
-  const defaults = useSessions((s) => s.preferences);
-  const accounts = useSessions((s) => s.accounts);
-  const triggers = useSessions((s) => s.triggers);
-  const pipelines = useSessions((s) => s.teams.teams);
-  const serverError = useSessions((s) => s.triggerError);
-  const agentRoles = useSessions((s) => s.agentRoles);
-  const { saveTrigger, deleteTrigger, runTrigger, askAgentRoles, openAutomata, openSettings, send: sendMessage } = useSessions.getState();
-  const [draft, setDraft] = useState<TriggerInput>(() => trigger ? inputOf(trigger) : { ...DEFAULT_TRIGGER, cwd: defaults.defaultFolder || roots[0] || '', model: defaults.model, permissionMode: defaults.permissionMode });
-  const [problem, setProblem] = useState<string | null>(null);
-  const [testBody, setTestBody] = useState(t.automata.triggers.testBodyDefault);
-  const [rulesText, setRulesText] = useState(draft.allowedTools.join('\n'));
-  const [current, setCurrent] = useState<Section>('what');
-  const body = useRef<HTMLDivElement>(null);
-  const now = useNow(30_000);
-  const words = t.automata.triggers;
-  const fields = words.fields;
-  const change = (next: Partial<TriggerInput>) => { setDraft((before) => ({ ...before, ...next })); setProblem(null); };
-  const directories = useSessions((s) => s.directories);
-  useEffect(() => { sendMessage({ t: 'directories' }); }, [sendMessage]);
-  const folders = useMemo(() => [...new Set([...folderChoices(Object.values(sessions), roots), ...directories])], [sessions, roots, directories]);
-  useEffect(() => {
-    if (!draft.cwd.trim() || !canNow('agentRoles')) return;
-    const timer = setTimeout(() => askAgentRoles(draft.cwd.trim()), 400);
-    return () => clearTimeout(timer);
-  }, [draft.cwd, askAgentRoles]);
-  const offersAgents = useOffersAgents(draft.provider);
-  const runOptions = useRunOptions(draft.provider);
-  const roles = agentRoles?.cwd === draft.cwd.trim() ? agentRoles.roles : [];
-  const manages = useCan('saveTrigger');
-  const shared = useSessions((s) => s.places?.shared) ?? sharedPlaces(defaults.maxLive ?? DEFAULT_MAX_LIVE);
-  const next = nextStart(draft, now);
-  const test = () => trigger && runTrigger(trigger.id, { test: true, body: testBody });
-
-  const send = (input: TriggerInput) => {
-    const parsed = parseTriggerInput(input);
-    if ('error' in parsed) return words.errors[parsed.error];
-    return saveTrigger(trigger?.id ?? null, parsed.input) ? null : t.settings.noServer;
-  };
-  const { status } = useAutosave(draft, (input) => (trigger ? send(input) : null));
-  const create = () => setProblem(send(draft));
-  const typeRules = (text: string) => { setRulesText(text); change({ allowedTools: text.split('\n').map((line) => line.trim()).filter(Boolean) }); };
-  const presetOn = (preset: AllowPreset) => ALLOW_PRESETS[preset].every((rule) => draft.allowedTools.includes(rule));
-  const togglePreset = (preset: AllowPreset) => {
-    const rules: readonly string[] = ALLOW_PRESETS[preset];
-    const next = presetOn(preset) ? draft.allowedTools.filter((rule) => !rules.includes(rule)) : [...new Set([...draft.allowedTools, ...rules])];
-    setRulesText(next.join('\n'));
-    change({ allowedTools: next });
-  };
-  const restrict = (next: Partial<TriggerRestrict>) => change({ restrict: { ...draft.restrict, ...next } });
-  const others = triggers.triggers.filter((each) => each.id !== trigger?.id);
-  const toggleStart = (id: string) => change({ mayStart: draft.mayStart.includes(id) ? draft.mayStart.filter((each) => each !== id) : [...draft.mayStart, id] });
-  const shownError = problem ?? (serverError ? words.errors[serverError] : null);
-  const script = draft.script;
-  const only = !!script?.only;
-  // a session is set up, by the trigger itself: neither a pipeline nor a script run alone
-  const agentic = !draft.team && !only;
-  // the keys a script gets, for a trigger with no session of its own to give them to
-  const keysAlone = !!trigger && !!script && !agentic;
-  const proposed = defaults.defaultFolder || roots[0] || '';
-  const nextLabel = next === undefined ? fields.scheduleHint
-    : next === null ? fields.noNext
-    : fields.next(`${new Date(next).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })} ${formatClock(next)}`);
-  const runsOn = draft.provider ? [agentName(draft.provider, defaults), draft.model].filter(Boolean).join(' ') : familyOf(draft.model || defaults.model || 'Claude');
-  const restricts = agentic && providerCan(draft.provider, 'restrict');
-  // a script run alone only has its bots to set among the alerts
-  const alerts = !draft.team && (!only || triggers.messengers.length > 0);
-  const shown: Record<Section, boolean> = { what: true, when: true, how: agentic, rules: agentic || keysAlone, restrict: restricts, options: alerts };
-  const sections = (Object.keys(shown) as Section[]).filter((section) => shown[section]);
-
-  useEffect(() => {
-    const scroller = body.current;
-    if (!scroller) return;
-    const follow = () => {
-      const top = scroller.getBoundingClientRect().top + 72;
-      const end = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4;
-      const passed = sections.filter((section) => (document.getElementById(`trigger-section-${section}`)?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY) <= top);
-      setCurrent(end ? sections[sections.length - 1] : passed[passed.length - 1] ?? 'what');
-    };
-    scroller.addEventListener('scroll', follow, { passive: true });
-    return () => scroller.removeEventListener('scroll', follow);
-  });
-  useEffect(() => {
-    if (focus === 'test') setTimeout(() => document.getElementById('setting-trigger-test-body')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
-  }, [focus]);
-  const team = pipelines.find((each) => each.id === draft.team);
-  const offCount = draft.restrict.plugins.length + draft.restrict.mcpServers.length + draft.restrict.claudeMd.length + draft.restrict.skills.length + (draft.restrict.tools?.length ?? 0) + (draft.restrict.autoMemoryOff ? 1 : 0);
-  const bots = triggers.messengers.filter((bot) => draft.messengers.includes(bot.id)).map((bot) => bot.name);
-  const editor = t.automata.board.editor, detail = t.automata.board.detail;
-  const hints: Record<Section, string> = {
-    what: [draft.name.trim(), draft.team ? team?.name : homeRelative(draft.cwd) || folderName(draft.cwd)].filter(Boolean).join(', '),
-    when: scheduleLabel(draft),
-    how: [runsOn, draft.effort, modeLabel(draft.permissionMode, 'short')].filter(Boolean).join(' · '),
-    rules: keysAlone ? [...(triggers.links[trigger.id] ?? []).map((link) => link.name), ...(triggers.keys[trigger.id] ?? [])].join(', ') : detail.toolsCount(draft.allowedTools.length),
-    restrict: offCount ? editor.off(offCount) : editor.nothingOff,
-    options: bots.length ? bots.join(', ') : editor.nobody,
-  };
-  const upcoming: number[] = [];
-  if (draft.kind === 'cron') for (let at = now, n = 0; n < 3; n++) { const start = nextStart(draft, at); if (!start) break; upcoming.push(start); at = start + 60_000; }
-  const caps = [draft.maxMinutes ? `${draft.maxMinutes} min` : '', draft.maxCost ? `${draft.maxCost} $` : ''].filter(Boolean).join(' · ');
-  let startsLabel = detail.session(runsOn);
-  if (only) startsLabel = detail.aScript;
-  else if (draft.team) startsLabel = team?.name ?? words.errors.team;
-  const jump = (section: Section) => { setCurrent(section); document.getElementById(`trigger-section-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const reached = sections.indexOf(current);
-  const titleOf = (section: Section) => (section === 'rules' && keysAlone ? fields.keys : words.groups[section]);
-  const atOnceRow = draft.kind === 'webhook' && !(agentic && draft.runIn === 'same') && (
-    <Row id="trigger-at-once" title={fields.atOnce} hint={fields.atOnceHint} extra={(draft.atOnce ?? DEFAULT_HOOK_RUNS) > shared && <span className="cp-row__hint">{fields.atOnceAbove(shared)}</span>}>
-      <NumberField label={fields.atOnce} value={draft.atOnce} min={1} max={MAX_HOOK_RUNS} fallback={DEFAULT_HOOK_RUNS} onChange={(atOnce) => change({ atOnce })} />
-    </Row>
-  );
-  const group = (section: Section, children: ReactNode) => (
-    <Group id={`trigger-section-${section}`} title={titleOf(section)}>{children}</Group>
-  );
-
-  const keysRow = trigger && (
-    <Row id="trigger-keys" wide title={fields.keys} hint={agentic ? fields.keysHint : fields.keysScriptHint}>
-      <TriggerKeys triggerId={trigger.id} />
-    </Row>
-  );
-
-  if (!manages) return null;
-  return (
-    <div className="cp-autos__editor">
-      <header className="cp-autos__editing-head">
-        <button type="button" className="cp-icon-button cp-autos__back" aria-label={editor.back} title={editor.back} onClick={onCancel}><BackIcon /></button>
-        <h3>{trigger ? trigger.name || editor.untitled : editor.add}</h3>
-        <span className="cp-autos__grow" />
-        {trigger ? <SaveNote status={status} /> : (
-          <>
-            <button type="button" className="cp-button" onClick={onCancel}>{words.cancelNew}</button>
-            <button type="button" className="cp-button" data-variant="primary" onClick={create}>{words.create}</button>
-          </>
-        )}
-      </header>
-      <nav className="cp-autos__steps" aria-label={t.automata.board.detail.tabs.settings}>
-        {sections.map((section, index) => (
-          <button key={section} type="button" aria-current={current === section || undefined} data-done={(!trigger && index < reached) || undefined} onClick={() => jump(section)}>
-            <i aria-hidden="true">{!trigger && index < reached ? <CheckIcon /> : index + 1}</i>
-            <span><b>{titleOf(section)}</b><small>{hints[section] || '-'}</small></span>
-          </button>
-        ))}
-      </nav>
-      <div className="cp-autos__editing">
-        <div ref={body} className="cp-autos__form"><div className="cp-autos__sheet">
-      {shownError && <p className="cp-trigger__error" role="alert">{shownError}</p>}
-      {group('what', <>
-        <Row id="trigger-name" title={fields.name} hint={fields.nameHint}>
-          <input value={draft.name} maxLength={60} placeholder={fields.namePlaceholder} aria-label={fields.name} onChange={(e) => change({ name: e.target.value })} />
-        </Row>
-        <Row id="trigger-launches" title={fields.launches} hint={fields.launchesHint}>
-          <select value={only ? SCRIPT_ONLY : draft.team} aria-label={fields.launches} onChange={(e) => change(startsChanged(draft, e.target.value, proposed))}>
-            <option value="">{fields.aSession}</option>
-            {draft.team && !pipelines.some((team) => team.id === draft.team) && <option value={draft.team}>{t.automata.triggers.errors.team}</option>}
-            {pipelines.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-            <option value={SCRIPT_ONLY}>{fields.aScript}</option>
-          </select>
-        </Row>
-        {!draft.team && (
-          <Row id="trigger-folder" wide title={fields.folder} hint={fields.folderHint}>
-            <FolderPicker field directories={folders} value={draft.cwd} placeholder={homeRelative(roots[0] ?? '')} onChange={(cwd) => change({ cwd })} />
-          </Row>
-        )}
-        {!only && (
-          <>
-            <Row id="trigger-prompt" wide title={draft.team ? fields.task : fields.prompt} hint={draft.team ? fields.taskHint : fields.promptHint}>
-              <textarea rows={3} value={draft.prompt} placeholder={draft.team ? fields.taskPlaceholder : fields.promptPlaceholder} aria-label={draft.team ? fields.task : fields.prompt} onChange={(e) => change({ prompt: e.target.value })} />
-            </Row>
-            <Row id="trigger-condition" title={fields.condition} hint={fields.conditionHint}>
-              <Switch checked={!!script} label={fields.condition} onChange={(on) => change({ script: withCondition(draft, on, proposed) })} />
-            </Row>
-          </>
-        )}
-        {script && <ScriptRows draft={draft} script={script} folders={folders} onChange={(next) => change({ script: next })} />}
-      </>)}
-      {group('when', <>
-        <Row id="trigger-kind" title={fields.kind} hint={fields.kindHint}>
-          <div className="cp-segmented" data-icons="" role="radiogroup" aria-label={fields.kind}>
-            <button type="button" role="radio" aria-checked={draft.kind === 'cron'} onClick={() => change({ kind: 'cron', cron: draft.cron || DEFAULT_TRIGGER.cron })}><ClockIcon />{fields.cron}</button>
-            <button type="button" role="radio" aria-checked={draft.kind === 'webhook'} onClick={() => change({ kind: 'webhook' })}><WebhookIcon />{fields.webhook}</button>
-          </div>
-        </Row>
-        {draft.kind === 'cron' && (
-          <Row id="trigger-schedule" wide title={fields.schedule} hint={nextLabel}>
-            <ScheduleField cron={draft.cron} onCron={(cron) => change({ cron })} />
-          </Row>
-        )}
-        {draft.kind === 'cron' && (
-          <Row id="trigger-catch-up" title={fields.catchUp} hint={fields.catchUpHint}>
-            <Switch checked={draft.catchUp} label={fields.catchUp} onChange={(catchUp) => change({ catchUp })} />
-          </Row>
-        )}
-        <Row id="trigger-once" title={fields.once} hint={fields.onceHint}>
-          <Switch checked={draft.once} label={fields.once} onChange={(once) => change({ once })} />
-        </Row>
-        {agentic && <RunInRow value={draft.runIn ?? 'new'} onChange={(place) => change({ runIn: place === 'new' ? undefined : place })} />}
-        {agentic && <SpawnedRow value={draft.spawned} onChange={(spawned) => change({ spawned })} />}
-        {/* a pipeline's or a script's trigger has no time cap: the number stands with what starts it */}
-        {!agentic && atOnceRow}
-        {draft.kind === 'webhook' && trigger?.kind !== 'webhook' && (
-          <Row id="trigger-hook" wide title={words.hookUrl}>
-            <p className="cp-trigger__note">{trigger ? words.hookSaving : words.hookAfterCreate}</p>
-          </Row>
-        )}
-        {draft.kind === 'webhook' && trigger?.kind === 'webhook' && (
-          <Row id="trigger-hook" wide title={words.hookUrl} hint={only ? words.hookScriptHint : words.hookHint}>
-            <Copyable text={hookUrl(defaults.hooksAddress ? `${defaults.hooksAddress}/hooks` : triggers.hookBase, trigger)} />
-            {!defaults.hooksAddress && (
-              <p className="cp-trigger__note">
-                {words.hookLocalOnly}
-                <button type="button" className="cp-link" onClick={() => { openAutomata(false); openSettings(true, 'connections', 'hooksAddress'); }}>{words.hookGoPublic}</button>.
-              </p>
-            )}
-          </Row>
-        )}
-        {draft.kind === 'webhook' && trigger?.kind === 'webhook' && agentic && (
-          <Row id="trigger-test-body" wide title={words.testBody} hint={words.testBodyHint}>
-            <div className="cp-trigger__test">
-              <textarea className="cp-trigger__body" rows={3} spellCheck={false} value={testBody} aria-label={words.testBody} onChange={(e) => setTestBody(e.target.value)} />
-              <button type="button" className="cp-button" onClick={test}><TestIcon />{words.test}</button>
-            </div>
-          </Row>
-        )}
-      </>)}
-      {agentic && group('how', <>
-          {offersAgents && (
-            <Row id="trigger-agent" title={fields.agent} hint={fields.agentHint}>
-              <AgentSelect value={draft.provider} onChange={(provider) => change(provider ? { provider, model: '', effort: '', remote: false, browser: '', account: '', restrict: DEFAULT_TRIGGER.restrict } : { provider: undefined, model: '' })} />
-            </Row>
-          )}
-          <Row id="trigger-role" title={fields.role} hint={providerCan(draft.provider, 'roles') ? fields.roleHint : fields.roleAgentNote}>
-            <select value={draft.role} aria-label={fields.role} onChange={(e) => change({ role: e.target.value })}>
-              <option value="">{fields.noRole}</option>
-              {draft.role && !roles.some((role) => role.name === draft.role) && <option value={draft.role}>{draft.role}</option>}
-              {roles.map((role) => <option key={role.name} value={role.name} title={role.description}>{roleLabel(role.name)}</option>)}
-            </select>
-          </Row>
-          <Row id="trigger-model" title={fields.model} hint={draft.provider ? fields.agentModelHint : fields.modelHint}>
-            {draft.provider ? <AgentModel provider={draft.provider} value={draft.model} onChange={(model) => change({ model })} /> : (
-              <select value={draft.model} aria-label={fields.model} onChange={(e) => change({ model: e.target.value })}>
-                {models().map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            )}
-          </Row>
-          {runOptions.efforts.length > 0 && (
-            <Row id="trigger-effort" title={fields.effort} hint={fields.effortHint}>
-              <select value={draft.effort} aria-label={fields.effort} onChange={(e) => change({ effort: e.target.value as TriggerInput['effort'] })}>
-                <option value="">{fields.effortDefault}</option>
-                {runOptions.efforts.map((effort) => <option key={effort} value={effort}>{capitalized(t.composer.tune.efforts[effort])}</option>)}
-              </select>
-            </Row>
-          )}
-          <Row id="trigger-mode" title={fields.mode} hint={fields.modeHint}>
-            <select value={draft.permissionMode} aria-label={fields.mode} onChange={(e) => change({ permissionMode: e.target.value as PermissionMode })}>
-              {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{modeLabel(mode, 'short')}</option>)}
-            </select>
-          </Row>
-          {providerCan(draft.provider, 'chrome') && (
-            <Row id="trigger-browser" title={fields.browser} hint={fields.browserHint}>
-              <select value={draft.browser} aria-label={fields.browser} onChange={(e) => change({ browser: e.target.value as TriggerInput['browser'] })}>
-                <option value="">{fields.browserDefault(fields.browsers[defaults.accountsBrowser])}</option>
-                {ACCOUNTS_BROWSERS.map((browser) => <option key={browser} value={browser}>{fields.browsers[browser]}</option>)}
-              </select>
-            </Row>
-          )}
-          {accounts.length > 1 && providerCan(draft.provider, 'account') && (
-            <Row id="trigger-account" title={t.common.accounts.session} hint={fields.accountHint}>
-              <AccountMenu field value={draft.account} inherit={fields.accountDefault} heading={t.common.accounts.session} label={(name) => `${t.common.accounts.session}: ${name}`} onChange={(account) => change({ account })} />
-            </Row>
-          )}
-          <Row id="trigger-max-cost" title={fields.maxCost} hint={fields.maxCostHint}>
-            <input type="number" min={0} max={MAX_RUN_COST} step={0.5} inputMode="decimal" value={draft.maxCost || ''} placeholder={fields.noCap} aria-label={fields.maxCost} onChange={(e) => change({ maxCost: Number(e.target.value) || 0 })} />
-          </Row>
-          <Row id="trigger-max-minutes" title={fields.maxMinutes} hint={fields.maxMinutesHint}>
-            <input type="number" min={0} max={MAX_RUN_MINUTES} step={5} inputMode="numeric" value={draft.maxMinutes || ''} placeholder={fields.noCap} aria-label={fields.maxMinutes} onChange={(e) => change({ maxMinutes: Number(e.target.value) || 0 })} />
-          </Row>
-          {atOnceRow}
-        </>)}
-      {agentic && group('rules', <>
-          <Row id="trigger-rules" wide title={fields.rules} hint={fields.rulesHint}>
-            <div className="cp-trigger__rules">
-              <div className="cp-trigger__presets" role="group" aria-label={fields.presets}>
-                {(Object.keys(ALLOW_PRESETS) as AllowPreset[]).map((preset) => (
-                  <button key={preset} type="button" className="cp-button" data-size="small" aria-pressed={presetOn(preset)} title={ALLOW_PRESETS[preset].join(', ')} onClick={() => togglePreset(preset)}>
-                    {fields.preset[preset]}
-                  </button>
-                ))}
-              </div>
-              <textarea className="cp-trigger__body" rows={Math.min(Math.max(rulesText.split('\n').length, 3), 12)} spellCheck={false} value={rulesText} placeholder={fields.rulesPlaceholder} aria-label={fields.rules} onChange={(e) => typeRules(e.target.value)} />
-            </div>
-          </Row>
-          {others.length > 0 && (
-            <Row id="trigger-may-start" wide title={fields.mayStart} hint={fields.mayStartHint}>
-              <div className="cp-trigger__presets" role="group" aria-label={fields.mayStart}>
-                {others.map((other) => (
-                  <button key={other.id} type="button" className="cp-button" data-size="small" aria-pressed={draft.mayStart.includes(other.id)} onClick={() => toggleStart(other.id)}>
-                    <KindIcon trigger={other} />{other.name}
-                  </button>
-                ))}
-              </div>
-            </Row>
-          )}
-          {draft.kind === 'webhook' && draft.team && (
-            <Row id="trigger-launch-choices" title={fields.launchChoices} hint={fields.launchChoicesHint}>
-              <Switch checked={draft.launchChoices} label={fields.launchChoices} onChange={(launchChoices) => change({ launchChoices })} />
-            </Row>
-          )}
-          {keysRow}
-        </>)}
-      {keysAlone && group('rules', keysRow)}
-      {restricts && group('restrict', <>
-          <Row id="trigger-plugins-off" wide title={fields.pluginsOff} hint={fields.pluginsOffHint}>
-            <LinesField value={draft.restrict.plugins} label={fields.pluginsOff} placeholder={ALL_PLUGINS} onChange={(plugins) => restrict({ plugins })} />
-          </Row>
-          <Row id="trigger-servers-off" wide title={fields.serversOff} hint={fields.serversOffHint}>
-            <LinesField value={draft.restrict.mcpServers} label={fields.serversOff} placeholder="github" onChange={(mcpServers) => restrict({ mcpServers })} />
-          </Row>
-          <Row id="trigger-claude-md-off" wide title={fields.claudeMdOff} hint={fields.claudeMdOffHint}>
-            <LinesField value={draft.restrict.claudeMd} label={fields.claudeMdOff} placeholder="/path/to/CLAUDE.md" onChange={(claudeMd) => restrict({ claudeMd })} />
-          </Row>
-          <Row id="trigger-skills-off" wide title={fields.skillsOff} hint={fields.skillsOffHint}>
-            <LinesField value={draft.restrict.skills} label={fields.skillsOff} placeholder="deploy" onChange={(skills) => restrict({ skills })} />
-          </Row>
-          <Row id="trigger-tools-off" wide title={fields.toolsOff} hint={fields.toolsOffHint}>
-            <LinesField value={draft.restrict.tools ?? []} label={fields.toolsOff} placeholder="Workflow" onChange={(tools) => restrict({ tools })} />
-          </Row>
-          <Row id="trigger-memory-off" title={fields.memoryOff} hint={fields.memoryOffHint}>
-            <Switch checked={draft.restrict.autoMemoryOff} label={fields.memoryOff} onChange={(autoMemoryOff) => restrict({ autoMemoryOff })} />
-          </Row>
-        </>)}
-      {alerts && group('options', <>
-          {triggers.messengers.length > 0 && (
-            <>
-              <Row id="trigger-messengers" wide title={fields.messengers} hint={fields.messengersHint}>
-                <div className="cp-trigger__presets">
-                  {triggers.messengers.map((bot) => {
-                    const on = draft.messengers.includes(bot.id);
-                    return (
-                      <button key={bot.id} type="button" className="cp-button" data-size="small" aria-pressed={on} onClick={() => change({ messengers: on ? draft.messengers.filter((id) => id !== bot.id) : [...draft.messengers, bot.id] })}>
-                        <BrandIcon brand={bot.kind} />{bot.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </Row>
-              {draft.messengers.length > 0 && !only && (
-                <Row id="trigger-notify-done" title={fields.notifyDone} hint={fields.notifyDoneHint}>
-                  <Switch checked={draft.notifyDone} label={fields.notifyDone} onChange={(notifyDone) => change({ notifyDone })} />
-                </Row>
-              )}
-            </>
-          )}
-          {!only && providerCan(draft.provider, 'remote') && (
-            <Row id="trigger-remote" title={fields.remote} hint={fields.remoteHint}>
-              <Switch checked={draft.remote} label={fields.remote} onChange={(remote) => change({ remote })} />
-            </Row>
-          )}
-        </>)}
-      {trigger && <TriggerHistory trigger={trigger} />}
-      {trigger && (
-        <div className="cp-autos__danger">
-          <p>{words.removeText}</p>
-          <SureButton label={words.remove} ask={{ title: t.common.sure.delete(trigger.name), said: t.common.sure.automation, yes: t.common.sure.deleteYes, act: () => deleteTrigger(trigger.id) }} />
-        </div>
-      )}
-        </div></div>
-      </div>
-      <aside className="cp-autos__preview" aria-label={editor.preview}>
-        <BesideGroup title={editor.preview}>
-        <div className="cp-autos__preview-row">
-          <span className="cp-autos__tile">{draft.team ? <PipelineIcon /> : <KindIcon trigger={draft} />}</span>
-          <span><b>{draft.name.trim() || editor.untitled}</b><small>{scheduleLabel(draft)}</small></span>
-          {upcoming[0] && <span className="cp-autos__preview-next"><b>{formatClock(upcoming[0])}</b><small>{dayLabel(upcoming[0], now).replace(` ${formatClock(upcoming[0])}`, '')}</small></span>}
-        </div>
-        </BesideGroup>
-        <BesideGroup title={editor.what}>
-        <dl className="cp-autos__facts">
-          <div><dt>{detail.launches}</dt><dd>{startsLabel}</dd></div>
-          {!draft.team && <div><dt>{detail.folder}</dt><dd className="cp-autos__mono" title={draft.cwd}>{homeRelative(draft.cwd) || folderName(draft.cwd) || '-'}</dd></div>}
-          {agentic && <div><dt>{detail.mode}</dt><dd>{modeLabel(draft.permissionMode, 'short')}</dd></div>}
-          <div><dt>{detail.cap}</dt><dd>{script?.only ? `${script.minutes} min` : caps || detail.noCap}</dd></div>
-        </dl>
-        </BesideGroup>
-        {upcoming.length > 0 && <BesideGroup title={editor.nexts}>
-          <ul className="cp-autos__nexts">{upcoming.map((at) => <li key={at}>{capitalized(new Date(at).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' }))}, {formatClock(at)}</li>)}</ul>
-        </BesideGroup>}
-        {draft.kind === 'webhook' && <p className="cp-autos__note">{words.byHook}</p>}
-      </aside>
-    </div>
-  );
-}
-
-/** A trigger's script: its command and time, the folder it runs in, and for a condition whether the run gets its output. */
-function ScriptRows({ draft, script, folders, onChange }: { draft: TriggerInput; script: TriggerScript; folders: string[]; onChange: (script: TriggerScript) => void }) {
-  const fields = t.automata.triggers.fields;
-  return (
-    <>
-      <Row id="trigger-script" wide title={fields.script} hint={script.only ? fields.scriptHint : undefined}>
-        <ScriptFields value={script} onChange={onChange} />
-      </Row>
-      {/* a script run alone runs in the trigger's folder, above */}
-      {(!script.only || script.cwd) && (
-        <Row id="trigger-script-folder" wide title={fields.scriptFolder} hint={draft.team ? fields.folderHint : fields.scriptFolderHint}>
-          <FolderPicker field directories={folders} value={script.cwd} placeholder={homeRelative(draft.cwd)} onChange={(cwd) => onChange({ ...script, cwd })} />
-        </Row>
-      )}
-      {!script.only && (
-        <Row id="trigger-script-give" title={fields.give} hint={fields.giveHint}>
-          <Switch checked={!!script.give} label={fields.give} onChange={(give) => onChange({ ...script, give: give || undefined })} />
-        </Row>
-      )}
-    </>
-  );
-}
-
 export function scheduleLabel(trigger: Pick<TriggerInput, 'kind' | 'cron'>): string {
   const words = t.automata.triggers, fields = words.fields;
   if (trigger.kind === 'webhook') return words.webhook;
@@ -503,8 +71,6 @@ export function scheduleLabel(trigger: Pick<TriggerInput, 'kind' | 'cron'>): str
   return `${capitalized(days)}, ${time}`;
 }
 
-export const folderName = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
-
 export function dayLabel(at: number, now: number): string {
   const startOf = (time: number) => new Date(time).setHours(0, 0, 0, 0);
   const days = Math.round((startOf(at) - startOf(now)) / 86_400_000);
@@ -517,7 +83,8 @@ function authorName(by: TriggerAuthor): string {
   return by.kind === 'session' || by.kind === 'messenger' ? authors[by.kind](by.name) : authors[by.kind];
 }
 
-function TriggerHistory({ trigger }: { trigger: Trigger }) {
+/** The versions of an automation replaced from somewhere else, to put one back. */
+export function TriggerHistory({ trigger }: { trigger: Trigger }) {
   const versions = useSessions((s) => s.triggers.history[trigger.id]);
   const restoreTrigger = useSessions((s) => s.restoreTrigger);
   const now = useNow(30_000);
@@ -526,8 +93,9 @@ function TriggerHistory({ trigger }: { trigger: Trigger }) {
   if (!versions?.length) return null;
   const current = inputOf(trigger);
   return (
-    <Group title={words.title} note={words.hint}>
-      <ul className="cp-autos__versions">
+    <PanelPart title={words.title}>
+      <p className="cp-autos__note">{words.hint}</p>
+      <ul className="cp-block cp-autos__versions">
         {versions.map((version) => {
           const changes = versionChanges(version.input, current);
           return (
@@ -549,11 +117,11 @@ function TriggerHistory({ trigger }: { trigger: Trigger }) {
           );
         })}
       </ul>
-    </Group>
+    </PanelPart>
   );
 }
 
-export function DeletedTriggers() {
+export function DeletedTriggers({ onRestore }: { onRestore: () => void }) {
   const deleted = useSessions((s) => s.triggers.deleted);
   const restoreTrigger = useSessions((s) => s.restoreTrigger);
   const manages = useCan('saveTrigger');
@@ -562,8 +130,8 @@ export function DeletedTriggers() {
   if (!manages || !deleted.length) return null;
   return (
     <section className="cp-autos__deleted" aria-label={words.title}>
-      <h4>{words.title}</h4>
-      <ul>
+      <div className="cp-autos__head"><h3>{words.title}</h3></div>
+      <ul className="cp-block">
         {deleted.map(({ at, by, trigger }) => (
           <li key={`${trigger.id}:${at}`}>
             <span className="cp-autos__tile"><KindIcon trigger={trigger} /></span>
@@ -571,7 +139,7 @@ export function DeletedTriggers() {
               <b>{trigger.name}</b>
               <small>{words.by(authorName(by), formatAgo(now - at))}</small>
             </span>
-            <button type="button" className="cp-icon-button" aria-label={`${words.restore} ${trigger.name}`} title={words.restoreHint(trigger.name)} onClick={() => restoreTrigger(trigger.id, at)}>
+            <button type="button" className="cp-icon-button" aria-label={`${words.restore} ${trigger.name}`} title={words.restoreHint(trigger.name)} onClick={() => { onRestore(); restoreTrigger(trigger.id, at); }}>
               <RestoreIcon />
             </button>
           </li>

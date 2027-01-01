@@ -9,7 +9,7 @@ use super::fields::Text;
 use super::view::Form;
 use super::{edited, kept};
 use crate::Snowkite;
-use crate::kit::{Button, Opt, digits};
+use crate::kit::{Button, Opt, Tone, digits};
 use crate::theme::sizes;
 
 const FREQUENCIES: [&str; 6] = ["hours1", "hours3", "hours6", "daily", "days", "custom"];
@@ -119,7 +119,9 @@ pub fn field(form: &mut Form) -> El {
 fn day(form: &Form, number: u8, on: bool) -> El {
     let name = t().automata.triggers.fields.day_names[usize::from(number)];
     let toggle = move |app: &mut Snowkite, tx: &mut Tx| set(app, |schedule| toggled(schedule, number), tx);
-    Button::new(format!("auto-day-{number}"), name).among(on).on_press(toggle).build(form.theme).grow(1.0).flex_basis(0.0).min_w(0.0)
+    let day = Button::new(format!("auto-day-{number}"), name).tone(if on { Tone::Primary } else { Tone::Quiet }).pressed(on).on_press(toggle).build(form.theme);
+    let day = if on { day } else { day.fill(form.theme.colors.tint_1) };
+    day.grow(1.0).flex_basis(0.0).min_w(0.0)
 }
 
 #[cfg(test)]

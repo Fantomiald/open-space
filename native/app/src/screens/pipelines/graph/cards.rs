@@ -12,6 +12,7 @@ use snowkite_core::state::list::labels::{Words, models};
 use snowkite_core::state::teams::agents::{agent_name, agent_of};
 use snowkite_core::state::teams::edit::{self, inviter_of};
 use snowkite_core::state::teams::graph::{self, LEAD, NODE_WIDTH, START, Tone};
+use snowkite_core::state::teams::live::LiveBack;
 use snowkite_core::state::teams::runs::{self, last_sentence, member_span};
 use snowkite_core::words::t;
 
@@ -23,6 +24,7 @@ use crate::icons::marks::MarkSize;
 use crate::icons::{self, fibre::fibre};
 use crate::kit::shown::scrolling_name;
 use crate::kit::{Button, Tone as Look, icon_button};
+use crate::screens::pipelines::live;
 use crate::screens::shared::marks::{session_face, team_face};
 use crate::theme::{Colors, Theme, sizes};
 use crate::{Snowkite, kit};
@@ -248,7 +250,7 @@ fn status(state: &State, team: &TeamInput, live: &TeamRunMember, own: &TeamMembe
         MemberStep::Started => of(Tone::Work, icons::starting(), if own.script.is_some() { flow.running } else { steps.started }),
         MemberStep::Ready => match own.wait.as_ref().filter(|wait| wait_kind(wait) != "you") {
             Some(wait) => Some(Standing { title: (flow.waits_on)(&wait_name(wait)), ..of(Tone::Wait, icons::pause(), steps.waiting)? }),
-            None => of(Tone::Ask, icons::alert(), steps.ready),
+            None => of(Tone::Ask, icons::hand(), steps.ready),
         },
         MemberStep::Blocked => of(Tone::Ask, icons::alert(), steps.blocked),
         MemberStep::Failed => of(Tone::Ko, icons::failed(), steps.failed),
@@ -419,6 +421,9 @@ impl Scene<'_> {
                 body = body.child(self.handle(id, out, at(out), [left, top], chosen));
             }
         }
+        if let Some(member) = member {
+            body = body.children(self.beside(member, spec, [left, top]));
+        }
         body.children(self.grow(id, spec, [left, top]))
     }
 
@@ -491,8 +496,6 @@ impl Scene<'_> {
             .help(words)
             .focusable(true)
             .press_on_return()
-            // not zero: what is not seen at all takes no pointer, and it lights up as the pointer comes
-            .group_opacity(0.01, 1.0)
             .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::start_adding(app, &key, Some(AddAt::after(&from)), tx));
         Some(kit::ring(button, self.theme()))
     }
@@ -657,7 +660,14 @@ impl Scene<'_> {
         let standing = status.as_ref().map(|status| (status.label, ink(status, c), status.urgent()));
         let head = head.children(status.map(|status| dimmed(status_icon(status, c))));
         let head = if recruited { head.h(RECRUITED_HEAD) } else { head };
-        let shadow = if ko { Some(c.error.alpha(0.6)) } else { started.then(|| c.working.alpha(0.32)) };
+        let asks = live.is_some_and(|live| how.go.is_some() && asks_user(self.team, live) && run.halted != Some(true));
+        let shadow = if ko {
+            Some(c.error.alpha(0.6))
+        } else if asks {
+            Some(c.permission.alpha(0.6))
+        } else {
+            started.then(|| c.working.alpha(0.32))
+        };
         let mut ground = col().radius(sizes::RADIUS_LG).fill(if held.is_empty() { self.theme().step() } else { c.nav });
         ground = match shadow {
             _ if !held.is_empty() => ground.border(1.0, c.error.alpha(0.45)).border_dash(4.0, 4.0),
@@ -681,7 +691,7 @@ impl Scene<'_> {
         if member.ultracode == Some(true) {
             ground.child(rainbow(c))
         } else if started {
-            ground.child(fibre(&[(0.0, c.working.alpha(0.0)), (0.75, c.working.alpha(0.0)), (0.95, c.working), (1.0, c.working.alpha(0.0))], 1.0, sizes::RADIUS_LG, 2.6))
+            ground.child(live::at_work(sizes::RADIUS_LG, self.theme()))
         } else {
             ground
         }
@@ -901,35 +911,104 @@ impl Scene<'_> {
         Some([x - left, y - top])
     }
 
-    /// The button on the link lit, to put a step there: drawn with the card the link goes to.
-    pub fn insert(&self, id: &str) -> Option<El> {
-        let link = self.board.ui.hovered.as_deref()?;
-        let edge = self.board.canvas.edge(&link.into()).filter(|edge| edge.to.node.as_str() == id)?;
-        let gated = self
-            .team
-            .members
-            .iter()
-            .find(|member| member.id == id && !link.starts_with("ko:"))
-            .and_then(|_| self.shape.member(id))
-            .is_some_and(|own| graph::gate_on_link(&self.shape.members, own));
-        let [x, y] = self.point(link, if gated { 0.2 } else { 0.5 }, id)?;
-        let c = &self.theme().colors;
+    /// The buttons that put a step on each link to this card: faint, lit with their link. Drawn with the card.
+    pub fn inserts(&self, id: &str) -> Vec<El> {
+        if !self.manages || self.run.is_some() || id == GHOST || id == ADD {
+            return Vec::new();
+        }
+        let gated = self.shape.member(id).is_some_and(|own| graph::gate_on_link(&self.shape.members, own));
+        let links = self.board.canvas.edges().iter().filter(|edge| edge.to.node.as_str() == id && !edge.id.as_str().starts_with("ko:"));
+        let links = links.filter(|edge| inviter_of(edge.from.node.as_str()).is_none() && inviter_of(id).is_none());
+        // out of the way of a wait until its link is lit
+        let links = links.filter(|edge| self.board.ui.hovered.as_deref() == Some(edge.id.as_str()) || (self.board.ui.over && !gated));
+        links.filter_map(|edge| self.insert(edge.id.as_str(), edge.from.node.as_str(), id, if gated { 0.2 } else { 0.5 })).collect()
+    }
+
+    fn insert(&self, link: &str, from: &str, id: &str, at: f32) -> Option<El> {
+        let [x, y] = self.point(link, at, id)?;
         let words = t().teams.flow.insert;
-        let (key, held) = (self.board.id().to_owned(), self.board.id().to_owned());
-        let at = AddAt::between(edge.from.node.as_str(), id);
-        let button = small_round(icons::plus(), c)
-            .key("insert")
-            .absolute(x - 11.0, y - 11.0)
-            .size(22.0, 22.0)
-            .paint_order(3)
-            .role("button")
-            .label(words)
-            .help(words)
-            .on_hover_change(move |app: &mut Snowkite, on, _: &mut Tx| {
-                super::on(app, &held, |board, _| board.holds_link(on));
-            })
-            .on_press(move |app: &mut Snowkite, tx: &mut Tx| super::start_adding(app, &key, Some(at.clone()), tx));
-        Some(button)
+        let (key, held, of) = (self.board.id().to_owned(), self.board.id().to_owned(), link.to_owned());
+        let at = AddAt::between(from, id);
+        let button = self.add_button(words, self.board.ui.hovered.as_deref() == Some(link)).key(format!("insert:{link}")).absolute(x - 11.0, y - 11.0);
+        let button = button.on_hover_change(move |app: &mut Snowkite, on, _: &mut Tx| {
+            super::on(app, &held, |board, _| {
+                if on {
+                    board.ui.hovered = Some(of.clone());
+                }
+                board.holds_link(on);
+            });
+        });
+        Some(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| super::start_adding(app, &key, Some(at.clone()), tx)))
+    }
+
+    /// The button at the left of a step, to add one that works at the same time.
+    fn beside(&self, member: &TeamMember, spec: &Spec, [left, top]: [f32; 2]) -> Option<El> {
+        if !self.manages || self.run.is_some() || member.recruited_by.is_some() || self.sideways || !self.board.ui.over {
+            return None;
+        }
+        let (key, at) = (self.board.id().to_owned(), AddAt::beside(&member.id));
+        let button = self.add_button(t().teams.page.beside, false).key(format!("beside:{}", member.id)).absolute(left - 30.0, top + spec.height / 2.0 - 11.0);
+        Some(button.on_press(move |app: &mut Snowkite, tx: &mut Tx| super::start_adding(app, &key, Some(at.clone()), tx)))
+    }
+
+    fn add_button(&self, words: &'static str, lit: bool) -> El {
+        let c = &self.theme().colors;
+        let round = el().size(22.0, 22.0).center().radius(11.0).fill(c.accent).child(icons::sized(icons::plus(), 13.0).color(c.accent_text));
+        let round = if lit { round } else { round.group_opacity(0.28, 1.0) };
+        let button = el().size(22.0, 22.0).radius(11.0).hover_group().cursor(Cursor::Pointer).paint_order(3).child(round);
+        kit::ring(button.role("button").label(words).help(words).focusable(true).press_on_return(), self.theme())
+    }
+
+    /// The lights that run to this card in a run, drawn with it.
+    pub fn lights(&self, id: &str, state: &State, reduced: bool) -> Vec<El> {
+        if self.run.is_none() {
+            return Vec::new();
+        }
+        let beam = live::beam(self.theme().colors.working, self.theme());
+        let links = self.board.canvas.edges().iter().filter(|edge| edge.to.node.as_str() == id && !edge.id.as_str().starts_with("ko:"));
+        let links = links.filter(|edge| self.board.runs(state, self.shape, edge.from.node.as_str(), id));
+        let line = |edge: &rune_kit::headless::node_graph::GraphEdge| (0..=28_u8).map(|step| self.point(edge.id.as_str(), f32::from(step) / 28.0, id)).collect::<Option<Vec<_>>>();
+        links.filter_map(|edge| live::light(&line(edge)?, beam, self.sideways, false, reduced)).collect()
+    }
+
+    /// The way back of the KO of this step, beside the cards: lit while it is its last word.
+    pub fn backs(&self, id: &str, specs: &[Spec], reduced: bool) -> Vec<El> {
+        let Some(own) = self.shape.member(id).filter(|_| !self.sideways) else { return Vec::new() };
+        let (back, _) = graph::sends_to(&self.shape.members, &own.id);
+        let run = self.run.map(|(run, _)| run);
+        let judge = run.and_then(|run| run.members.iter().find(|live| live.member_id == id));
+        let refused = judge.is_some_and(is_ko);
+        let node = |id: &str| {
+            let spec = specs.iter().find(|spec| spec.id == id)?;
+            let [x, y] = self.board.canvas.node(&id.into())?.position;
+            let [left, top] = if spec.gate { lead_in(false) } else { [0.0, 0.0] };
+            Some([x + left, y + top, spec.height])
+        };
+        let Some([x, y, height]) = node(id) else { return Vec::new() };
+        let [left, top] = self.board.canvas.node(&id.into()).map_or([0.0, 0.0], |node| node.position);
+        let before = self.team.members.iter().take_while(|member| member.id != id).filter(|member| !graph::sends_to(&self.shape.members, &member.id).0.is_empty()).count();
+        let level = |one: f32, other: f32| (one - other).abs() < NODE_WIDTH / 4.0;
+        let drawn = back.iter().filter_map(|taker| {
+            let [to_x, to_y, tall] = node(&taker.id)?;
+            // one way back for those side by side: the card that gives the KO names them all
+            if back.iter().filter_map(|other| node(&other.id)).any(|[x, y, _]| x > to_x && level(y, to_y)) {
+                return None;
+            }
+            let (high, low) = (to_y.min(y), to_y.max(y));
+            let between = specs.iter().filter(|spec| spec.id != LEAD).filter_map(|spec| node(&spec.id)).filter(|[_, at, _]| (high..=low).contains(at));
+            let side = between.map(|[x, ..]| x + NODE_WIDTH).fold(0.0_f32.min(x), f32::max) + 36.0 + before as f32 * 16.0;
+            let again =
+                run.is_some_and(|run| run.members.iter().any(|live| live.member_id == taker.id && live.step == MemberStep::Started && live.return_to.as_deref() == Some(id)));
+            let back = LiveBack {
+                from: id.to_owned(),
+                lit: refused || again,
+                side: side - left,
+                start: [x + NODE_WIDTH - left, y + height / 2.0 - top],
+                end: [to_x + NODE_WIDTH - left, to_y + tall / 2.0 - top],
+            };
+            Some(live::back(&back, reduced, self.theme()))
+        });
+        drawn.flatten().collect()
     }
 }
 

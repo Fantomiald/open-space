@@ -1,9 +1,18 @@
-//! A pipeline written or changed by Claude in the background, and the saves of others told from those made here
+//! A pipeline, or an automation, written by an agent in the background, and the saves of others told from those made here
 //! (`src/state/team-writer.ts`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::protocol::{Session, SessionState, Team};
+use serde_json::Value;
+
+use crate::protocol::{Agent, Event, Logged, Session, SessionState, Team};
+use crate::rules::js;
+
+/// `MAX_AGENT_NAME`, `MAX_TEAM_PROMPT` and `MAX_SKILLS` of shared/agents.ts, and the longest role it keeps.
+const MAX_NAME: usize = 40;
+const MAX_ROLE: usize = 60;
+const MAX_PROMPT: usize = 8000;
+const MAX_SKILLS: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -13,18 +22,21 @@ pub enum Step {
     Failed,
 }
 
-/// One change asked of Claude, followed until the turn of its session ends.
+/// One change asked of an agent, followed until the turn of its session ends.
 #[derive(Debug)]
 pub struct TeamWriter {
     /// none until its session shows
     pub session_id: Option<String>,
     pub request: String,
     pub step: Step,
+    /// the pipelines, the automations or the dashboards there were
     pub(super) known_teams: Vec<String>,
     /// the sessions there were when it was asked: its own is a new one
     pub(super) known_sessions: HashSet<String>,
     pub(super) busy: bool,
     pub(super) changed: bool,
+    /// the dashboard it made, or changed
+    pub made: Option<String>,
 }
 
 /// Whether a session is in a turn, its first one not counted before it began.
@@ -41,6 +53,34 @@ pub fn writer_end(was_busy: bool, session: &Session) -> Option<Step> {
         SessionState::Wait if was_busy && !session.working() => Some(Step::Done),
         _ => None,
     }
+}
+
+/// The last thing a session said itself.
+pub fn last_said(events: &[Logged]) -> &str {
+    let said = events.iter().rev().find_map(|event| match &event.ev {
+        Event::Say { who, text, .. } if who == "chef" => Some(text.as_str()),
+        _ => None,
+    });
+    said.unwrap_or_default()
+}
+
+/// What an answer that ends with an agent says of it. Its model is the user's to choose.
+pub fn written_agent(answer: &str) -> Option<Agent> {
+    let end = answer.rfind('}')?;
+    let read = |start: usize| {
+        let raw: Value = serde_json::from_str(answer.get(start..=end)?).ok()?;
+        let text = |key: &str, most: usize| js::slice(js::trim(raw[key].as_str().unwrap_or_default()), 0, most);
+        let skills = raw["skills"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|skill| skill.trim_start_matches('/').to_owned());
+        let agent = Agent {
+            name: text("name", MAX_NAME),
+            role: text("role", MAX_ROLE),
+            prompt: text("prompt", MAX_PROMPT),
+            skills: skills.filter(|skill| !skill.is_empty()).take(MAX_SKILLS).collect(),
+            ..Agent::default()
+        };
+        (!agent.name.is_empty() && !agent.prompt.is_empty()).then_some(agent)
+    };
+    answer.match_indices('{').map(|(start, _)| start).find_map(read)
 }
 
 /// The pipeline it wrote: the new one, or the one asked for when it did change.

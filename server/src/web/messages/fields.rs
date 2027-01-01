@@ -241,7 +241,7 @@ pub(super) fn session_options(raw: &Value) -> Option<SessionOptions> {
         provider: optional(raw, "provider", |value| matching(value, |provider| provider == "claude" || is_worker_cli(provider)))?,
         account: optional(raw, "account", |value| matching(value, is_account_id))?,
         agent: optional(raw, "agent", |value| matching(value, is_agent_id))?,
-        background: optional(raw, "background", |value| word::<Background>(value, &["pipeline"]))?,
+        background: optional(raw, "background", |value| word::<Background>(value, &["pipeline", "automation", "dashboard"]))?,
     })
 }
 

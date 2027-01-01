@@ -285,6 +285,10 @@ impl Bridge {
         let options = OpenOptions { mcp_servers, system_prompt: Some(system_prompt), load, fork, check_auth: false };
         let session = self.agent().open(options).await.map_err(|error| error.to_string())?;
         let withheld = self.agent().withheld();
+        let in_pipeline = self.launch.borrow().session.allowed_tools.iter().any(|tool| tool == &format!("mcp__{MCP_SERVER_NAME}__pipeline_status"));
+        if in_pipeline && withheld.iter().any(|name| name == MCP_SERVER_NAME) {
+            return Err((st().sessions.agent_no_pipeline)(&agent_label(&self.provider)));
+        }
         if !withheld.is_empty() {
             self.emit(json!({ "type": "system", "subtype": "agent_note", "text": (st().sessions.agent_no_http)(&agent_label(&self.provider), &withheld) }));
         }

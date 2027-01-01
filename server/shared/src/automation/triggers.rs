@@ -113,7 +113,7 @@ pub fn parse_author(raw: &Value) -> Option<TriggerAuthor> {
     }
 }
 
-pub const MAX_TRIGGERS: usize = 50;
+pub const MAX_TRIGGERS: usize = 200;
 pub const MAX_TRIGGER_NAME: usize = 60;
 pub const MAX_TRIGGER_PROMPT: usize = 20_000;
 /// The firings kept, all triggers together.

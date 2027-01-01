@@ -10,7 +10,7 @@ use snowkite_core::words::t;
 use super::keep;
 use super::order::{List, movable, put, tell};
 use super::pages::{Tab, nav};
-use crate::icons::tools::mod_mark;
+use crate::icons::tools::{mod_mark, origin_of};
 use crate::screens::menus::{Beside, Item, MenuItems, context_menu_beside};
 use crate::screens::shared::marks::{can, can_set};
 use crate::theme::sizes;
@@ -36,7 +36,7 @@ fn in_order(app: &Snowkite) -> Vec<&Mod> {
 
 /// A mod's logo, else its picture, in the place of an icon.
 pub fn mark(each: &Mod, size: f32, ink: Color) -> El {
-    mod_mark(each.catalog.as_ref().map(|origin| origin.id.as_str()), each.icon.as_str(), each.logo.as_deref(), size, ink)
+    mod_mark(origin_of(each), each.icon.as_str(), each.logo.as_deref(), size, ink)
 }
 
 /// Asks for these mods in the rail, in this order.

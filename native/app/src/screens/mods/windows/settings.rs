@@ -4,20 +4,22 @@
 use std::collections::BTreeMap;
 
 use rune::tok::TextStyle;
-use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use snowkite_core::protocol::{ClientMessage, Mod, ModEnvValue, ModIcon, ModSettings};
+use rune::{Cx, El, TextEdit, Tx, col, el, row, text};
+use snowkite_core::protocol::{ClientMessage, Mod, ModEnvValue, ModIcon, ModSettings, Preferences};
 use snowkite_core::rules::js;
 use snowkite_core::rules::mods::tool_of_mod;
 use snowkite_core::words::t;
 
 use super::listed;
-use crate::icons::tools::{Tile, has_logo, mod_logo};
+use crate::icons::tools::{Tile, has_logo, mod_logo, origin_of};
 use crate::kit::fields::Field;
 use crate::kit::over::{Opt, over, select};
-use crate::kit::{Button, Choice, Tone, frames, icon_button, segmented, sheet};
+use crate::kit::{Button, Choice, Tone, dot, segmented, sheet, switch};
 use crate::screens::mods::connect::{self, account_name};
 use crate::screens::mods::page::{Picker, picker as pick_icon};
 use crate::screens::questions::{KeyRows, secret_rows};
+use crate::screens::shared::marks::can_set;
+use crate::screens::shared::place;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
 
@@ -27,6 +29,8 @@ pub(super) const ROWS: &str = "mod-settings-keys";
 const PACES: [u64; 7] = [0, 60, 300, 900, 1800, 3600, 21600];
 const MAX_NAME: usize = 40;
 const MAX_DESCRIPTION: usize = 120;
+/// `MAX_RAIL_MODS`, shared/mods.ts.
+const MAX_RAIL_MODS: usize = 6;
 /// What is being typed, until it is saved.
 #[derive(Default)]
 pub struct Form {
@@ -40,6 +44,8 @@ pub struct Form {
     trigger: Option<String>,
     picking: bool,
     pacing: bool,
+    /// its refresh and its variables are shown, in place of the rest
+    advanced: bool,
 }
 
 /// Takes what is typed past `most` UTF-16 units off, as a field of the page does.
@@ -74,6 +80,7 @@ pub(super) fn follow(app: &mut Snowkite, tx: &mut Tx) {
         trigger,
         picking: false,
         pacing: false,
+        advanced: false,
     };
     KeyRows::set(app, ROWS, rows(&of));
     tx.focus_when_shown("mod-set-name", false);
@@ -166,7 +173,6 @@ impl Form {
 fn service(app: &Snowkite, of: &Mod) -> Option<El> {
     let service = of.connection.as_ref()?;
     let (theme, words) = (&app.look.theme, &t().mods.connect);
-    let c = &theme.colors;
     let with = match (of.connected, &of.uses) {
         (false, _) => Some(words.disconnected.to_owned()),
         (true, Some(_)) => account_name(app, of),
@@ -187,14 +193,39 @@ fn service(app: &Snowkite, of: &Mod) -> Option<El> {
     } else {
         row().shrink_by(0.0).child(Button::new("mod-set-connect", words.connect).on_press(connect).build(theme))
     };
-    let name = text(connect::name_of(service).to_owned()).font(sizes::BODY).color(c.text).nowrap();
-    let with = with.map(|with| text(with).font(sizes::SMALL).color(c.text_muted).truncate().shrink().min_w(0.0));
-    let line = row().w_full().gap(sizes::SPACE_2).items_center().child(name).children(with).child(el().grow(1.0)).child(acts);
-    let title = text(words.row).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text);
-    Some(col().w_full().gap(sizes::SPACE_2).role("group").label(words.row).child(title.a11y_hidden()).child(line))
+    let row = sheet::Row::new("mod-service", connect::name_of(service)).hint(&with.unwrap_or_default(), theme).control(acts).beside();
+    Some(place::panel_part(words.row, None, sheet::rows([row.build(theme, false, false)], theme), theme))
 }
 
-/// The settings of one mod, beside the page of the mods or in the drawer of the dashboards: those
+/// Where a mod shows besides its page: what is turned here is done at once.
+fn placed(app: &Snowkite, of: &Mod) -> El {
+    let (theme, words, ui) = (&app.look.theme, &t().mods.settings_view, app.state.desk.ui());
+    let pins = app.state.store.preferences().and_then(|preferences| preferences.rail_mods.clone()).unwrap_or_default();
+    let known: Vec<String> = pins.into_iter().filter(|id| listed(app, id).is_some()).collect();
+    let pinned = known.contains(&of.id);
+    let full = !pinned && known.len() >= MAX_RAIL_MODS;
+    let (id, rows) = (of.id.clone(), can_set(&app.state.store, "railMods"));
+    let rail = rows.then(|| {
+        let turn = switch("mod-set-rail", words.rail, pinned).disabled(full).on_change(move |app: &mut Snowkite, on, tx| {
+            let mut pins: Vec<String> = known.iter().filter(|each| **each != id).cloned().collect();
+            if on {
+                pins.push(id.clone());
+            }
+            let preferences = Box::new(Preferences { rail_mods: Some(pins), ..Preferences::default() });
+            app.act(tx, |desk| desk.send(&ClientMessage::Preferences { preferences }));
+        });
+        let hint = if full { (t().mods.rail_full)(MAX_RAIL_MODS as f64) } else { words.rail_hint.to_owned() };
+        sheet::Row::new("mod-rail", words.rail).hint(&hint, theme).control(turn.build(theme)).beside().build(theme, false, false)
+    });
+    let open = ui.mod_page.as_deref() != Some(&of.id) && ui.open_mods.contains(&of.id);
+    let id = of.id.clone();
+    let turn =
+        switch("mod-set-floating", words.floating, open).on_change(move |app: &mut Snowkite, on, tx| app.act(tx, |desk| if on { desk.open_mod(&id) } else { desk.close_mod(&id) }));
+    let floating = sheet::Row::new("mod-floating", words.floating).hint(words.floating_hint, theme).control(turn.build(theme)).beside().build(theme, false, false);
+    place::panel_part(words.r#where, None, sheet::rows(rail.into_iter().chain([floating]), theme), theme)
+}
+
+/// The settings of one mod, in the panel over the page of the mods or over a dashboard: those
 /// `desk.open_mod_settings` opened.
 pub fn settings(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let form = &app.mod_windows.form;
@@ -204,33 +235,41 @@ pub fn settings(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let mut layer = vec![];
     let small = |said: String| text(said).font(sizes::SMALL).color(c.text_muted).wrap();
     let named = |name: &str| text(name.to_owned()).font(TextStyle { weight: sizes::MEDIUM, ..sizes::BODY }).color(c.text);
-    let field = |name: &str, control: El| col().w_full().px(sheet::BLOCK_SIDE).py(12.0).gap(sizes::SPACE_2).child(named(name).a11y_hidden()).child(control);
+    let field = |name: &str, control: El| col().w_full().gap(sizes::SPACE_2).child(named(name).a11y_hidden()).child(control);
+    let part = |title: &str, fields: Vec<El>| place::panel_part(title, None, col().w_full().gap(16.0).children(fields), theme);
 
     // its head
     let look = &form.picker.look;
-    let badge = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), &look.icon, look.logo.as_deref(), Tile::Small, theme);
+    let badge = mod_logo(origin_of(of).filter(|_| look.logo.is_none() || of.catalog.is_some()), &look.icon, look.logo.as_deref(), Tile::Normal, theme);
     let typed = js::trim(&form.name.text);
-    let title = (words.title)(if typed.is_empty() { &of.name } else { typed });
-    let head = frames::page_head("mod-set-head", theme).child(badge).child(frames::page_title(&title, theme).grow(1.0).min_w(0.0));
-    let head = head.child(icon_button("mod-set-close", words.close, icons::close()).on_press(leave).build(theme));
+    let env = env(app);
+    let edited = id.to_owned();
+    let agent =
+        Button::new("mod-set-agent", words.edit_with_agent).icon(icons::sparkles()).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.edit_mod(&edited)));
+    let keeps = Button::new("mod-set-save", words.save).tone(Tone::Primary).disabled(typed.is_empty() || env.is_none()).on_press(save);
+    let head = place::panel_head("mod-set", leave, [agent.build(theme), keeps.build(theme)], theme);
+    let title = place::panel_title(Some(badge), if typed.is_empty() { &of.name } else { typed }, js::trim(&form.description.text), theme);
+
+    let mut parts = vec![placed(app, of)];
+    parts.extend(service(app, of));
 
     // its fields
     let name = Field::new("mod-set-name", words.name, &form.name).on_change(|app: &mut Snowkite, _| cut(&mut app.mod_windows.form.name, MAX_NAME)).on_submit(save);
     let description = Field::new("mod-set-description", words.description, &form.description).placeholder(words.description_placeholder);
     let description = description.on_change(|app: &mut Snowkite, _| cut(&mut app.mod_windows.form.description, MAX_DESCRIPTION)).on_submit(save);
-    let mut rows: Vec<El> = service(app, of).map(|service| col().w_full().px(sheet::BLOCK_SIDE).py(12.0).child(service)).into_iter().collect();
-    rows.push(field(words.name, name.on_edit(|app: &mut Snowkite| &mut app.mod_windows.form.name).build(theme)));
-    rows.push(field(words.description, description.on_edit(|app: &mut Snowkite| &mut app.mod_windows.form.description).build(theme)));
+    let mut looks = vec![field(words.name, name.on_edit(|app: &mut Snowkite| &mut app.mod_windows.form.name).build(theme))];
+    looks.push(field(words.description, description.on_edit(|app: &mut Snowkite| &mut app.mod_windows.form.description).build(theme)));
     if !official(of) {
-        rows.push(col().w_full().px(sheet::BLOCK_SIDE).py(12.0).child(pick_icon(app, &form.picker, picker, cx)));
+        looks.push(pick_icon(app, &form.picker, picker, cx));
     }
+    parts.push(part(words.look, looks));
 
     let paces = PACES.iter().map(|pace| Opt::new(pace.to_string(), (words.pace)(*pace as f64))).collect();
-    let paces = select("mod-set-pace", words.refresh_label, paces, Some(&form.refresh.to_string()), form.pacing).list_width(frames::BESIDE_WIDE - 2.0 * sheet::BLOCK_SIDE);
+    let paces = select("mod-set-pace", words.refresh_label, paces, Some(&form.refresh.to_string()), form.pacing).list_width(place::panel_width(cx) - 2.0 * place::PANEL_SIDE);
     let paces = paces.on_open(|app: &mut Snowkite, open, _| app.mod_windows.form.pacing = open);
     let paces = paces.on_choose(|app: &mut Snowkite, pace, _| app.mod_windows.form.refresh = pace.parse().unwrap_or_default()).build(theme, &mut layer);
     let hint = if form.refresh == 0 { words.refresh_never.to_owned() } else { (words.refresh_hint)(form.refresh as f64) };
-    rows.push(field(words.refresh_label, paces).child(small(hint)));
+    let mut refreshes = vec![field(words.refresh_label, paces).child(small(hint))];
 
     // what its button does
     let triggers = triggers(app);
@@ -245,18 +284,20 @@ pub fn settings(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
         let mut button = field(words.button, choice.build(theme));
         if runs && triggers.len() > 1 {
             let options = triggers.iter().map(|each| Opt::new(&each.id, &each.input.name)).collect();
-            let pick = select("mod-set-trigger", words.button_pick, options, form.trigger.as_deref(), form.picking).list_width(frames::BESIDE_WIDE - 2.0 * sheet::BLOCK_SIDE);
+            let pick = select("mod-set-trigger", words.button_pick, options, form.trigger.as_deref(), form.picking).list_width(place::panel_width(cx) - 2.0 * place::PANEL_SIDE);
             let pick = pick.on_open(|app: &mut Snowkite, open, _| app.mod_windows.form.picking = open);
             let pick = pick.on_choose(|app: &mut Snowkite, id, _| app.mod_windows.form.trigger = Some(id.to_owned()));
             button = button.child(pick.build(theme, &mut layer));
         }
-        rows.push(button.child(small(if runs { words.button_run_hint } else { words.button_reload_hint }.to_owned())));
+        refreshes.push(button.child(small(if runs { words.button_run_hint } else { words.button_reload_hint }.to_owned())));
     }
 
+    let mut advanced = vec![part(words.refresh, refreshes)];
+
     // the variables
-    let env = env(app);
     let key = icons::sized(icons::key(), sizes::ICON_SM).color(c.text_muted);
-    let mut variables = field(words.env, row().w_full().gap(sizes::SPACE_2).items_start().child(key).child(small(words.env_hint.to_owned()).grow(1.0).min_w(0.0)));
+    let mut variables =
+        col().w_full().gap(sizes::SPACE_2).child(row().w_full().gap(sizes::SPACE_2).items_start().child(key).child(small(words.env_hint.to_owned()).grow(1.0).min_w(0.0)));
     let elsewhere = app.state.accounts.keys().and_then(|keys| keys.unreachable.as_ref()?.mods.get(id)).filter(|names| !names.is_empty());
     if let Some(names) = elsewhere {
         let said = text((t().settings.keys.mod_unreachable)(names)).font(sizes::SMALL).color(c.permission).wrap().grow(1.0).min_w(0.0);
@@ -269,20 +310,24 @@ pub fn settings(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     }
     // a mod of the catalogue that asks for none has none to add
     if of.catalog.is_none() || KeyRows::get(app, ROWS).is_some_and(|rows| rows.entries().iter().any(|entry| !entry.name.is_empty())) {
-        rows.push(variables);
+        advanced.push(place::panel_part(words.env, None, variables, theme));
     }
-    // as tall as the page, its buttons at the foot
-    let content = col().key("mod-set-content").w_full().min_h(0.0).shrink().grow(1.0).py(4.0).scroll(ScrollSpec::default()).child(sheet::between(rows, theme));
 
-    // its foot
-    let edited = id.to_owned();
-    let agent =
-        Button::new("mod-set-agent", words.edit_with_agent).icon(icons::sparkles()).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.edit_mod(&edited)));
-    let foot = row().w_full().px(sizes::SPACE_4).py(sizes::SPACE_3).gap(sizes::SPACE_2).items_center().child(agent.build(theme)).child(el().grow(1.0));
-    let foot = foot.child(Button::new("mod-set-cancel", words.cancel).on_press(leave).build(theme));
-    let foot = foot.child(Button::new("mod-set-save", words.save).tone(Tone::Primary).disabled(typed.is_empty() || env.is_none()).on_press(save).build(theme));
+    // what keeps it from being saved may be in the other one
+    let late = Choice::new("advanced", words.tabs.advanced);
+    let late = if env.is_none() { late.mark(dot(c.error)) } else { late };
+    let tabs = segmented("mod-set-tab", &(words.title)(&of.name), vec![Choice::new("overview", words.tabs.overview), late], Some(usize::from(form.advanced))).tabs();
+    let tabs = row().w_full().shrink_by(0.0).px(place::PANEL_SIDE).pt(16.0).child(tabs.on_choose(|app: &mut Snowkite, at, _| app.mod_windows.form.advanced = at == 1).build(theme));
 
-    let whole = col().w_full().min_h(0.0).shrink().role("form").label((words.title)(&of.name)).child(head).child(content).child(frames::line(theme)).child(foot);
-    let whole = whole.h_full();
+    let whole = col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .role("form")
+        .label((words.title)(&of.name))
+        .child(head)
+        .child(title)
+        .child(tabs)
+        .child(place::panel_body("mod-set", if form.advanced { advanced } else { parts }));
     if layer.is_empty() { whole } else { over(whole, layer) }
 }

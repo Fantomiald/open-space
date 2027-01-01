@@ -101,7 +101,7 @@ pub(super) fn draw(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> Opti
     if one.what != What::Go || all.len() > 1 {
         let ink = if matches!(one.what, What::Interrupted | What::Ko) { c.error } else { c.permission };
         let mark = match (one.what, one.own) {
-            (What::Ask, Some(own)) => session_pin(&format!("ask-pin-{id}"), own, app.state.store.seen(), false, None, false, theme),
+            (What::Ask, Some(own)) => session_pin(&format!("ask-pin-{id}"), own, app.state.store.seen(), false, None, theme),
             _ => face(&format!("ask-mark-{id}"), one.person, MarkSize::Xs, theme),
         };
         let who = row().key(format!("ask-who-{id}")).gap(6.0).items_center().shrink().min_w(0.0).radius(sizes::RADIUS_XS).focus_ring(2.0, 2.0, c.focus).child(mark);

@@ -29,7 +29,7 @@ impl Bench {
         let (_, none) = unbounded();
         let mut app = app(Snowkite::new(outbox, none, None, None));
         // the system's buttons where the main window puts them
-        app.chrome.traffic_lights = Some((16.0, 7.0));
+        app.chrome.traffic_lights = Some((14.0, 13.0));
         let rt = app.headless_runtime((width, 700.), Env { system_dark: true, scale: 1.0 });
         let mut bench = Self { rt, _up: up, sent };
         bench.draw();
@@ -144,11 +144,13 @@ fn a_wide_window_has_the_rail_the_list_and_the_sessions_side_by_side() {
     let bench = Bench::started(1440.0);
     let [rail, tools, list, conversation] = ["rail-top", "rail-foot", "list-nav", "conversation"].map(|key| bench.rect(key));
     // under the buttons of the system: a window without a screen has those of macOS on every system
-    let top = 28.0;
-    assert_eq!((rail[0], rail[1], rail[2]), (8.0, top, 48.0), "the rail at the edge, as in the page");
+    let top = 40.0;
+    assert_eq!((rail[0], rail[1], rail[2]), (8.0, top, 44.0), "the rail at the edge, as in the page");
     assert_eq!(tools[1] + tools[3], 692.0, "its tools at the foot");
-    assert_eq!((list[0], list[1], list[2], list[3]), (64.0, top, 268.0, 692.0 - top));
+    assert_eq!((list[0], list[1], list[2], list[3]), (60.0, top, 300.0, 692.0 - top));
     assert!(conversation[0] >= 340.0 && conversation[0] + conversation[2] <= 1432.0, "{conversation:?}");
+    let [x, _, width, _] = bench.rect("list-resize");
+    assert_eq!(x + width / 2.0, 364.0, "the handle is in the middle of the gap");
 }
 
 #[test]
@@ -181,8 +183,8 @@ fn the_list_and_the_launcher_share_a_window_of_middling_width() {
     bench.rt.update(|app, tx| app.close("a", tx));
     bench.draw();
     let (list, launcher) = (bench.rect("list-nav"), bench.rect("launcher"));
-    assert_eq!((list[0], list[2]), (64.0, 240.0));
-    assert_eq!((launcher[0], launcher[0] + launcher[2]), (312.0, 892.0));
+    assert_eq!((list[0], list[2]), (60.0, 260.0));
+    assert_eq!((launcher[0], launcher[0] + launcher[2]), (328.0, 892.0));
 }
 
 #[test]
@@ -317,7 +319,7 @@ fn the_button_at_the_top_hides_the_list_and_shows_it_again() {
     let words = &t().session.list;
     let sessions = bench.rect("conversation");
     let [x, y, w, h] = bench.rect("list-hide");
-    assert_eq!([x, y, w, h], [88.0, 2.0, 28.0, 24.0], "after the buttons of the system");
+    assert_eq!([x, y, w, h], [82.0, 6.0, 28.0, 28.0], "after the buttons of the system");
     assert!(bench.says(words.hide_list) && bench.focusable("list-hide"));
     bench.click("list-hide");
     assert!(!bench.there("list-nav") && bench.says(words.show_list) && !bench.says(words.hide_list));
@@ -383,8 +385,8 @@ fn in_full_screen_the_button_is_only_there_to_show_the_list_again() {
     assert!(!bench.there("list-hide") && !bench.there("title-bar"));
     assert_eq!(bench.rect("rail-top")[1], 8.0);
     bench.act(|desk| desk.hide_list(true));
-    assert_eq!(bench.rect("list-hide")[0], 8.0, "in the corner, without the buttons of the system");
-    assert_eq!(bench.rect("rail-top")[1], 28.0);
+    assert_eq!(bench.rect("list-hide")[0], 60.0, "after the rail, without the buttons of the system");
+    assert_eq!(bench.rect("rail-top")[1], 8.0, "the rail stays at the edge");
     bench.click("list-hide");
     assert!(!bench.there("list-hide") && bench.there("list-nav"));
 }
@@ -408,15 +410,13 @@ fn a_hidden_list_is_hidden_at_the_next_start() {
 }
 
 #[test]
-fn the_dashboards_are_left_when_there_is_nothing_more_to_put_on_them() {
+fn the_dashboards_stay_open_with_nothing_on_them_but_on_a_phone_with_no_mod() {
     let mut bench = Bench::started(1440.0);
     let view = |bench: &Bench| bench.rt.state.state.desk.ui().view;
-    let settings = |dashboards: Value| json!({ "t": "preferences", "preferences": { "dashboards": dashboards } });
-    bench.hears(&settings(json!([{ "id": "d", "name": "D", "tiles": [] }])));
     bench.act(|desk| desk.set_view(View::Dashboards));
     bench.hears(&json!({ "t": "mods", "mods": [] }));
-    assert_eq!(view(&bench), View::Dashboards, "a dashboard is left");
-    bench.hears(&settings(json!([])));
+    assert_eq!(view(&bench), View::Dashboards, "where they are made");
+    bench.hears(&json!({ "t": "deviceScope", "scope": { "messages": [], "preferences": [], "full": false } }));
     assert_eq!(view(&bench), View::Focus);
 }
 

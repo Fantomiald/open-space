@@ -8,13 +8,13 @@ A bot of your own tells you what happens and lets you answer from Discord or Sla
 
 1. On [discord.com/developers/applications](https://discord.com/developers/applications), click **New Application** and name it.
 2. On the **Bot** page, click **Reset Token** and copy the token. No privileged intent to turn on.
-3. In Snowkite, open **Settings > Automatons and connections**, pick **Discord** and paste the token.
+3. In Snowkite, open **Settings > Automations and connections**, pick **Discord** and paste the token.
 4. Click **Add to a server** and pick a server of yours. If you need one, create it in Discord, just for you.
 5. Click **Open the chat**, then send the bot the code shown, in a direct message.
 
 ## Link Slack
 
-1. In Snowkite, open **Settings > Automatons and connections**, pick **Slack**, then **Create the app in Slack**. The form is prefilled: pick your workspace and click **Create**. A workspace admin may have to approve it.
+1. In Snowkite, open **Settings > Automations and connections**, pick **Slack**, then **Create the app in Slack**. The form is prefilled: pick your workspace and click **Create**. A workspace admin may have to approve it.
 2. On the **Install App** page, install the app and copy the `xoxb-…` key.
 3. On the **Basic Information** page, under **App-Level Tokens**, create a key with the `connections:write` scope and copy it (`xapp-…`).
 4. Paste both keys in Snowkite, open the chat with the app and send it the code shown.

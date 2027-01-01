@@ -44,7 +44,7 @@ pub(super) fn destinations(app: &Snowkite, text: &str, origin: &Origin) -> Vec<I
         .into_iter()
         .map(|session| {
             let key = format!("message-to-{}", session.id);
-            let pin = session_pin(&format!("{key}-pin"), session, app.state.store.seen(), session.resting, None, false, &app.look.theme);
+            let pin = session_pin(&format!("{key}-pin"), session, app.state.store.seen(), session.resting, None, &app.look.theme);
             Item::new(display_name(&session.name, session.title.as_deref())).key(key).icon(pin.a11y_hidden()).on_select(to(Some(&session.id)))
         })
         .collect();

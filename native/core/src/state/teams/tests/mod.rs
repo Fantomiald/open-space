@@ -3,8 +3,11 @@
 mod agents;
 mod board;
 mod edit;
+mod live;
 mod piece;
+mod run_list;
 mod runs;
+mod templates;
 mod triggers;
 mod writer;
 
@@ -22,7 +25,7 @@ fn member(id: &str, after: &[&str]) -> TeamMember {
 }
 
 fn team(members: Vec<TeamMember>) -> TeamInput {
-    TeamInput { name: "T".into(), cwd: "/tmp".into(), lead: read(json!({ "name": "Bob" })), members, ..super::edit::new_team_input("", "", "auto".into()) }
+    TeamInput { name: "T".into(), cwd: "/tmp".into(), lead: read(json!({ "name": "Bob" })), members, ..super::edit::new_team_input("", "auto".into()) }
 }
 
 /// `value` with what `more` says instead.

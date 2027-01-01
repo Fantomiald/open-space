@@ -3,7 +3,7 @@ import { t } from '../i18n/index.ts';
 import { capitalized, formatClock, formatDuration } from '../lib/format.ts';
 import { readPreference, writePreference } from '../lib/preferences.ts';
 import { useNow } from '../lib/useNow.ts';
-import { permissionTitle } from '../state/labels.ts';
+import { requestTitle } from '../state/labels.ts';
 import { lastDay, recapEmpty, recapOf, runKey, type RecapAsk, type RecapFailure, type RecapFinished, type RecapWorking } from '../state/recap.ts';
 import { displayName } from '../state/queue.ts';
 import { choiceLabel } from '../state/row-answer.ts';
@@ -16,7 +16,8 @@ import { chooseTrigger } from '../state/trigger-board.ts';
 import { dayLabel, scheduleLabel, TriggerIcon } from './AutomataDialog.tsx';
 import { Fibre } from './Fibre.tsx';
 import { Group, GroupAction, SheetHead } from './Group.tsx';
-import { AutomatonIcon, CheckIcon, ChevronRightIcon, CloseIcon, FailedIcon, HandIcon, MessageIcon, ModsIcon, PermissionIcon, QuestionIcon, RefreshIcon, SendUpIcon } from './Icons.tsx';
+import { StatusPin } from './SessionFace.tsx';
+import { AutomatonIcon, CheckIcon, ChevronRightIcon, CloseIcon, MessageIcon, ModsIcon, RefreshIcon, SendUpIcon } from './Icons.tsx';
 import { PullRequestMark } from './PullRequestBadge.tsx';
 import { useAnswerButtons } from './useAnswerButtons.ts';
 import { useCan } from './useCan.ts';
@@ -169,20 +170,16 @@ function Card({ title, kind, note, action, children }: { title: string; kind: 'a
   );
 }
 
-const Tile = ({ status, children }: { status: 'question' | 'permission' | 'error'; children: ReactNode }) => (
-  <span className="cp-pin" data-status={status} data-resting={false} data-tile aria-hidden="true"><span className="cp-pin__icon">{children}</span></span>
-);
-
 function Ask({ ask, now }: { ask: RecapAsk; now: number }) {
   const words = t.recap;
   const permission = ask.kind === 'permission' || (ask.kind === 'elsewhere' && ask.reason === 'permission');
   const open = () => openSession(ask.session.id);
-  const tile = <Tile status={permission ? 'permission' : 'question'}>{ask.kind === 'pending' ? <HandIcon /> : permission ? <PermissionIcon /> : <QuestionIcon />}</Tile>;
+  const mark = <StatusPin status={permission ? 'permission' : 'question'} />;
   const since = <time dateTime={new Date(ask.at).toISOString()}>{ask.kind === 'pending' ? clockOf(ask.at, now) : words.blocked(formatDuration(now - ask.at))}</time>;
   if (ask.kind === 'elsewhere') {
     return (
       <li className="cp-recap__ask" data-elsewhere>
-        {tile}
+        {mark}
         <div className="cp-recap__body">
           <button type="button" className="cp-recap__title" onClick={open}>{ask.name}</button>
           <p className="cp-recap__hint">{ask.text || (permission ? words.waitsPermission : words.waitsAnswer)}</p>
@@ -194,7 +191,7 @@ function Ask({ ask, now }: { ask: RecapAsk; now: number }) {
   }
   return (
     <li className="cp-recap__ask">
-      {tile}
+      {mark}
       <div className="cp-recap__body">
         <div className="cp-recap__from"><button type="button" className="cp-recap__link" onClick={open}>{ask.name}</button>{since}</div>
         {ask.kind === 'question' ? <QuestionAsk ask={ask} /> : ask.kind === 'permission' ? <PermissionAsk ask={ask} /> : <PendingAsk ask={ask} />}
@@ -235,10 +232,10 @@ function PermissionAsk({ ask: { session, prompt } }: { ask: Extract<RecapAsk, { 
   const answer = (decision: 'allow' | 'deny') => buttons.sent(useSessions.getState().answerPermission(session.id, prompt.requestId, decision));
   return (
     <>
-      <p className="cp-recap__question">{prompt.reason || permissionTitle(prompt.tool)}</p>
+      <p className="cp-recap__question">{prompt.reason || requestTitle(prompt.tool)}</p>
       {prompt.cause && <p className="cp-recap__hint">{prompt.cause}</p>}
       <div className="cp-recap__actions">
-        <code className="cp-recap__command">{prompt.reason && <b>{permissionTitle(prompt.tool)}</b>}{prompt.detail}</code>
+        <code className="cp-recap__command">{prompt.reason && <b>{requestTitle(prompt.tool)}</b>}{prompt.detail}</code>
         <button type="button" className="cp-button" data-variant="primary" disabled={buttons.disabled} onClick={() => answer('allow')}>{words.yes}</button>
         <button type="button" className="cp-button" disabled={buttons.disabled} onClick={() => answer('deny')}>{words.no}</button>
       </div>
@@ -287,7 +284,7 @@ function Failure({ failure, now, onDismiss }: { failure: RecapFailure; now: numb
   const session = failure.kind === 'session' ? failure.session.id : failure.sessionId;
   return (
     <li className="cp-recap__failure">
-      <Tile status="error">{failure.kind === 'run' ? <TriggerIcon trigger={failure.trigger} /> : <FailedIcon />}</Tile>
+      <StatusPin status="error" />
       <div className="cp-recap__body">
         <button type="button" className="cp-recap__title" onClick={() => { if (session) openSession(session); else openAutomata(true); }}>{failure.name}</button>
         <span className="cp-recap__reason"><span title={reason}>{reason}</span><time>{clockOf(failure.at, now)}</time></span>

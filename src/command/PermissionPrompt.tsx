@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { PermissionDecision, PermissionPrompt as Prompt, SessionInfo } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { permissionTitle } from '../state/labels.ts';
+import { permissionTitle, requestTitle } from '../state/labels.ts';
 import { useSessions } from '../state/sessions.ts';
 import { EditDiff } from './DiffBlock.tsx';
 import { SessionPin } from './SessionFace.tsx';
@@ -21,7 +21,7 @@ export function PermissionPrompt({ sessionId, prompt, more, session, inCard = fa
     <div className="cp-permission" role="group" aria-label={words.label(permissionTitle(prompt.tool))}>
       <div className="cp-permission__what">
         {session && <SessionPin session={session} />}
-        <strong>{permissionTitle(prompt.tool)}</strong>
+        <strong>{requestTitle(prompt.tool)}</strong>
         {more ? <span className="cp-muted">{words.morePending(more)}</span> : null}
       </div>
       {prompt.reason && <p className="cp-permission__reason">{prompt.reason}</p>}

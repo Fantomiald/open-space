@@ -2,6 +2,7 @@
 //! moved and resized by hand or with the arrows. How it is drawn is in `view`; the pages in the tiles are those of
 //! `windows::page`.
 
+mod home;
 mod view;
 
 #[cfg(test)]
@@ -19,12 +20,14 @@ use snowkite_core::rules::js;
 use snowkite_core::state::desk::{self, View};
 use snowkite_core::state::layout::out::MOD_HEAD;
 use snowkite_core::state::store::Connection;
+use snowkite_core::state::teams::writer::Step;
+use snowkite_core::state::teams::{self, NEW_DASHBOARD};
 use snowkite_core::state::{Change, store};
 use snowkite_core::words::t;
 
 use super::windows;
 use crate::screens::shared::marks::can_set;
-use crate::{MAIN, Place, Snowkite};
+use crate::{MAIN, Place, Snowkite, keys};
 
 /// Under this width the grid becomes one column, tiles one under the other, not moved by hand.
 const NARROW: f64 = 640.0;
@@ -33,7 +36,7 @@ const CARRY_AFTER: f64 = 4.0;
 /// Rows left free under the lowest tile while one is carried, to drop it there.
 const SPARE_ROWS: f64 = 6.0;
 /// The title of a tile, its line included, and the edges around both.
-const HEAD: f64 = 44.0;
+const HEAD: f64 = 40.0;
 const EDGES: f64 = 2.0;
 /// `MAX_MOD_REQUEST`, shared/mods.ts.
 const MAX_REQUEST: usize = 2000;
@@ -76,9 +79,17 @@ pub struct Dashboards {
     /// the dashboard being named
     naming: Option<String>,
     name: TextEdit,
-    /// the field that asks for a new mod
-    describing: bool,
+    /// what is described for a new one, and for the one shown to change
     request: TextEdit,
+    change: TextEdit,
+    /// its tiles are being put in order: each can be taken off
+    arranging: bool,
+    /// the tile of the one the pointer or the keyboard is on, among them all: its controls show
+    pointed: Option<String>,
+    /// it takes the whole window
+    full: bool,
+    /// the ready-made one that waits for its mods
+    starting: Option<String>,
     asked: Option<Asked>,
     /// the mods with something new the pointer has not come over yet
     fresh: BTreeSet<String>,
@@ -95,9 +106,10 @@ fn all(app: &Snowkite) -> &[Dashboard] {
     app.dashboards.sent.last().map_or_else(saved, Vec::as_slice)
 }
 
+/// The one open; none shows them all. The one left open is found again, from the rail and at the next start.
 fn current(app: &Snowkite) -> Option<&Dashboard> {
     let chosen = app.state.desk.kept(CHOSEN).and_then(|kept| kept.as_str());
-    all(app).iter().find(|each| Some(each.id.as_str()) == chosen).or_else(|| all(app).first())
+    all(app).iter().find(|each| Some(each.id.as_str()) == chosen)
 }
 
 fn find<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Mod> {
@@ -137,8 +149,15 @@ fn save(app: &mut Snowkite, next: Vec<Dashboard>, tx: &mut Tx) -> bool {
 }
 
 fn choose(app: &mut Snowkite, id: &str, tx: &mut Tx) {
-    app.dashboards.naming = None;
+    (app.dashboards.naming, app.dashboards.arranging) = (None, false);
     app.act(tx, |desk| desk.keep(CHOSEN, json!(id)));
+}
+
+/// Shows them all.
+fn leave(app: &mut Snowkite, tx: &mut Tx) {
+    app.dashboards.full = false;
+    choose(app, "", tx);
+    app.act(tx, |desk| desk.open_mod_settings(None));
 }
 
 /// Another dashboard, shown at once.
@@ -160,12 +179,10 @@ fn alter(app: &mut Snowkite, id: &str, edit: impl FnOnce(&mut Dashboard), tx: &m
     save(app, next, tx)
 }
 
-/// Lays the dashboard shown out so. The first mod added makes the first dashboard.
+/// Lays the dashboard shown out so.
 fn lay(app: &mut Snowkite, tiles: Vec<DashboardTile>, tx: &mut Tx) -> bool {
-    match current(app).map(|shown| shown.id.clone()) {
-        Some(id) => alter(app, &id, |shown| shown.tiles = tiles, tx),
-        None => make(app, t().mods.dashboards.first_name.to_owned(), tiles, tx).is_some(),
-    }
+    let Some(id) = current(app).map(|shown| shown.id.clone()) else { return false };
+    alter(app, &id, |shown| shown.tiles = tiles, tx)
 }
 
 fn create(app: &mut Snowkite, tx: &mut Tx) {
@@ -182,7 +199,7 @@ fn rename(app: &mut Snowkite, id: &str, tx: &mut Tx) {
         return;
     }
     choose(app, id, tx);
-    app.dashboards.naming = Some(id.to_owned());
+    (app.dashboards.naming, app.dashboards.arranging) = (Some(id.to_owned()), true);
     app.dashboards.name = TextEdit::new(&name);
     (app.dashboards.name.anchor, app.dashboards.name.focus) = (0, name.len());
     tx.focus_when_shown("dash-name", false);
@@ -199,7 +216,10 @@ fn named(app: &mut Snowkite, tx: &mut Tx) {
 
 fn remove(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let next = all(app).iter().filter(|each| each.id != id).cloned().collect();
-    save(app, next, tx);
+    let shown = current(app).is_some_and(|shown| shown.id == id);
+    if save(app, next, tx) && shown {
+        leave(app, tx);
+    }
 }
 
 /// The columns and rows a mod takes at its own size.
@@ -219,21 +239,40 @@ fn take_off(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     lay(app, tiles, tx);
 }
 
-/// Asks for the mod described.
-fn describe(app: &mut Snowkite, tx: &mut Tx) {
-    let words = js::trim(&app.dashboards.request.text).to_owned();
-    // not sent, the reason is said and the words stay
-    if !words.is_empty() && app.act(tx, |desk| desk.create_mod(&words, true)) {
-        (app.dashboards.request, app.dashboards.describing) = (TextEdit::default(), false);
+/// Where the tile before this one is, in reading order; none for the first.
+fn place_before(app: &Snowkite, id: &str) -> Option<(u64, u64)> {
+    let mut tiles = known(app);
+    tiles.sort_by_key(|tile| (tile.y, tile.x));
+    let at = tiles.iter().position(|tile| tile.r#mod == id)?;
+    tiles.get(at.checked_sub(1)?).map(|tile| (tile.x, tile.y))
+}
+
+fn move_before(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    if let Some((x, y)) = place_before(app, id) {
+        let tiles = move_tile(&known(app), id, x as f64, y as f64);
+        lay(app, tiles, tx);
     }
 }
 
 /// The mod asked for here is there: it takes its place.
 fn place_made(app: &mut Snowkite, tx: &mut Tx) {
     let Some(id) = app.state.desk.ui().made_here.clone().filter(|id| on_screen(app) && find(app, id).is_some()) else { return };
-    if add(app, &id, tx) {
+    if current(app).is_none() || add(app, &id, tx) {
         app.act(tx, |desk| desk.placed_here());
     }
+}
+
+/// What an agent was asked to make here is opened once it is there.
+fn open_made(app: &mut Snowkite, tx: &mut Tx) {
+    let writer = app.state.teams.writer(NEW_DASHBOARD).filter(|writer| writer.step == Step::Done);
+    if let Some(id) = writer.and_then(|writer| writer.made.clone()).filter(|_| on_screen(app) && current(app).is_none()) {
+        choose(app, &id, tx);
+    }
+}
+
+/// Whether a dashboard takes the whole window.
+pub fn fills(app: &Snowkite) -> bool {
+    app.dashboards.full && on_screen(app) && current(app).is_some()
 }
 
 // ---- a tile moved or resized
@@ -387,6 +426,21 @@ fn scrolled(app: &mut Snowkite, at: ScrollPos, tx: &mut Tx) {
     }
 }
 
+/// Escape closes the settings of a mod, then gives the window back.
+fn escapes(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if event.key != Key::Escape || tx.window_key().is_some_and(|key| key != MAIN) || !on_screen(app) || app.menus.is_open() || keys::dialog(app) {
+        return false;
+    }
+    if app.state.desk.ui().mod_settings.is_none() {
+        return std::mem::take(&mut app.dashboards.full);
+    }
+    let closes = !windows::takes_escape(app);
+    if closes {
+        app.act(tx, |desk| desk.open_mod_settings(None));
+    }
+    closes
+}
+
 impl Place for Dashboards {
     fn view(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
         view::page(app, cx)
@@ -395,6 +449,10 @@ impl Place for Dashboards {
     fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         let main = cx.window_key().is_none_or(|key| key == MAIN);
         if main && on_screen(app) { view::question(app, cx) } else { None }
+    }
+
+    fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
+        escapes(app, event, tx)
     }
 
     fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
@@ -414,6 +472,10 @@ impl Place for Dashboards {
         }
         if matches!(change, Change::Store(store::Change::Mods) | Change::Desk(desk::Change::Mods | desk::Change::Pages)) {
             place_made(app, tx);
+            home::started(app, tx);
+        }
+        if matches!(change, Change::Teams(teams::Change::Writer(key)) if key == NEW_DASHBOARD) {
+            open_made(app, tx);
         }
     }
 
@@ -423,8 +485,8 @@ impl Place for Dashboards {
         }
         if !on_screen(app) {
             let me = &mut app.dashboards;
-            // what was typed for a new mod stays
-            (me.held, me.naming, me.asked, me.describing) = (None, None, None, false);
+            // what was described stays
+            (me.held, me.naming, me.asked, me.arranging, me.full) = (None, None, None, false, false);
             me.fresh.clear();
             return false;
         }

@@ -5,9 +5,6 @@ import {
 import { createPortal } from 'react-dom';
 import { placeTooltip, placeTooltipBeside } from './tooltip-position.ts';
 
-/** How long the pointer rests on a button, or the keyboard focus stays on it, before its tooltip shows. */
-export const TOOLTIP_DELAY_MS = 300;
-
 interface TriggerProps {
   ref?: Ref<HTMLElement>;
   'aria-label'?: string;
@@ -26,8 +23,8 @@ function assignRef(ref: Ref<HTMLElement> | undefined, node: HTMLElement | null) 
 }
 
 /**
- * Snowkite's tooltip, in place of a native `title`: it names the one element it wraps (a button made of an icon) after
- * a short rest of the pointer on it, or as soon as the keyboard focus reaches it (`:focus-visible`), and goes on Escape,
+ * Snowkite's tooltip, in place of a native `title`: it names the one element it wraps (a button made of an icon) as soon
+ * as the pointer is on it or the keyboard focus reaches it (`:focus-visible`), and goes on Escape,
  * a click, a blur, the pointer leaving, a scroll or a resize. It lives in the top layer (`popover="manual"`, rendered in
  * `document.body`), so no `overflow: hidden` clips it; `placeTooltip` puts it under the element, or above it when there
  * is no room below, inside the window. The element keeps its `aria-label`; the tooltip describes it
@@ -39,19 +36,12 @@ export function Tooltip({ text, children }: { text: string; children: ReactEleme
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLElement | null>(null);
   const bubble = useRef<HTMLDivElement>(null);
-  const timer = useRef<number | undefined>(undefined);
   const trigger = children.props;
 
-  const cancel = useCallback(() => { window.clearTimeout(timer.current); timer.current = undefined; }, []);
-  const hide = useCallback(() => { cancel(); setOpen(false); }, [cancel]);
-  const showSoon = useCallback(() => {
-    cancel();
-    timer.current = window.setTimeout(() => { if (anchor.current?.getAttribute('aria-expanded') !== 'true') setOpen(true); }, TOOLTIP_DELAY_MS);
-  }, [cancel]);
+  const hide = useCallback(() => setOpen(false), []);
+  const show = useCallback(() => { if (anchor.current?.getAttribute('aria-expanded') !== 'true') setOpen(true); }, []);
   const triggerRef = trigger.ref;
   const setAnchor = useCallback((node: HTMLElement | null) => { anchor.current = node; assignRef(triggerRef, node); }, [triggerRef]);
-
-  useEffect(() => cancel, [cancel]);
 
   useLayoutEffect(() => {
     const element = bubble.current, target = anchor.current;
@@ -88,11 +78,11 @@ export function Tooltip({ text, children }: { text: string; children: ReactEleme
       {cloneElement(children, {
         ref: setAnchor,
         'aria-describedby': describes ? [trigger['aria-describedby'], id].filter(Boolean).join(' ') : trigger['aria-describedby'],
-        onPointerEnter: (event: PointerEvent<HTMLElement>) => { trigger.onPointerEnter?.(event); if (event.pointerType !== 'touch') showSoon(); },
+        onPointerEnter: (event: PointerEvent<HTMLElement>) => { trigger.onPointerEnter?.(event); if (event.pointerType !== 'touch') show(); },
         onPointerLeave: (event: PointerEvent<HTMLElement>) => { trigger.onPointerLeave?.(event); hide(); },
         onPointerDown: (event: PointerEvent<HTMLElement>) => { trigger.onPointerDown?.(event); hide(); },
         onClick: (event: MouseEvent<HTMLElement>) => { trigger.onClick?.(event); hide(); },
-        onFocus: (event: FocusEvent<HTMLElement>) => { trigger.onFocus?.(event); if (event.currentTarget.matches(':focus-visible') && !matchMedia('(hover: none)').matches) showSoon(); },
+        onFocus: (event: FocusEvent<HTMLElement>) => { trigger.onFocus?.(event); if (event.currentTarget.matches(':focus-visible') && !matchMedia('(hover: none)').matches) show(); },
         onBlur: (event: FocusEvent<HTMLElement>) => { trigger.onBlur?.(event); hide(); },
       })}
       {createPortal(<div ref={bubble} id={id} className="cp-tooltip" role="tooltip" popover="manual">{text}</div>, document.body)}

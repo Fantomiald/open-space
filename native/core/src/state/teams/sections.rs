@@ -36,11 +36,6 @@ pub fn filed_groups<'a>(items: &[&'a str], sections: &'a ListSections, known: &H
     (groups, apart)
 }
 
-/// What a page shows first.
-pub fn first_filed<'a>(items: &[&'a str], sections: &'a ListSections) -> Option<&'a str> {
-    filed_groups(items, sections, &HashSet::new()).0.into_iter().flat_map(|group| group.items).next()
-}
-
 /// Moves a section past the next one shown, whatever is hidden between the two.
 pub fn step_section(sections: &ListSections, shown: &[&str], id: &str, by: isize) -> ListSections {
     let beside = shown.iter().position(|each| *each == id).and_then(|at| at.checked_add_signed(by)).and_then(|at| shown.get(at));
@@ -82,7 +77,6 @@ mod tests {
         assert_eq!(said(&["p1", "p2"], &sections()), json!([[[null, ["p2"]], ["pro", ["p1"]], ["new", []]], [["home", []]]]));
         assert_eq!(said(&["p1"], &sections())[1], json!([["home", []], [null, []]]));
         assert_eq!(said(&["t1", "t2"], &sections())[0], json!([[null, ["t2"]], ["home", ["t1"]], ["new", []]]));
-        assert_eq!(first_filed(&["t1", "t2"], &sections()), Some("t2"));
     }
 
     #[test]

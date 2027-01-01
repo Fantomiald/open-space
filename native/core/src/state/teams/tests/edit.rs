@@ -260,8 +260,8 @@ fn a_ko_link_replaces_go_on() {
 
 #[test]
 fn a_new_pipeline_and_a_new_agent_start_as_the_page_makes_them() {
-    let team = new_team_input("/work", "sonnet", "plan".into());
-    assert_eq!((team.cwd.as_str(), team.lead.model.as_str(), team.permission_mode.as_str()), ("/work", "sonnet", "plan"));
+    let team = new_team_input("/work", "plan".into());
+    assert_eq!((team.cwd.as_str(), team.lead.model.as_str(), team.permission_mode.as_str()), ("/work", "", "plan"));
     assert_eq!(team.spawned.as_ref().expect("set").as_str(), "close");
     let made = new_member(&team, "Ada");
     assert_eq!((made.id.as_str(), made.finish.expect("set").as_str()), ("m1", "verdict"));
@@ -365,4 +365,14 @@ fn a_group_holds_them_and_no_link_goes_behind_a_card() {
             assert!(spots.iter().all(|(id, spot)| !covers(*spot, size(id), [start[0], (start[1] + end[1]) / 2.0])));
         }
     }
+}
+
+#[test]
+fn a_step_beside_another_starts_and_is_waited_for_with_it() {
+    let pipeline = team(vec![member("plan", &[]), member("front", &["plan"]), member("review", &["front"])]);
+    let next = super::super::edit::add_beside(&pipeline, "front", member("back", &[]));
+    let after: Vec<(&str, Vec<String>)> = next.members.iter().map(|each| (each.id.as_str(), each.after.clone())).collect();
+    let one = |id: &str| vec![id.to_owned()];
+    assert_eq!(after, [("plan", vec![]), ("front", one("plan")), ("review", vec!["front".to_owned(), "back".to_owned()]), ("back", one("plan"))]);
+    assert_eq!(super::super::edit::add_beside(&pipeline, "gone", member("back", &[])), pipeline);
 }

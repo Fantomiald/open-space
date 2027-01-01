@@ -8,7 +8,7 @@ use snowkite_core::words::t;
 
 use super::{DIALOG, Pick, add, allow_command, cancel, close, connections, field_key, give, given, key_in, label, name_of, pick, place_of, sign_in, submit};
 use crate::desktop::files::open_link;
-use crate::icons::tools::{Tile, mod_logo, tool_logo, tool_mark};
+use crate::icons::tools::{Tile, mod_logo, origin_of, tool_logo, tool_mark};
 use crate::kit::shown::{copy_button, waiting};
 use crate::kit::{Button, Dialog, Field, Tone, icon_button, ring};
 use crate::screens::tools::{note, problem, stated};
@@ -62,7 +62,7 @@ fn may(service: &ModService, name: &str) -> String {
 pub(super) fn dialog(app: &Snowkite, of: &Mod, service: &ModService, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let at = At { app, of, service, place: DIALOG.to_owned() };
-    let logo = mod_logo(of.catalog.as_ref().map(|origin| origin.id.as_str()), of.icon.as_str(), of.logo.as_deref(), Tile::Normal, theme);
+    let logo = mod_logo(origin_of(of), of.icon.as_str(), of.logo.as_deref(), Tile::Normal, theme);
     let said = text(may(service, &of.name)).font(sizes::BODY).color(theme.colors.text_muted).wrap().grow(1.0).min_w(0.0);
     let head = row().w_full().gap(sizes::SPACE_3).items_center().child(logo).child(said);
     let ways = match tool_of_mod(service) {

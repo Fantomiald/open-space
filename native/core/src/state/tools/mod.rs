@@ -1,6 +1,7 @@
 //! The tools (MCP servers), as the server last told them: the `tools` of `src/state/sessions.ts`, and what the page of
 //! the tools reads from them (`src/state/tools.ts`).
 
+mod ask;
 mod shown;
 #[cfg(test)]
 mod tests;
@@ -8,6 +9,7 @@ mod tests;
 use super::Effects;
 use crate::protocol::{ForgeStatus, Message, ToolsState};
 
+pub use ask::{ToolAsk, tool_ask};
 pub use shown::{Github, GithubProblem, ShownTool, accounts_with, github_state, in_language, is_github, matches_tool, opens_for, shown_tools};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

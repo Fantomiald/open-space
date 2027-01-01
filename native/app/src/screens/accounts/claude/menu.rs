@@ -131,7 +131,11 @@ pub fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let stops = sheet.stops;
     let close_from_keys = |app: &mut Snowkite, tx: &mut Tx| leave(app, true, tx);
     let mut panel = surface(theme).key(sheet.key.clone()).role("menu").label(sheet.name).w(sheet.width).max_w(cx.window_width() - 16.0);
-    panel = if header { panel.anchored_fit(trigger.clone(), Side::Right, Align::End, 8.0) } else { panel.anchored_fit(trigger.clone(), Side::Bottom, Align::End, 4.0) };
+    panel = if header {
+        panel.anchored_fit(trigger.clone(), Side::Right, Align::End, 8.0)
+    } else {
+        panel.anchored_fit(trigger.clone(), Side::Bottom, Align::End, crate::kit::over::GAP)
+    };
     panel = panel.anchored_round().focus_return(trigger.clone()).chain_on_escape(close_from_keys).transition(Transition::opacity());
     panel = panel.chain_on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| arrows(app, &stops, event, tx));
     panel = panel.child(sheet.body).child(outside(&trigger, &sheet.key));

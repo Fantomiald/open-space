@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { foldTag, isSavedTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, parseTags, withoutTag, type SavedTag } from '../../shared/tags.ts';
-import { sessionTagHues, tagHue } from '../design/tag-colors.ts';
+import { tagHue } from '../design/tag-colors.ts';
 import { t } from '../i18n/index.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { useSessions } from '../state/sessions.ts';
@@ -8,7 +8,7 @@ import { CheckIcon, CloseIcon, PencilIcon, PlusIcon, SparklesIcon, StarIcon, Tag
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 
-function TagPile({ tags, hues, onEdit, onRemove }: { tags: readonly string[]; hues: number[]; onEdit: (tag: string) => void; onRemove: (tag: string) => void }) {
+function TagPile({ tags, hues, onEdit, onRemove }: { tags: readonly string[]; hues: (number | undefined)[]; onEdit: (tag: string) => void; onRemove: (tag: string) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -19,7 +19,7 @@ function TagPile({ tags, hues, onEdit, onRemove }: { tags: readonly string[]; hu
   return (
     <span className="cp-tag-pile" ref={box} data-count={tags.length}>
       <button type="button" className="cp-tag-pile__button" aria-expanded={open} aria-haspopup="menu" aria-label={words.tagList} title={tags.join(', ')} onClick={() => setOpen(!open)}>
-        <span className="cp-tag-pile__dots" aria-hidden="true">{tags.map((tag, index) => <i key={tag} className="cp-tag-dot" data-hue={hues[index]} data-first={index === 0 || undefined} />)}</span>
+        <span className="cp-tag-pile__dots" aria-hidden="true">{tags.map((tag, index) => <i key={tag} className="cp-tag-dot" data-hue={hues[index] ?? 'none'} data-first={index === 0 || undefined} />)}</span>
         <span className="cp-tag-pile__rest">+{tags.length - 1}</span>
         <span className="cp-tag-pile__all">{tags.length}</span>
       </button>
@@ -28,7 +28,7 @@ function TagPile({ tags, hues, onEdit, onRemove }: { tags: readonly string[]; hu
           {tags.map((tag, index) => (
             <div key={tag} className="cp-tag-pile__row">
               <button type="button" role="menuitem" title={words.changeTag} onClick={() => { close(); onEdit(tag); }}>
-                <i className="cp-tag-dot" data-hue={hues[index]} aria-hidden="true" /><span>{tag}</span><PencilIcon />
+                <i className="cp-tag-dot" data-hue={hues[index] ?? 'none'} aria-hidden="true" /><span>{tag}</span><PencilIcon />
               </button>
               <button type="button" className="cp-icon-button" aria-label={words.removeTag(tag)} title={words.removeTag(tag)} onClick={() => onRemove(tag)}><CloseIcon /></button>
             </div>
@@ -101,7 +101,7 @@ function TagPicker({ tags, suggested, onChange, onClose }: { tags: readonly stri
     const box = (
       <button key={`${item.kind}-${item.name}`} type="button" role="menuitemcheckbox" aria-checked={checked} className="cp-tag-picker__item" data-active={item.kind !== 'session' && index === current ? true : undefined} data-kind={item.kind} onPointerMove={() => setActive(index)} onClick={() => pick(item)}>
         <span className="cp-tag-picker__check" aria-hidden="true" />
-        <i className="cp-tag-dot" data-hue={tagHue(item.name, saved)} aria-hidden="true" />
+        <i className="cp-tag-dot" data-hue={tagHue(item.name, saved) ?? 'none'} aria-hidden="true" />
         <span className="cp-tag-picker__name">{item.name}</span>
         {digit > 0 && digit <= 9 && !typed && <kbd className="cp-kbd">{digit}</kbd>}
         {item.kind === 'suggested' && index === current && <kbd className="cp-kbd">↵</kbd>}
@@ -173,7 +173,8 @@ export function TagEditor({ tags, onChange, id, suggested, onDropSuggested }: { 
     window.addEventListener(TAG_PICKER_EVENT, onOpen);
     return () => window.removeEventListener(TAG_PICKER_EVENT, onOpen);
   }, [id]);
-  const hues = sessionTagHues(tags, useSessions((s) => s.preferences.savedTags));
+  const savedTags = useSessions((s) => s.preferences.savedTags);
+  const hues = tags.map((tag) => tagHue(tag, savedTags));
   const words = t.session.detail;
   const field = (tag: string) => (
     <form className="cp-detail__edit" data-kind="tag" onSubmit={(e) => {
@@ -193,8 +194,8 @@ export function TagEditor({ tags, onChange, id, suggested, onDropSuggested }: { 
   return (
     <>
       {tags.map((tag, index) => (edited === tag ? <span key={tag} className="cp-detail__tag-edit">{field(tag)}</span> : (
-        <span key={tag} className="cp-tag" data-hue={hues[index]} data-removable="true">
-          <button type="button" className="cp-tag__text" title={words.changeTag} onClick={() => setEdited(tag)}><TagIcon />{tag}</button>
+        <span key={tag} className="cp-tag" data-hue={hues[index] ?? 'none'} data-removable="true">
+          <button type="button" className="cp-tag__text" title={words.changeTag} onClick={() => setEdited(tag)}>{tag}</button>
           <button type="button" className="cp-tag__remove" aria-label={words.removeTag(tag)} title={words.removeTag(tag)} onClick={() => onChange(withoutTag(tags, tag))}><CloseIcon /></button>
         </span>
       )))}

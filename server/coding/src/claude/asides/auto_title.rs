@@ -1,15 +1,12 @@
 //! The title of a session on another agent, from its first message: Claude Code titles its own sessions
-//! (generate_session_title), an agent has no such request, so Haiku is asked as for the automatic tags.
+//! (generate_session_title), an agent has no such request, so it is asked as for the automatic tags.
 
 use std::rc::Rc;
 
 use futures_util::future::LocalBoxFuture;
 use shared::lists::js;
 
-use crate::base::environment::Environment;
-use crate::claude::process::ClaudeBinary;
-
-use super::{ask_haiku, haiku_args, read_haiku_answer};
+use super::Writer;
 
 /// The title for a first message, or None when it has no subject or the call failed.
 pub type Titler = Rc<dyn Fn(&str) -> LocalBoxFuture<'static, Option<String>>>;
@@ -33,10 +30,10 @@ pub fn clean_title(answer: &str) -> Option<String> {
     (!title.is_empty() && title != NO_TITLE && short).then_some(title)
 }
 
-pub fn create_titler(binary: ClaudeBinary, environment: Environment) -> Titler {
+pub fn create_titler(writer: Writer) -> Titler {
     Rc::new(move |message| {
         let asked = format!("<message>\n{}\n</message>\n\nThe title of this conversation:", js::head(message, MAX_MESSAGE));
-        let answer = ask_haiku(&binary, &environment, haiku_args(SYSTEM_PROMPT, &asked, "haiku"));
-        Box::pin(async move { clean_title(&read_haiku_answer(&answer.await?)?) })
+        let answer = writer(SYSTEM_PROMPT, &asked);
+        Box::pin(async move { clean_title(&answer.await?) })
     })
 }

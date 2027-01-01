@@ -29,7 +29,7 @@ pub use accounts::{entry, signed_in};
 #[cfg(test)]
 use catalog::open_catalog;
 pub use catalog::{catalog, grid, recheck, search, start_catalog, step};
-pub use library::library;
+pub use library::{PROPOSED, is_there, library, propose};
 
 #[derive(Default)]
 pub struct Agents {

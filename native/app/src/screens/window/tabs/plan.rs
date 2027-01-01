@@ -12,18 +12,18 @@ use crate::screens::sessions;
 
 /// A tab shrinks to this before it goes behind the button that lists the others.
 const MIN_TAB: f64 = 88.0;
-pub const MAX_TAB: f64 = 184.0;
-const CHAR: f64 = 6.5;
+pub const MAX_TAB: f64 = 190.0;
+const CHAR: f64 = 7.0;
 const PADDING: f64 = 20.0;
-const CROSS: f64 = 16.0;
-const MARK: f64 = 20.0;
+const CROSS: f64 = 17.0;
+const MARK: f64 = 21.0;
 pub const GAP: f64 = 2.0;
 /// The button that lists the others, a state in it, and the gap before it.
 const MORE: f64 = 64.0;
 const MAX_SECTION: f64 = 140.0;
-const BUTTON: f64 = 34.0;
+const BUTTON: f64 = 30.0;
 const GROUP_GAP: f64 = 8.0;
-const GROUP_PADDING: f64 = 4.0;
+const GROUP_PADDING: f64 = 0.0;
 /// A tab being renamed: room to read what is typed.
 const RENAMING: f64 = 160.0;
 /// The tab of the session being asked for.
@@ -115,7 +115,8 @@ impl Plan {
     /// The bar of the window that shows `session`, `room` wide.
     pub fn of(app: &Snowkite, session: &str, adding: bool, room: f64) -> Self {
         let tabs = app.state.desk.tabs();
-        let current = (!adding).then(|| session.to_owned());
+        let covered = super::strip::in_strip(app) && app.state.desk.ui().sessions_covered();
+        let current = (!adding && !covered).then(|| session.to_owned());
         let alone = [session.to_owned()];
         let group = tabs.group_of(session).unwrap_or(&alone);
         let sections = app.state.tab_sections(group).into_iter().map(|section| Section {
@@ -126,7 +127,7 @@ impl Plan {
         });
         let renaming = app.tab_bar.rename.as_ref().map(|named| named.0.clone());
         let mut plan = Self { sections: sections.collect(), order: vec![], hidden: vec![], current, renaming };
-        let beside = BUTTON * if closed(app).is_empty() { 1.0 } else { 2.0 } + if adding { NEW_TAB } else { 0.0 };
+        let beside = BUTTON * if closed(app).is_empty() { 1.0 } else { 2.0 } + if adding { NEW_TAB } else { 0.0 } + super::strip::pages_width(app);
         let first = plan.fitting(room - beside, group.len(), &app.state.desk.tabs().visited, |_| true);
         let fit = plan.fitting(room - beside, group.len(), &app.state.desk.tabs().visited, |section| section.folded || section.tabs.iter().any(|tab| first.contains(&tab.id)));
         (plan.order, plan.hidden) = plan.laid_out().map(|tab| tab.id.clone()).partition(|id| fit.contains(id));

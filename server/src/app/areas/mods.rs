@@ -9,6 +9,7 @@ use shared::accounts::mods::tool_of_mod;
 use shared::types::{ClientMessage, Forge, Hello, Language, ModInfo, OwnMessage, Record, Secret, SessionOptions, SessionState, SpawnedPolicy, VaultScope, WorkFailure, WorkItem};
 use tokio::task::spawn_local;
 
+use super::sessions::usual_agent;
 use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
 use crate::automation::watch::session_agent::from_automation;
@@ -244,7 +245,8 @@ impl Mods {
             ModKind::Window => (words.request)(request),
             ModKind::Banner => (words.banner)(request),
         };
-        match app.sessions.start_session(options(made.folder.clone(), asked), started).await {
+        let options = SessionOptions { provider: Some(usual_agent(&self.hub, &app)), ..options(made.folder.clone(), asked) };
+        match app.sessions.start_session(options, started).await {
             Ok((session, _)) => Ok((made, session.id)),
             Err(Refused::Said(why)) => Err(why),
             Err(Refused::TrustNeeded { cwd, code }) => Err((st().trust.entry)(&cwd, &format!("{code:?}"))),
@@ -269,7 +271,7 @@ impl Mods {
             run: by_run.and_then(|session| manager.run_of(session)),
             ..Started::default()
         };
-        match manager.create(options(found.folder, words), started).await {
+        match manager.create(SessionOptions { provider: Some(usual_agent(&self.hub, &app)), ..options(found.folder, words) }, started).await {
             Ok(session) => Ok(Some(session.id)),
             Err(Refused::TrustNeeded { cwd, .. }) => Err((st().triggers.trust_needed)(&cwd)),
             Err(Refused::Said(why)) => Err(why),

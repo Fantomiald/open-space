@@ -90,8 +90,8 @@ pub trait PanelDeps {
     }
     /// links a pull request to the session
     fn link<'a>(&'a self, session_id: &'a str, url: &'a str) -> LocalBoxFuture<'a, Result<(), String>>;
-    /// a small model's answer; None when it cannot be had
-    fn write<'a>(&'a self, system: String, message: String) -> LocalBoxFuture<'a, Option<String>>;
+    /// the answer of a session's own agent; None when it cannot be had
+    fn write<'a>(&'a self, agent: &'a str, system: String, message: String) -> LocalBoxFuture<'a, Option<String>>;
     fn writing(&self) -> Writing;
     fn autopilot(&self) -> Option<Rc<autopilot::Autopilot>>;
     /// the page reads it again
@@ -656,7 +656,7 @@ impl GitPanel {
         if !rule.is_empty() {
             system = format!("{system}\nThe user's own rule, which wins over the rest: {rule}");
         }
-        let answer = self.deps.write(system, message).await;
+        let answer = self.deps.write(session.provider.as_deref().unwrap_or("claude"), system, message).await;
         let answer = answer.as_deref().map(unfenced).unwrap_or_default();
         if answer.is_empty() {
             return failed(words().failed);

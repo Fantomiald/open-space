@@ -57,7 +57,7 @@ A key given through Telegram is good for the session only. A request that only c
 
 ## Settings › Keys
 
-All the saved keys, each with its name, a scope chip (Everywhere, the project's name, the trigger's or the mod's), where it is used (projects and automatons) and its last use (in amber after 30 days). You can replace or delete a key. Filters: All, Everywhere, This project (the project of the session shown). **Add a key** saves one for everywhere or for a project. A line at the bottom says how keys are stored. On a narrow window the list becomes cards.
+All the saved keys, each with its name, a scope chip (Everywhere, the project's name, the trigger's or the mod's), where it is used (projects and automations) and its last use (in amber after 30 days). You can replace or delete a key. Filters: All, Everywhere, This project (the project of the session shown). **Add a key** saves one for everywhere or for a project. A line at the bottom says how keys are stored. On a narrow window the list becomes cards.
 
 ## `os-secret`
 

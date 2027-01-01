@@ -33,6 +33,7 @@ struct World {
     reaches: bool,
     answer: Option<String>,
     asked: Vec<(String, String)>,
+    writers: Vec<String>,
     stale: Vec<String>,
 }
 
@@ -78,10 +79,11 @@ impl PanelDeps for Fake {
         }
         .boxed_local()
     }
-    fn write<'a>(&'a self, system: String, message: String) -> LocalBoxFuture<'a, Option<String>> {
+    fn write<'a>(&'a self, agent: &'a str, system: String, message: String) -> LocalBoxFuture<'a, Option<String>> {
         async move {
             let mut world = self.0.borrow_mut();
             world.asked.push((system, message));
+            world.writers.push(agent.to_owned());
             world.answer.clone()
         }
         .boxed_local()
@@ -289,6 +291,7 @@ async fn a_message_is_suggested_without_quotes_nor_fences_and_told_the_user_s_ru
     lab.world.borrow_mut().answer = Some("Title\n\n- what changes".to_owned());
     let pull = lab.act(GitAction::Suggest { root: lab.root.clone(), files: Vec::new(), r#for: SuggestFor::PullRequest }).await;
     assert_eq!((pull.title.as_deref(), pull.text.as_deref()), (Some("Title"), Some("- what changes")));
+    assert!(lab.world.borrow().writers.iter().all(|agent| agent == "claude"), "the session is on Claude");
 }
 
 #[tokio::test]

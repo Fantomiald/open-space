@@ -81,7 +81,7 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
 
 /// The bar of the tabs is in the place of its title.
 fn in_tabs(app: &Snowkite, shown: &Shown) -> bool {
-    app.state.desk.tabbed() && !shown.detached
+    tabs::in_window(app) && !shown.detached
 }
 
 fn tone_and_words(app: &Snowkite, shown: &Shown) -> (Color, String) {
@@ -456,7 +456,9 @@ fn controls(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
     let close = icon_button(format!("room-close-{id}"), if shown.detached { t().common.out.close } else { hides }, icons::close());
     let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
-    controls.child(menu_under(format!("room-more-{id}"), more, move |app| menu(app, &items))).children((!in_tabs || shown.several).then(|| close.build(theme)))
+    controls
+        .child(menu_under(format!("room-more-{id}"), more, move |app| menu(app, &items)))
+        .children((shown.detached || shown.several || !app.state.desk.tabbed()).then(|| close.build(theme)))
 }
 
 /// Stops a run, or lets it go on.

@@ -23,7 +23,7 @@ use crate::screens::shared::marks::{can, can_set, is_limited};
 use crate::theme::{Theme, sizes};
 use crate::{
     Snowkite,
-    screens::menus::{Beside, Item, MenuItems, context_menu_beside},
+    screens::menus::{Beside, Item, MenuItems, context_menu_beside, menu_beside},
 };
 
 /// A button of the rail: an icon, its name read out and shown beside it.
@@ -80,9 +80,9 @@ fn halo(color: Color) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.0, color, inset: false }
 }
 
-/// Buttons under a line.
+/// A group of buttons.
 pub(super) fn nav(name: &str, buttons: impl IntoIterator<Item = El>) -> El {
-    col().w_full().pt(12.0).items_center().gap(2.0).role("navigation").label(name.to_owned()).children(buttons)
+    col().w_full().items_center().gap(2.0).role("navigation").label(name.to_owned()).children(buttons)
 }
 
 /// What the Sessions button says of the sessions and Automatons of theirs.
@@ -194,7 +194,33 @@ pub(super) fn page_items(app: &Snowkite) -> Vec<Item> {
     rail_pages(app).into_iter().map(line).collect()
 }
 
-pub(super) fn page_icon(page: &RailPage) -> El {
+/// The pages that are not in the rail, to open them without putting them back.
+pub(super) fn hidden_items(app: &Snowkite) -> Vec<Item> {
+    let away = rail_pages(app).into_iter().filter(|each| hidden(app).contains(&each.page) && !is_open(app, &each.page));
+    let line = |Page { page, label }: Page| {
+        Item::new(label).key(format!("rail-open-{}", page.as_str())).icon(page_icon(&page)).on_select(move |app: &mut Snowkite, tx| {
+            leave_settings(app, tx);
+            open(app, &page, tx);
+        })
+    };
+    away.map(line).collect()
+}
+
+/// The menu of the rail, under its pages: what it does not show, and what to add to it.
+fn more(app: &Snowkite) -> Option<El> {
+    if is_small(app.rail.width.get() as f32) || shortcuts::menu(app).entries.is_empty() {
+        return None;
+    }
+    let c = &app.look.theme.colors;
+    let size = sizes::HEIGHT_LARGE;
+    let name = t().mods.rail_more;
+    let body = row().key("rail-more").size(size, size).center().radius(sizes::RADIUS_MD).hover_group().hover_fill(c.panel_selected).cursor(Cursor::Pointer);
+    let body = body.child(icons::sized(icons::more(), sizes::ICON_MD).color(c.text_muted).group_color(c.text));
+    let button = headless::Button::new(helped_beside(ring(body, &app.look.theme).help(name))).label(name).on_press(|_: &mut Snowkite, _: &mut Tx| {}).build();
+    Some(menu_beside("rail-more-of", "rail-more", button, shortcuts::menu))
+}
+
+pub fn page_icon(page: &RailPage) -> El {
     match page {
         RailPage::Pipelines => icons::pipeline(),
         RailPage::Automata => icons::automaton(),
@@ -289,7 +315,7 @@ fn pages(app: &Snowkite) -> El {
         let key = keys[at].clone();
         buttons.push(if hides { context_menu_beside(key, button, Beside::Always, move |_| hiding(page.clone(), label, beside.clone())) } else { button });
     }
-    nav(words.rooms, buttons)
+    nav(words.rooms, buttons.into_iter().chain(more(app))).pt(12.0)
 }
 
 fn home(app: &Snowkite) -> El {
@@ -321,23 +347,17 @@ fn signal(app: &Snowkite) -> Option<El> {
 }
 
 fn card(key: &str, app: &Snowkite) -> El {
-    let card = col().key(key.to_owned()).w_full().padding(5.0).gap(2.0).items_center().radius(sizes::RADIUS_LG);
+    let card = col().key(key.to_owned()).w_full().padding(4.0).gap(2.0).items_center().radius(sizes::RADIUS_LG);
     app.look.side(card, key)
 }
 
-/// The rail, 56 points wide and as tall as the window. `tools` (the search, the usage, the settings) are at its foot,
+/// The rail, 52 points wide and as tall as the window. `tools` (the search, the usage, the settings) are at its foot,
 /// always in sight: what is above scrolls when the window is too low.
 pub fn rail(app: &Snowkite, tools: Option<El>, cx: &mut Cx<Snowkite>) -> El {
     app.rail.width.set(f64::from(cx.window_width()));
-    let top = card("rail-top", app)
-        .min_h(0.0)
-        .shrink()
-        .scroll(ScrollSpec::default())
-        .children(signal(app))
-        .child(home(app))
-        .child(pages(app))
-        .children(mods::buttons(app))
-        .children(shortcuts::buttons(app));
+    let own: Vec<El> = mods::buttons(app).into_iter().chain(shortcuts::buttons(app)).collect();
+    let line = (!own.is_empty()).then(|| el().key("rail-line").w(20.0).h(1.0).my(6.0).shrink_by(0.0).fill(app.look.theme.colors.tint_3));
+    let top = card("rail-top", app).min_h(0.0).shrink().scroll(ScrollSpec::default()).children(signal(app)).child(home(app)).child(pages(app)).children(line).children(own);
     let mut rail = col().w(WIDTH).h_full().pl(sizes::GAP).py(sizes::GAP).gap(sizes::GAP).child(top).child(el().grow(1.0));
     rail = rail.children(tools.map(|tools| card("rail-foot", app).child(tools)));
     if shortcuts::menu(app).entries.is_empty() { rail.key("rail-void") } else { context_menu_beside("rail-void", rail, Beside::FromKeys, shortcuts::menu) }

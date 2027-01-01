@@ -511,6 +511,10 @@ fn the_news_show_once() {
         })
     });
     desk.frame();
+    // it is under the fold: the dialog keeps its height and scrolls
+    let [x, y, ..] = desk.rt.presented("news-action-memory").expect("its button").0;
+    desk.rt.wheel(x, y.min(400.0), -400.0);
+    (0..40).for_each(|_| desk.frame());
     desk.click("news-action-memory");
     let ui = desk.rt.state.state.desk.ui();
     assert!(!desk.shows("news-dialog") && ui.settings_open && ui.settings_section == SettingsSection::Memory);

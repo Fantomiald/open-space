@@ -2,7 +2,7 @@
 
 [Français](automations.fr.md) · [Guide index](README.md)
 
-A trigger starts a session on its own, at a set time (cron) or when another program calls its webhook. It can first run a [script](#scripts) that decides whether there is something to do, or run only a script. You manage triggers in the **Automata** panel, **Triggers** tab. It opens from the automaton in the room, or from **Settings > Automatons and connections**.
+A trigger starts a session on its own, at a set time (cron) or when another program calls its webhook. It can first run a [script](#scripts) that decides whether there is something to do, or run only a script. You manage triggers in the **Automations** page. It opens from the top bar, or from **Settings > Automations and connections**.
 
 ## Creating a trigger
 
@@ -29,7 +29,7 @@ A trigger starts a session on its own, at a set time (cron) or when another prog
 | Time cap (min) | The run stops after this many minutes, with what it started. 1,440 at most. | no cap |
 | On | Off, the trigger no longer starts on its own. | on |
 
-You can have 50 triggers at most.
+You can have 200 triggers at most.
 
 Right-click a trigger, then **File in…**, to put it in a section of your own (Work, Home…), or drag it there. A right-click where the list is empty makes an empty section. The Pipelines page has the same sections, and each page only shows those it uses. Double-click a section's name to rename it, right-click it to move or delete it.
 
@@ -85,7 +85,7 @@ A run also needs a free [place](sessions.md#the-limit-on-active-sessions) among 
 The address above only answers this computer. For Jira, GitHub or another online service:
 
 1. Run a tunnel to the webhooks port. That port is `PORT + 1` (`4849` by default, `OFFICE_HOOKS_PORT` to change it) and only answers webhooks. For a quick try: `cloudflared tunnel --url http://localhost:4849`.
-2. Paste the public address the tunnel gives you in **Settings > Automatons and connections > Webhooks public address**. It must start with `https://`.
+2. Paste the public address the tunnel gives you in **Settings > Automations and connections > Webhooks public address**. It must start with `https://`.
 3. Copy the trigger's address again: it now starts with the public address.
 
 ## Running and testing

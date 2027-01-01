@@ -1,7 +1,3 @@
-.cp-app .cp-main[data-page='automata'] > .cp-main__content > .cp-addons { flex: 1; min-width: 0; min-height: 0; display: flex; }
-.cp-addons > .cp-sheet__scroll { flex: 1 1 0; min-width: 0; }
-.cp-addons .cp-sheet__actions > .cp-search-field { width: 14rem; }
-.cp-addons .cp-sheet > .cp-empty { padding-block: 3rem; }
 
 .cp-tool-logo { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md); background: var(--float-node); box-shadow: inset 0 0 0 1px var(--tint-2); color: var(--color-text-secondary); }
 .cp-tool-logo > .cp-tool-mark { width: 1.25rem; height: 1.25rem; }
@@ -22,41 +18,17 @@
   .cp-own-logo:not(:hover, :focus-within) .cp-own-logo__remove { opacity: 0; }
 }
 .cp-tool-mark { display: block; background: var(--mark) center / contain no-repeat; }
-.cp-tool-mark[data-mono] { background: var(--color-text); mask: var(--mark) center / contain no-repeat; }
+.cp-tool-mark[data-mono] { background: var(--mark-ink, var(--color-text)); mask: var(--mark) center / contain no-repeat; }
 :where(.cp-icon).cp-tool-mark { width: 1rem; height: 1rem; }
-.cp-icon.cp-tool-mark[data-mono] { background: currentColor; mask: var(--mark) center / contain no-repeat; }
+.cp-icon.cp-tool-mark[data-mono] { background: var(--mark-ink, currentColor); mask: var(--mark) center / contain no-repeat; }
 
-.cp-tools-map { container: none; display: flex; justify-content: center; margin-top: 1.75rem; padding-inline: 2.5rem; background: radial-gradient(circle, var(--tint-4) 1px, transparent 1.2px) center / 1.25rem 1.25rem, var(--float-block); }
-.cp-tools-map > svg { display: block; width: 100%; max-width: 45rem; overflow: visible; }
-.cp-tools-map foreignObject { overflow: visible; }
-.cp-tools-map__wire { fill: none; stroke: var(--tint-3); stroke-width: 1; stroke-dasharray: 3 4; }
-.cp-tools-map__wire[data-on] { stroke: var(--tint-4); stroke-dasharray: none; }
-.cp-tools-map__pulse { fill: none; stroke: color-mix(in srgb, var(--tone-work) 50%, rgb(var(--ink))); stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 14 200; stroke-dashoffset: 14; opacity: 0; }
-.cp-tools-map__node { display: block; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: var(--radius-md); background: var(--float-node); cursor: pointer; }
-.cp-tools-map__node > .cp-tool-logo { transition: box-shadow 140ms var(--easing); }
-.cp-tools-map__node:hover > .cp-tool-logo { box-shadow: inset 0 0 0 1px var(--tint-4); }
-.cp-tools-map__next { display: grid; place-items: center; border: 1px dashed var(--tint-4); background: var(--float-work); color: var(--color-text-muted); transition: color 140ms var(--easing); }
-.cp-tools-map__next:hover { color: var(--color-text); }
-.cp-tools-map__next > .cp-icon { width: 0.875rem; height: 0.875rem; }
-.cp-tools-map__hub { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: var(--radius-lg); background: var(--float-node); box-shadow: inset 0 0 0 1px var(--float-line); color: var(--color-text); }
-.cp-tools-map__hub > .cp-icon, .cp-tools-map__hub > svg { width: 1.75rem; height: 1.75rem; }
-.cp-tools-map__account { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md); background: var(--float-work); }
-.cp-app .cp-tools-map__account > .cp-account__badge { width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md); }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduced']) .cp-tools-map__pulse { animation: cp-tools-pulse 2.6s cubic-bezier(0.45, 0, 0.55, 1) 300ms 2; }
-  :root:not([data-motion='reduced']) .cp-addons > .cp-beside { animation: cp-addons-panel 260ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards; }
-}
-@keyframes cp-tools-pulse { 0% { stroke-dashoffset: 14; opacity: 0; } 10%, 80% { opacity: 0.9; } 100% { stroke-dashoffset: -100; opacity: 0; } }
-@keyframes cp-addons-panel { from { opacity: 0; transform: translateX(1rem); } }
-@container sheet (max-width: 27rem) { .cp-tools-map { display: none; } }
 
-.cp-tool-panel__who { display: flex; align-items: center; gap: 0.75rem; }
-.cp-tool-panel__who > div { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: var(--text-xs); line-height: 1.5; color: var(--color-text-muted); }
-.cp-tool-panel__who .cp-tile__state { justify-self: start; }
+.cp-tool-panel__first { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0.75rem; padding-top: 0.75rem; }
+.cp-tool-panel__first > * { max-width: 100%; }
+.cp-tool-panel__first > .cp-tool-panel__start { width: 100%; }
 .cp-tool-panel__about { margin: 0; font-size: var(--text-sm); line-height: 1.5; text-wrap: pretty; color: var(--color-text-secondary); }
 .cp-tool-panel__start { display: grid; gap: 0.625rem; }
-.cp-tool-panel__start > .cp-button:not([data-compact]) { width: 100%; justify-content: center; }
-.cp-tool-panel__start > .cp-button[data-compact] { justify-self: start; }
+.cp-tool-panel__start > .cp-button { justify-self: start; }
 
 .cp-tool-accounts { display: grid; margin: 0; padding: 0; list-style: none; }
 .cp-tool-accounts > li { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; }
@@ -85,17 +57,7 @@
 .cp-tool-asks button > .cp-icon:last-child { opacity: 0; transition: opacity 140ms var(--easing); }
 .cp-tool-asks button:is(:hover, :focus-visible) > .cp-icon:last-child { opacity: 1; }
 
-.cp-addons__describe { max-width: 40rem; margin-top: 1.25rem; }
-.cp-app[data-mode='focus'][data-view] .cp-addons__describe > .cp-teams__describe { position: relative; height: 2.75rem; padding: 0 0.4375rem 0 0.875rem; border: var(--border-width) solid var(--float-line); border-radius: var(--radius-lg); background: var(--float-field); transition: border-color 140ms var(--easing); }
-.cp-app[data-mode='focus'][data-view] .cp-addons__describe > .cp-teams__describe:focus-within { border-color: color-mix(in srgb, var(--color-accent) 60%, transparent); }
-.cp-app[data-mode='focus'][data-view] .cp-addons__describe > .cp-teams__describe > .cp-icon { color: var(--color-text-muted); }
-.cp-app[data-mode='focus'][data-view] .cp-addons__describe > .cp-teams__describe > input:is(input, :focus) { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; text-overflow: ellipsis; }
 
-.cp-mod-card { position: relative; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: var(--border-width) solid var(--float-edge); border-radius: var(--float-radius); background: var(--float-block); }
-.cp-mod-card__shot { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; border-bottom: var(--border-width) solid var(--tint-2); object-fit: cover; object-position: left top; user-select: none; }
-.cp-mod-card__caption { flex: 1; display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.75rem; }
-.cp-mod-card__caption small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.4; text-wrap: pretty; }
-.cp-mod-card__caption > .cp-icon-button { flex: none; margin-block: 0.375rem; }
 
 .cp-own-mod .cp-tile__text strong { display: flex; align-items: center; gap: 0.5rem; min-height: 1.125rem; }
 .cp-own-mod .cp-tile__text strong > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -104,12 +66,9 @@
 .cp-own-mod .cp-tile__text i { flex: none; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--tone-permission); }
 .cp-own-mod__actions { position: relative; flex: none; display: flex; align-items: center; margin: -0.25rem 0; }
 @media (hover: hover) {
-  .cp-own-mod:not(:hover, :focus-within, [data-open]) > .cp-own-mod__actions { display: none; }
+  .cp-own-mod:not(:hover, :focus-within, [data-open]) .cp-own-mod__actions { display: none; }
 }
 
-.cp-mod-form { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.cp-beside__fields > .cp-field { position: relative; padding: 0.875rem 1rem; }
-.cp-beside__fields > .cp-field + .cp-field::before { content: ''; position: absolute; inset: 0 1rem auto; height: 1px; background: var(--tint-2); }
 .cp-mod-form .cp-secrets__row { grid-template-columns: minmax(0, 1fr) auto; }
 .cp-mod-form .cp-secrets__row > :is(.cp-secrets__name, .cp-secrets__value) { grid-column: 1; }
 .cp-mod-form .cp-secrets__row > .cp-secrets__name:last-child, .cp-mod-form .cp-secrets__row:not(:has(> .cp-icon-button)) > * { grid-column: 1 / -1; }
@@ -193,12 +152,82 @@
   .cp-making { grid-template-columns: minmax(0, 1fr); }
   .cp-making__shot { height: 9rem; border-right: 0; border-bottom: var(--border-width) solid var(--tint-2); }
 }
-@container sheet (max-width: 27rem) {
-  .cp-addons .cp-sheet__head { grid-template-columns: minmax(0, 1fr); }
-  .cp-addons .cp-sheet__actions { grid-column: 1 / -1; order: 1; margin-top: 0.75rem; }
-  .cp-addons .cp-sheet__actions > .cp-search-field { flex: 1; width: auto; }
+
+/* what is at hand, under the field: what looks for it and sorts it, then it */
+.cp-mine { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; padding-top: 1.375rem; }
+:is(.cp-mine, .cp-wish) ~ .cp-group { padding-top: 2rem; }
+.cp-mine__bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.cp-mine__bar > .cp-search-field { flex: 0 1 20rem; }
+.cp-app .cp-mine__bar > .cp-search-field > input[type='search'][type='search'][type='search'] { height: 2rem; border: var(--border-width) solid var(--tint-2); background: var(--float-block); }
+.cp-mine__bar > select { flex: none; width: 9rem; }
+.cp-mine + .cp-empty, .cp-wish + .cp-empty { padding-block: 3rem; }
+
+/* a card that shows what it gives: a mod to install, a dashboard */
+.cp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+@container sheet (max-width: 35rem) { .cp-cards { grid-template-columns: minmax(0, 1fr); } }
+.cp-show { position: relative; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; padding: 0.4375rem; border: var(--border-width) solid var(--float-edge); border-radius: var(--float-radius); background: var(--float-block); transition: border-color 140ms var(--easing); }
+.cp-show:is(:hover, [data-open]) { border-color: var(--tint-4); }
+.cp-show__picture { position: relative; height: 10.5rem; overflow: hidden; border-radius: var(--radius-md); background: var(--float-work-fill); pointer-events: none; }
+.cp-show__caption { flex: 1; display: flex; align-items: center; gap: 0.75rem; min-height: 2.25rem; padding: 0.6875rem 0.5rem 0.4375rem; }
+.cp-show__caption .cp-icon-button { position: relative; flex: none; }
+.cp-show__caption > .cp-tile__state > .cp-icon { width: 1rem; height: 1rem; margin-left: 0.25rem; color: var(--color-text-secondary); }
+.cp-picture { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; user-select: none; }
+.cp-show__picture .cp-picture { mask: linear-gradient(#000 84%, transparent); }
+.cp-picture-lost { display: grid; place-items: center; height: 100%; color: var(--color-text-faint); }
+.cp-picture-lost > .cp-icon { width: 1.5rem; height: 1.5rem; }
+
+.cp-plan__tile { position: absolute; left: var(--x); top: var(--y); box-sizing: border-box; width: var(--w); height: var(--h); padding: 0.15625rem; }
+.cp-show__picture.cp-plan { height: 11.875rem; border: 0.15625rem solid transparent; }
+.cp-plan__tile > span { display: block; box-sizing: border-box; height: 100%; overflow: hidden; border: var(--border-width) solid var(--tint-2); border-radius: var(--radius-sm); background: var(--float-work-fill); }
+
+/* the tools at hand, one under the other */
+.cp-tool-row { position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 0.75rem; min-height: 3.75rem; padding: 0.6875rem 0.875rem; }
+.cp-tool-row + .cp-tool-row::before { content: ''; position: absolute; inset: 0 0 auto; height: 1px; background: var(--tint-2); }
+.cp-tool-row:is(:hover, [data-open]) { background: var(--tint-1); }
+:is(.cp-tool-row, .cp-tile:not(.cp-own-mod)) > .cp-tool-logo { width: 2rem; height: 2rem; }
+.cp-tool-row[data-off] > :is(.cp-tool-logo, .cp-tile__text) { opacity: 0.5; }
+.cp-tool-row > .cp-switch { position: relative; flex: none; }
+:is(.cp-tool-row, .cp-tile:not(.cp-own-mod)) > .cp-tool-logo > .cp-tool-mark { width: 1.125rem; height: 1.125rem; }
+:is(.cp-tool-row, .cp-tile:not(.cp-own-mod)) > .cp-tool-logo > .cp-tool-mark[data-wide] { width: 1.5rem; }
+.cp-tool-row > .cp-button { position: relative; flex: none; }
+
+/* what fills a panel and is sent from its head */
+.cp-mod-form { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.cp-mod-form__fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.cp-mod-form > .cp-form { align-content: start; padding-top: 1.25rem; }
+.cp-mod-form__tabs { flex: none; padding: 1rem 1.25rem 0; }
+.cp-mod-form__tabs [data-warn]::after { content: ''; display: inline-block; width: 0.375rem; height: 0.375rem; margin-left: 0.375rem; border-radius: 50%; background: var(--tone-error); vertical-align: middle; }
+.cp-mod-form__wanted { box-sizing: border-box; width: 100%; min-height: 8rem; resize: vertical; }
+@media (hover: hover) {
+  .cp-tile:not(:hover, :focus-within, [data-open]) > .cp-tile__add { opacity: 0; }
 }
-@media (max-width: 60rem) {
-  .cp-addons[data-panel] > .cp-sheet__scroll { display: none; }
-  .cp-addons > .cp-beside { flex: 1; width: auto; border-left: 0; }
+.cp-show .cp-tile__text strong { display: flex; align-items: center; gap: 0.4375rem; }
+.cp-show .cp-tile__text strong > .cp-icon { flex: none; width: 1rem; height: 1rem; color: var(--color-text-secondary); }
+.cp-own-mod__held { display: flex; align-items: center; gap: 0.3125rem; }
+.cp-own-mod__held > .cp-icon { flex: none; width: 0.8125rem; height: 0.8125rem; }
+.cp-own-mod__held > .cp-icon:first-of-type { margin-left: 0.25rem; }
+
+/* the tools plugged into Snowkite, and who uses them */
+.cp-tools-map { container: none; display: flex; justify-content: center; margin-top: 1.25rem; padding-inline: 2.5rem; background: radial-gradient(circle, var(--tint-4) 1px, transparent 1.2px) center / 1.25rem 1.25rem, var(--float-block); }
+.cp-tools-map > svg { display: block; width: 100%; max-width: 45rem; overflow: visible; }
+.cp-tools-map foreignObject { overflow: visible; }
+.cp-tools-map__wire { fill: none; stroke: var(--tint-4); stroke-width: 1; stroke-dasharray: 3 4; }
+.cp-tools-map__wire[data-on] { stroke-dasharray: none; }
+.cp-tools-map__pulse { fill: none; stroke: color-mix(in srgb, var(--tone-work) 50%, rgb(var(--ink))); stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 14 200; stroke-dashoffset: 14; opacity: 0; }
+.cp-tools-map__node { box-sizing: border-box; display: block; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: var(--radius-md); background: var(--float-node); cursor: pointer; }
+.cp-tools-map__node > .cp-tool-logo { transition: box-shadow 140ms var(--easing); }
+.cp-tools-map__node:hover > .cp-tool-logo { box-shadow: inset 0 0 0 1px var(--tint-4); }
+.cp-tools-map__node[data-proposed]:not(:hover, :focus-visible) > .cp-tool-logo > .cp-tool-mark { opacity: 0.55; }
+.cp-tools-map__next { display: grid; place-items: center; border: 1px dashed var(--tint-4); background: var(--float-work); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-muted); transition: color 140ms var(--easing); }
+button.cp-tools-map__next:hover { color: var(--color-text); }
+span.cp-tools-map__next { cursor: default; }
+.cp-tools-map__next > .cp-icon { width: 0.875rem; height: 0.875rem; }
+.cp-tools-map__hub { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: var(--radius-lg); background: var(--float-node); box-shadow: inset 0 0 0 1px var(--float-line); color: var(--color-text); }
+.cp-tools-map__hub > .cp-icon, .cp-tools-map__hub > svg { width: 1.75rem; height: 1.75rem; }
+.cp-tools-map__account { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md); background: var(--float-work); }
+.cp-app .cp-tools-map__account > .cp-account__badge { width: 2.5rem; height: 2.5rem; border-radius: var(--radius-md); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced']) .cp-tools-map__pulse { animation: cp-tools-pulse 2.6s cubic-bezier(0.45, 0, 0.55, 1) 300ms 2; }
 }
+@keyframes cp-tools-pulse { 0% { stroke-dashoffset: 14; opacity: 0; } 10%, 80% { opacity: 0.9; } 100% { stroke-dashoffset: -100; opacity: 0; } }
+@container sheet (max-width: 40rem) { .cp-tools-map { display: none; } }

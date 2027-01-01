@@ -565,6 +565,28 @@ fn a_page_is_hidden_by_its_menu_and_shown_again_by_the_one_of_the_rail() {
 }
 
 #[test]
+fn the_dots_under_the_pages_open_the_menu_of_the_rail_and_the_pages_it_hides() {
+    let mut bench = Bench::new(pinned());
+    bench.click("rail-more");
+    assert!(bench.there("rail-pages") && bench.there("rail-add"));
+    assert!(!bench.there("rail-open-tools"), "it is in the rail");
+    bench.key(Key::Escape);
+    told(&mut bench, &json!({ "railHidden": ["tools"] }));
+    bench.click("rail-more");
+    bench.click("rail-open-tools");
+    assert_eq!(bench.rt.state.state.desk.ui().addons, Some(AddonsPage::Tools));
+    assert!(bench.said().iter().all(|message| message["t"] != "preferences"), "it stays hidden");
+}
+
+#[test]
+fn a_line_parts_the_pages_from_what_is_the_users_own() {
+    let bench = Bench::new(pinned());
+    let y = |key: &str| bench.at(key).1;
+    assert!(y("rail-dashboards") < y("rail-more") && y("rail-more") < y("rail-line") && y("rail-line") < y("rail-mod-clock-tab"));
+    assert!(!Bench::new(json!({})).there("rail-line"), "nothing to part");
+}
+
+#[test]
 fn a_page_hidden_while_it_is_open_stays_until_it_is_left() {
     let mut bench = Bench::new(pinned());
     bench.click("rail-dashboards");

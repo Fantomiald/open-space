@@ -1,4 +1,4 @@
-//! A tag for a new session, from its first message (Preferences.autoTag): one or two words, asked of Haiku. Checked with
+//! A tag for a new session, from its first message (Preferences.autoTag): one or two words. On Haiku, checked with
 //! 2.1.309: about 4 s and less than a cent per tag, through the user's own Claude Code login.
 
 use std::rc::Rc;
@@ -10,11 +10,9 @@ use shared::lists::js;
 use shared::lists::tags::{MAX_TAG, fold_tag};
 use shared::types::SavedTag;
 
-use crate::base::environment::Environment;
 use crate::base::json;
-use crate::claude::process::ClaudeBinary;
 
-use super::{ask_haiku, haiku_args, read_haiku_answer};
+use super::Writer;
 
 /// The tag for a first message, its user's rule (empty for none) and saved tags, or None when it has no subject yet or
 /// the call failed.
@@ -53,8 +51,8 @@ pub fn tag_prompt(rule: &str, choices: &[SavedTag]) -> String {
     prompt
 }
 
-pub fn build_tag_args(message: &str, rule: &str, choices: &[SavedTag]) -> Vec<String> {
-    haiku_args(&tag_prompt(rule, choices), &format!("Request:\n{}", js::head(message, MAX_MESSAGE)), "haiku")
+pub fn tag_request(message: &str) -> String {
+    format!("Request:\n{}", js::head(message, MAX_MESSAGE))
 }
 
 /// The words of `text`, its punctuation taken for spaces.
@@ -81,16 +79,15 @@ pub fn clean_tag(answer: &str, keep_case: bool) -> Option<String> {
     Some(js::trim(&tag).to_owned()).filter(|tag| !tag.is_empty())
 }
 
-/// The answer in the output of `claude -p --output-format json`.
-pub fn read_tag_output(output: &str, keep_case: bool, choices: &[SavedTag]) -> Option<String> {
-    let answer = read_haiku_answer(output)?;
-    chosen_tag(&answer, choices).or_else(|| clean_tag(&answer, keep_case))
+/// The tag an answer gives: the user's own it names, else a new one.
+pub fn read_tag(answer: &str, keep_case: bool, choices: &[SavedTag]) -> Option<String> {
+    chosen_tag(answer, choices).or_else(|| clean_tag(answer, keep_case))
 }
 
-pub fn create_tagger(binary: ClaudeBinary, environment: Environment) -> Tagger {
+pub fn create_tagger(writer: Writer) -> Tagger {
     Rc::new(move |message, rule, choices| {
-        let answer = ask_haiku(&binary, &environment, build_tag_args(message, rule, choices));
+        let answer = writer(&tag_prompt(rule, choices), &tag_request(message));
         let (keep_case, choices) = (!rule.is_empty(), choices.to_vec());
-        Box::pin(async move { read_tag_output(&answer.await?, keep_case, &choices) })
+        Box::pin(async move { read_tag(&answer.await?, keep_case, &choices) })
     })
 }

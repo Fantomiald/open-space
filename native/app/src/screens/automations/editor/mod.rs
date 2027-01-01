@@ -1,5 +1,5 @@
 //! The editor of an automation (`src/command/AutomataDialog.tsx`): when it starts, what it starts, what that may do, and
-//! what became of its versions. The board opens it in its own place ([`board::editing`]) and closes it ([`board::edit`]).
+//! what became of its versions. It is in the panel of the board, which opens it ([`board::editing`]) and closes it ([`board::edit`]).
 //!
 //! An automation that exists saves itself, a new one is created by its button. What could not be saved is kept with its
 //! reason, under the automation it is of, until it can be or until the user gives it up.
@@ -33,7 +33,6 @@ pub use keys::broken_links;
 
 use draft::{Draft, NEW};
 use fields::Text;
-use view::Section;
 
 /// How often the ages and the next starts are worked out again, in milliseconds.
 const EVERY: i64 = 30_000;
@@ -52,8 +51,6 @@ struct Ui {
     body: TextEdit,
     /// the list that is open
     select: Option<&'static str>,
-    /// the part being read
-    at: Section,
     /// a cron of one's own was picked
     custom: bool,
     removing: bool,
@@ -97,6 +94,11 @@ pub struct Editor {
 }
 
 impl Editor {
+    /// A list is open in it: Escape closes that one first.
+    pub fn is_choosing(&self) -> bool {
+        self.ui.select.is_some()
+    }
+
     fn draft(&self) -> Option<&Draft> {
         self.drafts.get(self.on.as_ref()?)
     }
@@ -180,6 +182,16 @@ fn create(app: &mut Snowkite, tx: &mut Tx) {
             draft.problem = Some(t().settings.no_server.to_owned());
         }
     });
+    if app.editor.draft().is_some_and(|draft| draft.problem.is_some()) {
+        show_problem(tx);
+    }
+}
+
+/// What is wrong is said at the top, wherever the panel was scrolled to.
+fn show_problem(tx: &mut Tx) {
+    for body in ["auto-settings-body", "auto-advanced-body"] {
+        tx.scroll_to_instant(body, 0.0, 0.0);
+    }
 }
 
 /// Tries the webhook with the body typed, on what is written here.
@@ -224,14 +236,15 @@ fn follow(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if let Some(before) = app.editor.on.take() {
         left(app, &before, tx);
     }
-    let (Some(key), Some(Editing { id, test })) = (key, editing) else {
+    let (Some(key), Some(Editing { id, test, from })) = (key, editing) else {
         app.editor.ui = Ui::default();
         return true;
     };
-    if !app.editor.drafts.contains_key(&key) {
+    // a template takes the place of what was begun
+    if from.is_some() || !app.editor.drafts.contains_key(&key) {
         let draft = match &id {
             Some(id) => Draft::of(&app.state.teams, id),
-            None => Some(Draft::blank(&app.state)),
+            None => Some(Draft::blank(&app.state, from)),
         };
         let Some(draft) = draft else { return false };
         app.editor.drafts.insert(key.clone(), draft);
@@ -263,6 +276,9 @@ fn told(app: &mut Snowkite, tx: &mut Tx) {
         }
         if error {
             draft.refused();
+            if shown {
+                show_problem(tx);
+            }
         }
         match (draft.created(&app.state.teams), draft.follow(&app.state.teams)) {
             // it was created as it was asked: what was changed since stays in a new one
@@ -275,8 +291,8 @@ fn told(app: &mut Snowkite, tx: &mut Tx) {
             }
             (None, Some(lost)) => {
                 if shown && let Some(draft) = app.editor.drafts.get(&key) {
-                    let Ui { at, tries, keys, picking, body, .. } = std::mem::take(&mut app.editor.ui);
-                    app.editor.ui = Ui { at, tries, keys, picking, body, roles_at: Some(tx.clock()), ..Ui::of(&draft.input) };
+                    let Ui { tries, keys, picking, body, .. } = std::mem::take(&mut app.editor.ui);
+                    app.editor.ui = Ui { tries, keys, picking, body, roles_at: Some(tx.clock()), ..Ui::of(&draft.input) };
                 }
                 if lost {
                     unsaved(app, &name, tx);

@@ -137,15 +137,13 @@ fn faces(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .items_start()
         .child(session_face("face", "QA", &[], MarkSize::Md, false, Some("Quality"), theme))
         .child(session_face("script", "anything", &[], MarkSize::Sm, true, Some("Run"), theme))
-        .child(status_pin("working", Some(Status::Working), false, None, false, theme))
-        .child(status_pin("waiting", Some(Status::Permission), false, None, true, theme))
-        .child(status_pin("resting", None, true, None, false, theme))
-        .child(session_pin("session-pin", session, &seen, false, None, true, theme))
+        .child(status_pin("working", Some(Status::Working), false, None, theme))
+        .child(status_pin("waiting", Some(Status::Permission), false, None, theme))
+        .child(status_pin("resting", None, true, None, theme))
+        .child(session_pin("session-pin", session, &seen, false, None, theme))
         .child(row().key("title-row").w(220.0).child(title))
         .child(tag_chips("tags", &tags, true, &[], theme))
-        .children(tag_dots("dots", &["one".to_owned(), "two".into(), "three".into(), "four".into(), "five".into()], Some("other"), &[], theme))
-        .children(tag_dots("suggested", &[], Some("maybe"), &[], theme))
-        .children(tag_dots("none", &[], Some(""), &[], theme))
+        .child(suggested_chip("suggested", "maybe", theme))
         .child(snippet("snippet", "A😀foundZ", 3, 5, sizes::BODY, theme.colors.text, theme))
 }
 
@@ -175,11 +173,11 @@ fn an_agent_is_lit_as_its_name_says_and_a_script_keeps_its_icon() {
 }
 
 #[test]
-fn a_status_alone_is_an_icon_with_its_words() {
+fn a_status_alone_is_a_mark_with_its_words() {
     let bench = Bench::of(Desk::default(), |_, _| {
         let theme = Theme::default();
         let all = [Status::Working, Status::Compacting, Status::Paused, Status::Permission, Status::Question, Status::Finished, Status::Error];
-        row().children(all.into_iter().enumerate().map(|(at, status)| status_mark(&format!("mark-{at}"), status, &format!("state {at}"), &theme)))
+        row().children(all.into_iter().enumerate().map(|(at, status)| status_mark(&format!("mark-{at}"), Some(status), &format!("state {at}"), &theme)))
     });
     for at in 0..7 {
         bench.heard("image", &format!("state {at}"));
@@ -208,8 +206,8 @@ fn status_marks_say_working_waiting_and_resting() {
     bench.heard("image", t().session.states.attention.permission);
     bench.heard("image", t().composer.composer.resting);
     bench.heard("image", t().session.states.work);
-    assert_eq!(bench.element("waiting").rect[2], 36.0);
-    assert_eq!(bench.element("working").rect[2], 20.0);
+    assert_eq!(bench.element("waiting").rect[2..], [16.0, 20.0]);
+    assert_eq!(bench.element("working").rect[2..], [16.0, 20.0]);
 }
 
 #[test]
@@ -231,14 +229,9 @@ fn short_tags_say_how_many_are_left_out() {
 }
 
 #[test]
-fn tags_are_four_dots_at_most_and_a_suggested_one_a_ring() {
+fn a_suggested_tag_is_asked() {
     let bench = Bench::sized(Desk { session: session(), ..Desk::default() }, (220.0, 800.0), faces);
-    bench.heard("image", "one, two, three, four, five");
     bench.heard("image", "maybe ?");
-    assert!(bench.find("dots-3").is_some() && bench.find("dots-4").is_none());
-    assert!(bench.find("none").is_none(), "no tag and none suggested");
-    let (full, ring) = (bench.element("dots-0"), bench.element("suggested-0"));
-    assert!(full.fill.a > 0.9 && full.rect[2] == 6.0 && ring.fill.a < 0.1 && ring.border_color.is_some());
 }
 
 #[test]

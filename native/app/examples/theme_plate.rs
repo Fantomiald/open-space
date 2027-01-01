@@ -180,7 +180,7 @@ mod plate {
             .child(el().size(8.0, 16.0).fill(Color::srgb(shell.cursor)));
         col()
             .gap(10.0)
-            .child(dots((0..tags::COLORS.len()).map(|hue| theme.tag_dot(hue)).collect()))
+            .child(dots((0..tags::COLORS.len()).map(|hue| theme.tag_swatch(hue)).collect()))
             .child(dots(theme.series().into_iter().chain([c.series_others, c.heat_0, c.heat_1, c.heat_2, c.heat_3, c.heat_4]).collect()))
             .child(screen)
     }

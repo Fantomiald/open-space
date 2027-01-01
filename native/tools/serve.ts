@@ -45,6 +45,38 @@ const MOD_PAGE = `<!doctype html>
 </script>
 `;
 
+const SALES_PAGE = `<!doctype html>
+<meta charset="utf-8">
+<title>Sales</title>
+<link rel="stylesheet" href="/mod-kit/kit.css">
+<script src="/mod-kit/kit.js"></script>
+<os-stats>
+  <os-stat label="This week" value="1,284 €" delta="+18 %" tone="good"></os-stat>
+  <os-stat label="Orders" value="46" delta="+6" tone="good"></os-stat>
+  <os-stat label="Refunds" value="2" delta="+1" tone="bad"></os-stat>
+</os-stats>
+<os-section title="By shop"><os-line id="sales" unit="€" legend></os-line></os-section>
+<script>
+  const day = (n) => new Date(Date.UTC(2026, 11, 19 + n)).toISOString().slice(0, 10);
+  const line = (name, values) => ({ name, points: values.map((value, n) => ({ date: day(n), value })) });
+  document.getElementById('sales').series = [line('Shop', [92, 110, 104, 131, 128, 156, 149, 171, 188, 204]), line('Mobile', [61, 58, 72, 70, 83, 79, 96, 101, 98, 117])];
+</script>
+`;
+
+/** Mods as a user has them: one of their own, two of the catalogue. */
+function madeMods(office: string) {
+  const own = path.join(office, 'mods', 'sales');
+  mkdirSync(own, { recursive: true });
+  writeFileSync(path.join(own, 'mod.json'), JSON.stringify({ name: 'Sales', description: 'What the shops sold this week', icon: 'trend', width: 608, height: 420, refresh: 300 }));
+  writeFileSync(path.join(own, 'index.html'), SALES_PAGE);
+  for (const entry of ['costs', 'kanban']) {
+    const folder = path.join(office, 'mods', entry);
+    cpSync(path.join(import.meta.dirname, '..', '..', 'public', 'mod-catalog', entry), folder, { recursive: true, filter: (from) => !from.endsWith('.webp') });
+    const manifest = JSON.parse(readFileSync(path.join(folder, 'mod.json'), 'utf8')) as { version: number; name: { en: string }; description: { en: string } };
+    writeFileSync(path.join(folder, 'mod.json'), JSON.stringify({ ...manifest, name: manifest.name.en, description: manifest.description.en, catalog: { id: entry, version: manifest.version } }));
+  }
+}
+
 /** A pipeline with every kind of link and card, and a run of it, beside the flat one of the benchmark's data. */
 function release(office: string) {
   const file = path.join(office, 'teams.json');
@@ -105,10 +137,11 @@ try {
   mkdirSync(mod, { recursive: true });
   writeFileSync(path.join(mod, 'mod.json'), JSON.stringify({ name: 'Demo', description: 'Says what the window gave it', icon: 'chart', width: 320, height: 400 }));
   writeFileSync(path.join(mod, 'index.html'), MOD_PAGE);
+  madeMods(data.office);
   release(data.office);
   brought(data.office, data.open[0]);
   const server = await startServer(here, path.join(import.meta.dirname, '..', '..'), data, '20', program);
-  console.log(`A throwaway Snowkite with ${count} made up sessions, two pipelines and two mods is running. Ctrl+C removes it.
+  console.log(`A throwaway Snowkite with ${count} made up sessions, two pipelines and five mods is running. Ctrl+C removes it.
 
 Its data is under ${here.root}. In another terminal, from the root of the repository:
 

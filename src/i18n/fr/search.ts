@@ -32,7 +32,7 @@ export const search = {
     tools: 'Outils',
     mods: 'Mods',
     pipelines: 'Pipelines',
-    dashboards: 'Dashboards',
+    dashboards: 'Tableaux de bord',
     settings: 'Ouvrir les réglages',
     usage: 'Usage et coûts',
     rewind: 'Récap de la semaine',

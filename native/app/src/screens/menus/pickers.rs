@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use rune::{Align, Cx, El, Key, KeyEvent, Side, TextEdit, TextStyle, Tx, col, el, row, text};
 use rune_kit::{PopupItem, PopupList, TextInput};
-use snowkite_core::help::format::{folder_name, home_relative, is_absolute_folder, split_path, without_trailing_separator};
+use snowkite_core::help::format::{folder_name, home_relative, is_absolute_folder, short_path, split_path, without_trailing_separator};
 use snowkite_core::protocol::{FolderRepo, LibraryAgent, StartPoints, Team};
 use snowkite_core::state::list::folders::match_folders;
 use snowkite_core::state::list::starts::{StartFrom, StartKind, start_groups};
@@ -910,7 +910,7 @@ pub fn folder_menu(
     button
         .tone(Tone::Quiet)
         .disabled(current.disabled)
-        .help(current.title.unwrap_or_else(|| cwd.clone()))
+        .help(current.title.unwrap_or_else(|| short_path(&cwd)))
         .on_press(move |app: &mut Snowkite, tx: &mut Tx| show(app, tx, toggle.clone(), open.clone(), true))
         .build(&app.look.theme)
         .label(format!("{}: {cwd}", t().composer.folder_picker.label))

@@ -131,7 +131,8 @@ impl SessionManager {
         let provider = self.start_provider(&options, &started, restricted);
         // without Claude Code only an agent can run a session
         if self.deps.spawn_process().is_none() && provider.is_none() && started.provider.is_none() {
-            return Err(Refused::Said(st().sessions.claude_missing.to_owned()));
+            let said = &st().sessions;
+            return Err(Refused::Said(if options.provider.is_none() && self.deps.agents_ready().is_empty() { said.no_agent } else { said.claude_missing }.to_owned()));
         }
         let on_codex = options.resume_id.clone().filter(|_| options.provider.as_deref() == Some("codex"));
         if on_codex.is_some() && provider.is_none() {

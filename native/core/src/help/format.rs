@@ -343,6 +343,19 @@ pub fn without_trailing_separator(folder: &str) -> &str {
     if root || (!folder.is_empty() && folder.chars().all(is_separator)) { folder } else { folder.trim_end_matches(is_separator) }
 }
 
+/// The end of a path, enough to tell two folders of one name apart: "…/shop/api".
+pub fn short_path(path: &str) -> String {
+    const KEPT: usize = 2;
+    let whole = home_relative(path);
+    let separator = if whole.contains('\\') { '\\' } else { '/' };
+    let parts: Vec<&str> = whole.split(separator).filter(|part| !part.is_empty()).collect();
+    if parts.len() <= KEPT + 1 {
+        return whole;
+    }
+    let end = parts[parts.len() - KEPT..].join(&separator.to_string());
+    format!("…{separator}{end}")
+}
+
 /// Native full paths on Windows; familiar home-relative paths on Unix.
 pub fn home_relative(path: &str) -> String {
     let windows = drive(path).is_some_and(|rest| rest.starts_with(['/', '\\'])) || path.starts_with("\\\\") || path.starts_with("//");

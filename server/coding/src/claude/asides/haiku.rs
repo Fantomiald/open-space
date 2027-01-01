@@ -3,6 +3,7 @@
 
 use std::future::ready;
 use std::process::Stdio;
+use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::future::LocalBoxFuture;
@@ -17,6 +18,17 @@ use crate::base::process_tree::{self, Signal};
 use crate::claude::process::{ClaudeBinary, claude_command};
 
 const TIME_LIMIT: Duration = Duration::from_secs(30);
+
+/// What answers a short question, its instructions first, or None when it failed.
+pub type Writer = Rc<dyn Fn(&str, &str) -> LocalBoxFuture<'static, Option<String>>>;
+
+/// Haiku, for who works on Claude.
+pub fn claude_writer(binary: ClaudeBinary, environment: Environment) -> Writer {
+    Rc::new(move |system, message| {
+        let answer = ask_haiku(&binary, &environment, haiku_args(system, message, "haiku"));
+        Box::pin(async move { read_haiku_answer(&answer.await?) })
+    })
+}
 
 /// `model`: "haiku" but for what the user asked another one to write (Preferences.gitModel).
 pub fn haiku_args(system_prompt: &str, message: &str, model: &str) -> Vec<String> {

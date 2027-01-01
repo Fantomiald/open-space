@@ -3,13 +3,15 @@
 
 use rune::{Cursor, Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::platform::shortcut;
-use snowkite_core::protocol::{AccountInfo, ApiProvider, Effort, Finish, KoPolicy, LateAction, PermissionMode, PullRequestEvent, TeamInput, TeamMember, TeamRecruit, TeamWait};
+use snowkite_core::protocol::{
+    AccountInfo, ApiProvider, Effort, Finish, KoPolicy, LateAction, PermissionMode, PullRequestEvent, TeamInput, TeamLead, TeamMember, TeamRecruit, TeamWait, WorkerCli,
+};
 use snowkite_core::rules::providers::{Capability, provider_can};
 use snowkite_core::rules::scripts::{MAX_SCRIPT_KEYS, parse_script};
 use snowkite_core::rules::teams::{DEFAULT_RECRUITS, MAX_MEMBERS, MAX_RECRUITS, is_downstream, places_taken};
 use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::state::list::labels::{mode_label, models};
-use snowkite_core::state::teams::agents::{agent_of, run_options};
+use snowkite_core::state::teams::agents::{agent_name, agent_of, crew_agent, run_options, usual_agent};
 use snowkite_core::state::teams::edit;
 use snowkite_core::state::teams::graph::LEAD;
 use snowkite_core::words::t;
@@ -23,7 +25,7 @@ use crate::icons::marks::{MarkSize, agent_logo};
 use crate::kit::frames::{page_head, page_title};
 use crate::kit::{self, Button, Field, Opt, Tone, icon_button, sheet, switch};
 use crate::screens::menus::{Item, MenuItems, menu_under};
-use crate::screens::shared::marks::{agent_choices, agent_models, agent_select, offers_agents, team_face};
+use crate::screens::shared::marks::{agent_choices, agent_models, offers_agents, team_face};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -86,16 +88,30 @@ fn recruited(app: &mut Snowkite, id: &str, step: &str, act: impl FnOnce(Option<T
     change(app, id, next, None, tx);
 }
 
+/// A model belongs to its agent: one chosen while the default agent works names that agent too.
+fn named_with_model(team: &mut TeamInput, step: &str, agent: Option<WorkerCli>) {
+    let (model, provider) = match team.members.iter_mut().find(|member| member.id == step) {
+        Some(member) => (&member.model, &mut member.provider),
+        None => (&team.lead.model, &mut team.lead.provider),
+    };
+    if !model.is_empty() && provider.is_none() {
+        *provider = agent;
+    }
+}
+
 fn toggled(models: &[String], model: &str) -> Vec<String> {
     let left: Vec<String> = models.iter().filter(|each| *each != model).cloned().collect();
     if left.len() < models.len() { left } else { [left, vec![model.to_owned()]].concat() }
 }
 
 fn typed(app: &mut Snowkite, id: &str, step: &str, what: Text, tx: &mut Tx) {
-    let next = on(app, id, |board, _| {
+    let next = on(app, id, |board, app| {
         let team = &board.draft.as_ref()?.input;
         let typing = board.ui.texts.get_mut(&what)?;
-        let next = what.write(team, step, &typing.edit.text);
+        let mut next = what.write(team, step, &typing.edit.text);
+        if what == Text::Model {
+            named_with_model(&mut next, step, crew_agent(&app.state.store, app.state.teams.agents(), team, step));
+        }
         typing.typed(what.loose(), &what.read(&next, step));
         (next != *team).then_some(next)
     });
@@ -501,8 +517,8 @@ impl Panel<'_> {
         let room = (MAX_MEMBERS as u64 + recruit.map_or(0, |recruit| recruit.max)).saturating_sub(places_taken(&self.team.members) as u64);
         let account = member.account.as_deref().and_then(|id| self.app.state.accounts.accounts().iter().find(|account| stored(account) == id));
         let mut models = model_names(account);
-        let usual: Vec<String> =
-            RECRUIT_MODELS.iter().filter(|model| member.provider.is_none() && models.iter().any(|(each, _)| each == *model)).map(|model| (*model).to_owned()).collect();
+        let on_claude = self.works_on(Some(member)).is_none();
+        let usual: Vec<String> = RECRUIT_MODELS.iter().filter(|model| on_claude && models.iter().any(|(each, _)| each == *model)).map(|model| (*model).to_owned()).collect();
         let first = TeamRecruit { max: DEFAULT_RECRUITS.min(room), models: usual, agent: agents.first().map(|agent| agent.agent.id.clone()) };
         let (id, step) = (self.id(), member.id.clone());
         let control = switch(format!("{}-recruit", key_of(self)), words.recruit, recruit.is_some())
@@ -521,7 +537,7 @@ impl Panel<'_> {
             recruited(app, &id, &step, |recruit| recruit.map(|recruit| TeamRecruit { max, ..recruit }), tx);
         });
         let mut whole = whole.child(self.labelled(words.recruit_most, most));
-        if member.provider.is_none() {
+        if on_claude {
             models.extend(recruit.models.iter().filter(|model| !models.iter().any(|(each, _)| each == *model)).map(|model| (model.clone(), model.clone())).collect::<Vec<_>>());
             let (id, step) = (self.id(), member.id.clone());
             let across = across(models.len());
@@ -601,24 +617,12 @@ impl Panel<'_> {
         let store = &self.app.state.store;
         let words = &t().teams.pipes;
         let tune = &t().composer.tune;
-        let provider = member.and_then(|member| member.provider.as_deref());
+        let on = self.works_on(member);
+        let provider = on.as_deref();
         let (model, effort) = member.map_or((&self.team.lead.model, &self.team.lead.effort), |member| (&member.model, &member.effort));
         let mut body = Vec::new();
-        if let Some(member) = member.filter(|_| offers_agents(store, None, provider)) {
-            let (id, own, step) = (self.id(), self.id(), member.id.clone());
-            let choices = agent_choices(store, None, provider);
-            let select = agent_select(
-                &format!("{}-provider", key_of(self)),
-                &choices,
-                store.preferences(),
-                provider,
-                self.board.ui.select.as_deref() == Some("provider"),
-                self.theme(),
-                layer,
-                move |app: &mut Snowkite, open, _| app.graph.board(&own).ui.select = open.then(|| "provider".to_owned()),
-                move |app: &mut Snowkite, provider, tx| edited(app, &id, &step, |member| on_provider(member, provider), tx),
-            );
-            body.push(self.labelled(tune.provider, select));
+        if offers_agents(store, None, provider) {
+            body.push(self.labelled(tune.provider, self.agent(member, provider, layer)));
         }
         let accounts = self.app.state.accounts.accounts();
         if let Some(member) = member.filter(|_| accounts.len() > 1 && provider_can(provider, Capability::Account)) {
@@ -644,7 +648,9 @@ impl Panel<'_> {
             body.push(self.labelled(words.effort, choice));
         }
         let Some(member) = member else {
-            body.push(self.lead_off());
+            if provider_can(provider, Capability::Restrict) {
+                body.push(self.lead_off());
+            }
             body.push(self.told(words.lead_note));
             return body;
         };
@@ -678,6 +684,35 @@ impl Panel<'_> {
         body
     }
 
+    /// The agent a step, or the lead, works on; none for Claude.
+    fn works_on(&self, member: Option<&TeamMember>) -> Option<WorkerCli> {
+        crew_agent(&self.app.state.store, self.app.state.teams.agents(), self.team, member.map_or(LEAD, |member| &member.id))
+    }
+
+    /// Which agent works: the default one (nothing saved), Claude or another. `on`: the one it works on now.
+    fn agent(&self, member: Option<&TeamMember>, on: Option<&str>, layer: &mut Vec<El>) -> El {
+        let store = &self.app.state.store;
+        let tune = &t().composer.tune;
+        let (usual, on) = (usual_agent(store), on.unwrap_or("claude"));
+        let usual = usual.as_deref().unwrap_or("claude");
+        let named = member.map_or(&self.team.lead.provider, |member| &member.provider).as_deref();
+        let chosen = named.or_else(|| (on != usual).then_some(on)).unwrap_or_default();
+        let name = |cli: &str| agent_name(cli, store.preferences());
+        let mut options = vec![Opt::new("", (tune.usual_agent)(&name(usual)))];
+        if chosen == "claude" || store.home(None).claude.as_ref().is_none_or(|claude| claude.found) {
+            options.push(Opt::new("claude", name("claude")));
+        }
+        options.extend(agent_choices(store, None, Some(chosen)).iter().map(|cli| Opt::new(cli.clone(), name(cli))));
+        let (id, step) = (self.id(), member.map(|member| member.id.clone()));
+        self.select("provider", tune.provider, options, Some(chosen), false, layer, move |app, chosen, tx| {
+            let provider = Some(chosen.to_owned()).filter(|chosen| !chosen.is_empty());
+            match &step {
+                Some(step) => edited(app, &id, step, |member| on_provider(member, provider), tx),
+                None => lead(app, &id, |lead| lead_on_provider(lead, provider), tx),
+            }
+        })
+    }
+
     fn told(&self, words: &str) -> El {
         let c = &self.theme().colors;
         let icon = el().pt(1.0).child(icons::sized(icons::info(), 14.0).color(c.text_muted));
@@ -701,19 +736,19 @@ impl Panel<'_> {
 
     fn model(&self, member: Option<&TeamMember>, value: &str, layer: &mut Vec<El>) -> El {
         let words = &t().teams.pipes;
-        let (id, step) = (self.id(), member.map(|member| member.id.clone()));
+        let at = member.map_or(LEAD, |member| &member.id);
+        let agent = self.works_on(member);
+        let (id, step, on) = (self.id(), at.to_owned(), agent.clone());
         let choose = move |app: &mut Snowkite, model: &str, tx: &mut Tx| {
-            let model = model.to_owned();
-            match &step {
-                Some(step) => edited(app, &id, step, |member| member.model = model, tx),
-                None => lead(app, &id, |lead| lead.model = model, tx),
-            }
+            let Some(mut next) = draft(app, &id).map(|team| Text::Model.write(team, &step, model)) else { return };
+            named_with_model(&mut next, &step, on.clone());
+            change(app, &id, next, None, tx);
         };
-        if let Some((member, provider)) = member.and_then(|member| Some((member, member.provider.as_deref()?))) {
+        if let Some(provider) = &agent {
             let named = agent_models(&self.app.state.store, None, provider);
             let tune = &t().composer.tune;
             if named.is_empty() {
-                return self.text(&member.id, Text::Model, tune.model, |field| field.placeholder(tune.agent_default));
+                return self.text(at, Text::Model, tune.model, |field| field.placeholder(tune.agent_default));
             }
             let mut options = vec![Opt::new("", tune.agent_default)];
             options.extend(named.iter().map(|model| Opt::new(&model.id, if model.name.is_empty() { &model.id } else { &model.name })));
@@ -788,7 +823,8 @@ impl Panel<'_> {
             return all;
         }
         all = all.child(self.field(step, Text::Role, fields.role, |field| field.placeholder("reviewer")));
-        let provider = member.provider.as_deref();
+        let on = self.works_on(Some(member));
+        let provider = on.as_deref();
         if !provider_can(provider, Capability::Roles) {
             all = all.child(self.note(fields.role_agent_note));
         }
@@ -1094,14 +1130,22 @@ fn on_provider(member: &mut TeamMember, provider: Option<String>) {
     if let Some(recruit) = &mut member.recruit {
         recruit.models.clear();
     }
-    if provider.is_some() {
+    if provider.as_deref() != Some("claude") {
         member.effort = Effort::default();
         (member.account, member.fast_mode, member.ultracode, member.restrict) = (None, None, None, None);
     }
     member.provider = provider;
 }
 
-fn lead(app: &mut Snowkite, id: &str, act: impl FnOnce(&mut snowkite_core::protocol::TeamLead), tx: &mut Tx) {
+fn lead_on_provider(lead: &mut TeamLead, provider: Option<String>) {
+    lead.model = String::new();
+    if provider.as_deref() != Some("claude") {
+        (lead.effort, lead.account, lead.restrict) = (Effort::default(), None, None);
+    }
+    lead.provider = provider;
+}
+
+fn lead(app: &mut Snowkite, id: &str, act: impl FnOnce(&mut TeamLead), tx: &mut Tx) {
     let Some(mut team) = draft(app, id).cloned() else { return };
     act(&mut team.lead);
     change(app, id, team, None, tx);

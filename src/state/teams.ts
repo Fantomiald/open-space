@@ -116,8 +116,8 @@ export function withAgent(team: TeamInput, agent: { id: string; name: string }):
   return { team: { ...team, members: [...team.members, member] }, id: member.id };
 }
 
-export const newTeamInput = (cwd: string, model: string, permissionMode: TeamInput['permissionMode']): TeamInput =>
-  ({ ...DEFAULT_TEAM, cwd, permissionMode, lead: { ...DEFAULT_TEAM.lead, model } });
+export const newTeamInput = (cwd: string, permissionMode: TeamInput['permissionMode']): TeamInput =>
+  ({ ...DEFAULT_TEAM, cwd, permissionMode });
 
 export function withoutMember(team: TeamInput, id: string): TeamInput {
   return { ...team, members: membersWithout(team.members, new Set([id])) };
@@ -444,6 +444,21 @@ export function insertBetween(team: TeamInput, from: string, to: string, member:
     return { ...each, spot: spot.x >= at.x ? { x: spot.x + COLUMN, y: spot.y } : spot };
   });
   return { ...team, start: team.start ?? spots.get(FLOW_START)!, lead: { ...team.lead, spot: team.lead.spot ?? spots.get(LEAD)! }, members: [...moved, { ...next, spot: at }] };
+}
+
+/** The pipeline with this step beside another: it starts when that one does, and what waited for it waits for both. */
+export function addBeside(team: TeamInput, beside: string, member: TeamMember): TeamInput {
+  const own = team.members.find((each) => each.id === beside);
+  if (!own) return team;
+  const next: TeamMember = { ...member, after: [...own.after], ...(own.afterAny ? { afterAny: true } : {}) };
+  const members = team.members.map((each) => (each.after.includes(beside) ? { ...each, after: [...each.after, next.id] } : each));
+  if (!team.members.some((each) => each.spot)) return { ...team, members: [...members, next] };
+  const spots = flowSpots(team);
+  const source = spots.get(beside)!;
+  const taken = team.members.map((each) => spots.get(each.id)!);
+  let spot = { x: source.x, y: source.y + ROW };
+  while (taken.some((each) => Math.abs(each.x - spot.x) < NODE_SIZE.width && Math.abs(each.y - spot.y) < ROW)) spot = { x: spot.x, y: spot.y + ROW };
+  return { ...team, members: [...members, { ...next, spot }] };
 }
 
 export function withWait(team: TeamInput, id: string, wait: TeamWait | undefined): TeamInput {

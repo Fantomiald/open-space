@@ -243,7 +243,7 @@ fn tiny(key: String, name: &str, icon: El, ink: Color, size: f32, press: impl Fn
 }
 
 /// A tag of the head: its name opens the field in its place, its cross, there once it is pointed at, takes it off.
-fn chip(app: &Snowkite, id: &str, at: usize, tag: &str, hue: usize) -> El {
+fn chip(app: &Snowkite, id: &str, at: usize, tag: &str, hue: Option<usize>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
@@ -251,9 +251,9 @@ fn chip(app: &Snowkite, id: &str, at: usize, tag: &str, hue: usize) -> El {
     let lit = app.rail.tags.lit.as_ref() == Some(&key);
     let of = || (id.to_owned(), tag.to_owned());
     let (edits, removes) = (of(), of());
-    let dot = dot(theme.tag_dot(hue));
-    let name = text(tag.to_owned()).font(small(sizes::TEXT_2XS, sizes::MEDIUM)).color(c.text_secondary).truncate().shrink().min_w(0.0);
-    let name = row().key(key.clone()).gap(5.0).items_center().min_w(0.0).shrink().cursor(Cursor::Pointer).child(dot).child(name).help(words.change_tag);
+    let (ink, edge) = theme.tag_ink(hue);
+    let name = text(tag.to_owned()).font(small(sizes::TEXT_2XS, sizes::MEDIUM)).color(ink).truncate().shrink().min_w(0.0);
+    let name = row().key(key.clone()).items_center().min_w(0.0).shrink().cursor(Cursor::Pointer).child(name).help(words.change_tag);
     let name = headless::Button::new(ring(name, theme)).label(tag.to_owned()).description(words.change_tag);
     let name = name.on_press(move |app: &mut Snowkite, tx: &mut Tx| edit(app, &edits.0, &edits.1, tx)).build();
     let label = (words.remove_tag)(tag);
@@ -267,7 +267,7 @@ fn chip(app: &Snowkite, id: &str, at: usize, tag: &str, hue: usize) -> El {
             app.rail.tags.lit = None;
         }
     };
-    let chip = row().key(format!("tags-{id}-{at}-chip")).h(sizes::HEIGHT_TAG).pl(7.0).pr(5.0).items_center().radius(sizes::RADIUS_SM).border(1.0, c.tint_2).min_w(0.0);
+    let chip = row().key(format!("tags-{id}-{at}-chip")).h(sizes::HEIGHT_TAG).px(6.0).items_center().radius(sizes::RADIUS_SM).border(1.0, edge).min_w(0.0);
     chip.child(name).child(cross).on_hover_change(light.clone()).on_focus_within_change(light)
 }
 
@@ -322,7 +322,7 @@ fn suggestion(app: &Snowkite, id: &str, tag: &str) -> El {
 }
 
 /// How many tags there are, in a head too narrow for them: a click lists them.
-fn pile(app: &Snowkite, id: &str, tags: &[String], hues: &[usize], first: bool) -> El {
+fn pile(app: &Snowkite, id: &str, tags: &[String], hues: &[Option<usize>], first: bool) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let open = app.rail.tags.pile.as_deref() == Some(id);
@@ -351,7 +351,7 @@ pub fn session_tags(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
-    let hues = tags::session_hues(tags, saved(app));
+    let hues: Vec<_> = tags.iter().map(|tag| tags::hue(tag, saved(app))).collect();
     // the window of a session, or of a run
     let window = [id, &run_draft(id)].into_iter().find_map(|id| cx.layout_size(&format!("s-{id}")));
     let width = window.map_or(f32::INFINITY, |[width, _]| width);
@@ -418,7 +418,7 @@ pub(super) fn pile_overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> 
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.detail;
-    let hues = tags::session_hues(tags, saved(app));
+    let hues: Vec<_> = tags.iter().map(|tag| tags::hue(tag, saved(app))).collect();
     let line = |at: usize, tag: &String| {
         let of = || (id.to_owned(), tag.clone());
         let (edits, removes) = (of(), of());

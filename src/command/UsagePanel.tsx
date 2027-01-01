@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import type { WorkerCli } from '../../shared/providers.ts';
 import { dayOf, HOUR_MS, isPriced, modelName, totalTokens, USAGE_DAYS, type CostReport, type Tokens } from '../../shared/usage.ts';
 import { locale, t } from '../i18n/index.ts';
-import { folderName, formatClock, formatDollars, formatHour, formatMinutes, formatPercent, formatTokens, homeRelative } from '../lib/format.ts';
+import { folderName, formatClock, formatDollars, formatHour, formatMinutes, formatPercent, formatTokens, shortPath } from '../lib/format.ts';
 import { useSessions } from '../state/sessions.ts';
 import {
   agentUsageIn, byModel, byProject, COST_PARTS, daysAfter, daysUntil, measure, mondayOf, OTHERS, PERIODS, perDay, perHour, rebuildsOn, rewindOf, rowsOf, SERIES_SLOTS, seriesOf,
@@ -242,7 +242,7 @@ function Overview({ report }: { report: CostReport }) {
           }))} />
         </div></Group>
         <Group title={words.byProject}><div className="cp-usage__inside">
-          <Ranking rows={projects.map((entry) => ({ key: entry.project, title: <><FolderIcon /><span title={homeRelative(entry.project)}>{entry.project ? folderName(entry.project) : words.noProject}</span></>, detail: words.tokensShort(formatTokens(totalTokens(entry.tokens))), cost: entry.cost }))} />
+          <Ranking rows={projects.map((entry) => ({ key: entry.project, title: <><FolderIcon /><span title={shortPath(entry.project)}>{entry.project ? folderName(entry.project) : words.noProject}</span></>, detail: words.tokensShort(formatTokens(totalTokens(entry.tokens))), cost: entry.cost }))} />
         </div></Group>
       </div>
 

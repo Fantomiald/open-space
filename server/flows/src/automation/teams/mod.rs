@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
-use shared::types::{Effort, ImageUpload, PermissionMode, PullRequestLink, SessionState, Team, TeamRun, TeamRunAgent, TeamRunCrew, TriggerRestrict, UploadedFile, WorkerCli};
+use shared::types::{Effort, ImageUpload, PermissionMode, Provider, PullRequestLink, SessionState, Team, TeamRun, TeamRunAgent, TeamRunCrew, TriggerRestrict, UploadedFile};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -83,8 +83,8 @@ pub struct StartAsked {
     pub permission_mode: Option<PermissionMode>,
     pub fast_mode: bool,
     pub ultracode: bool,
-    /// the agent it works on instead of Claude Code (TeamMember.provider)
-    pub provider: Option<WorkerCli>,
+    /// the agent it works on, or "claude"; none: the default one (TeamMember.provider)
+    pub provider: Option<Provider>,
 }
 
 /// What the rest of the server does for the pipelines. None of these is called while a run or the list of pipelines is

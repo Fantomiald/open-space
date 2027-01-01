@@ -288,14 +288,14 @@ export const CommandField = forwardRef<HTMLTextAreaElement, Props>(function Comm
     <>
       <label className="cp-sr-only" htmlFor={id}>{label}</label>
       {current && (
-        <ul id={listId} ref={list} role="listbox" className="cp-composer__commands cp-popup" data-tiled={suggestions.some((suggestion) => suggestion.face || suggestion.logo) || undefined} popover="manual" aria-label={t.common.commandField.commands}>
+        <ul id={listId} ref={list} role="listbox" className="cp-composer__commands cp-popup" data-tiled={suggestions.some((suggestion) => suggestion.agent || suggestion.logo) || undefined} popover="manual" aria-label={t.common.commandField.commands}>
           {suggestions.map((suggestion, index) => (
             <li
               key={suggestion.key} id={`${listId}-${index}`} role="option" aria-selected={suggestion === current} data-active={suggestion === current} data-face={!!suggestion.face} data-path={!!suggestion.icon} data-tool={!!suggestion.logo}
               onMouseDown={(e) => e.preventDefault()} onClick={() => complete(suggestion)}
             >
               {suggestion.agent && <AgentMark name={suggestion.agent.name} about={[suggestion.agent.job]} />}
-              {suggestion.face && !suggestion.agent && <SessionPin session={suggestion.face} resting={suggestion.face.resting} tile />}
+              {suggestion.face && !suggestion.agent && <SessionPin session={suggestion.face} resting={suggestion.face.resting} />}
               {suggestion.logo && <span className="cp-tool-logo" aria-hidden="true"><ToolMark id={suggestion.logo} small /></span>}
               {suggestion.icon === 'folder' && <FolderIcon />}
               {suggestion.icon === 'file' && <FileIcon />}

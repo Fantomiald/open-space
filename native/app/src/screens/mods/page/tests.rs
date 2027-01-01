@@ -243,7 +243,7 @@ fn a_phone_is_told_where_mods_are_made_and_shown_no_field() {
     let mut desk = Desk::new(&scope);
     let words = &t().addons.mods;
     assert!(!desk.there("mod-describe") && desk.says(words.from_computer));
-    assert!(desk.says(words.none) && desk.says(words.none_computer) && !desk.says(words.ready), "nothing to install either");
+    assert!(desk.says(words.ready) && desk.says("By state") && !desk.there("mod-offered-kanban-install"), "what there is, to install from the computer");
     desk.mods(&[a_mod("clock", &json!({})), a_mod("rain", &json!({}))]);
     desk.point("mod-own-clock");
     assert!(!desk.there("mod-own-clock-settings") && !desk.there("mod-own-clock-remove") && !desk.there("mods-sort-trigger"));
@@ -454,7 +454,7 @@ fn an_install_that_fails_can_be_asked_again() {
 #[test]
 fn the_cards_have_the_columns_the_page_has_room_for() {
     let mods: Vec<Value> = ["a", "b", "c"].iter().map(|id| a_mod(id, &json!({}))).collect();
-    for (width, columns) in [(1440.0, 3), (900.0, 2), (460.0, 1)] {
+    for (width, columns) in [(1440.0, 3), (900.0, 3), (460.0, 1)] {
         let desk = Desk::sized(width, &json!({ "mods": mods }), None);
         let mut tops: Vec<i64> = ["a", "b", "c"].iter().map(|id| desk.rect(&format!("mod-own-{id}"))[1] as i64).collect();
         tops.dedup();
@@ -476,9 +476,42 @@ fn with_settings() -> Desk {
 #[test]
 fn the_settings_open_beside_the_page_and_escape_closes_them() {
     let mut desk = with_settings();
-    assert!(desk.there("mod-set-name") && desk.there("mod-describe"), "beside");
+    assert!(desk.there("mod-set-name") && desk.there("mod-describe"), "over the page");
     desk.key(Key::Escape);
     assert!(!desk.there("mod-set-name") && desk.there("mod-describe"));
+}
+
+#[test]
+fn the_settings_say_where_it_shows_and_change_it_at_once() {
+    let mut desk = with_settings();
+    desk.click("mod-set-rail");
+    assert_eq!(desk.asked(), [json!({ "t": "preferences", "preferences": { "railMods": ["clock"] } })]);
+    desk.click("mod-set-floating");
+    assert_eq!(desk.rt.state.state.desk.ui().open_mods, ["clock"]);
+}
+
+#[test]
+fn a_mod_is_asked_for_at_length_in_a_panel() {
+    let mut desk = Desk::new(&json!({}));
+    desk.asked();
+    desk.click("mods-new");
+    desk.types("My sales");
+    desk.click("mod-new-send");
+    assert_eq!(desk.asked(), [json!({ "t": "createMod", "text": "My sales", "background": true })]);
+    assert!(!desk.there("mod-wanted"));
+}
+
+// ---- what they look like
+
+#[test]
+fn the_mods_are_looked_for_by_their_name_and_what_they_show() {
+    let mut desk = Desk::new(&json!({ "mods": [a_mod("clock", &json!({})), a_mod("rain", &json!({ "description": "The weather" }))], "modCatalog": [entry("kanban", "Tasks")] }));
+    desk.click("mods-search");
+    desk.types("weath");
+    assert_eq!(desk.order(), ["rain"]);
+    assert!(!desk.there("mod-offered-kanban-install"));
+    desk.types("zz");
+    assert!(desk.says(&(t().addons.mods.none_found)("weathzz")));
 }
 
 #[test]
@@ -577,7 +610,8 @@ fn the_field_follows_who_writes_and_says_when_it_waits_or_gave_up() {
     use crate::screens::shared::media::testing;
     let mut rt = testing::window(None, described);
     let there = |rt: &Runtime<Snowkite>, key: &str| rt.elements().iter().any(|one| one.key.as_deref() == Some(key) && !one.exiting);
-    assert!(!there(&rt, "field-send"), "nothing to send yet");
+    testing::click(&mut rt, "field-send");
+    assert_eq!(rt.state.mods_page.focused, None, "nothing to send yet");
     testing::click(&mut rt, "field");
     rt.key(KeyEvent { key: Key::Text("A release".into()), mods: Mods::default() });
     testing::draw(&mut rt);

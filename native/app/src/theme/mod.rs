@@ -141,8 +141,22 @@ impl Theme {
         [(0.0, self.colors.nav), (0.7, self.colors.nav_low)]
     }
 
-    /// The dot of a tag, from where it falls in the colours (`tags::session_hues`): deeper on a light style.
-    pub fn tag_dot(&self, hue: usize) -> Color {
+    /// The dot of a tag, in its colour (`tags::hue`), grey without one.
+    pub fn tag_dot(&self, hue: Option<usize>) -> Color {
+        hue.map_or(self.colors.text_faint, |hue| self.tag_swatch(hue))
+    }
+
+    /// The words of a tag and its outline, in its colour (`tags::hue`), grey without one.
+    pub fn tag_ink(&self, hue: Option<usize>) -> (Color, Color) {
+        let c = &self.colors;
+        let Some(hue) = hue else { return (c.text_secondary, c.tint_3) };
+        let tag = tags::COLORS[hue % tags::COLORS.len()];
+        let (words, edge) = if self.light { (0.62, 0.48) } else { (0.38, 0.32) };
+        (Color::srgb(tag.mix(Rgb::of(c.text), words).packed()), Color::srgb(tag.packed()).alpha(edge))
+    }
+
+    /// One of the twelve colours of tags: deeper on a light style.
+    pub fn tag_swatch(&self, hue: usize) -> Color {
         let tag = tags::COLORS[hue % tags::COLORS.len()];
         Color::srgb(if self.light { tag.mix(Rgb::of(self.colors.text), 0.3) } else { tag }.packed())
     }

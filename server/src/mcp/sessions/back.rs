@@ -199,9 +199,12 @@ pub(super) async fn start_on_machine(call: ToolCall<'_>) -> ToolResult {
         options.isolate = Some(serde_json::from_value(json!({})).map_err(|error| error.to_string())?);
     }
     let started = call.api.start_on_machine(&machine.info.id, options).await?;
-    let mut shown = json!({ "id": started.id, "name": started.name, "machine": machine.info.name, "cwd": started.cwd, "permissionMode": started.permission_mode });
-    if let Some(note) = mode_note(asked_mode, &started.permission_mode) {
-        shown["notes"] = json!([note]);
+    let mut shown =
+        json!({ "id": started.id, "name": started.name, "machine": machine.info.name, "cwd": started.cwd, "provider": "claude", "permissionMode": started.permission_mode });
+    let on_claude = (call.api.usual_agent() != "claude").then(|| mcp.machine_on_claude.to_owned());
+    let notes: Vec<String> = mode_note(asked_mode, &started.permission_mode).into_iter().chain(on_claude).collect();
+    if !notes.is_empty() {
+        shown["notes"] = json!(notes);
     }
     Ok(json_text(&shown))
 }

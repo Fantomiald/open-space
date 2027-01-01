@@ -27,6 +27,7 @@ pub mod custom_style;
 pub mod cut_markdown;
 pub mod cuts;
 pub mod dashboard_grid;
+pub mod dashboard_templates;
 pub mod dashboards;
 pub mod dictation;
 pub mod file_mentions;

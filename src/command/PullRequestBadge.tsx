@@ -52,6 +52,18 @@ export function PullRequestMark({ pullRequests }: { pullRequests?: PullRequestLi
   return <span className="cp-pr" role="img" aria-label={label} title={label}><Face pullRequests={pullRequests} /></span>;
 }
 
+/** The same in a line of the list: one icon, in the colour of the checks while it is open, and its number. */
+export function PullRequestBrief({ pullRequests }: { pullRequests: PullRequestLink[] }) {
+  if (!pullRequests.length) return null;
+  const words = t.session.pullRequests, latest = latestPullRequest(pullRequests), Icon = STATE_ICONS[latest.state];
+  const label = words.mark(latest.number, words.states[latest.state], words.checks[latest.checks], pullRequests.length - 1);
+  return (
+    <span className="cp-listed__pull" role="img" aria-label={label} title={label} data-state={latest.state} data-checks={latest.checks}>
+      <Icon />
+    </span>
+  );
+}
+
 export function TicketPill({ session }: { session: SessionInfo }) {
   const { ticket } = session;
   if (!ticket) return null;

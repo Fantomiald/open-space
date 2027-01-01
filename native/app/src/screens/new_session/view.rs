@@ -3,7 +3,7 @@
 use rune::{Color, Cursor, Cx, El, Key, KeyEvent, ScrollSpec, Shadow, TextDecoration, TextStyle, Tx, col, el, row, text, text_input};
 use rune_kit::headless;
 use rune_kit::headless::text_field::TextField;
-use snowkite_core::help::format::{age, folder_name, home_relative};
+use snowkite_core::help::format::{age, folder_name, home_relative, short_path};
 use snowkite_core::help::platform::{modifier, option};
 use snowkite_core::protocol::{ClientMessage, Conversation, FolderRepo, MachineState, Preferences};
 use snowkite_core::rules::shortcuts::{KeyNames, ShortcutAction, combo_keys, resolve_shortcuts};
@@ -304,7 +304,7 @@ fn folder(app: &Snowkite, now: &Choice, bare: bool) -> Option<El> {
                 recent.push(session.cwd.clone());
             }
         }
-        let on_branch = now.repo.filter(|repo| !repo.branch.is_empty()).map(|repo| (words.folder_on)(&home_relative(&now.cwd), &repo.branch));
+        let on_branch = now.repo.filter(|repo| !repo.branch.is_empty()).map(|repo| (words.folder_on)(&short_path(&now.cwd), &repo.branch));
         FolderMenuProps {
             directories: app.state.store.home(now.machine).directories.clone(),
             recent,
@@ -454,7 +454,7 @@ fn resume(app: &Snowkite, now: &Choice, frame: Frame, cx: &Cx<Snowkite>) -> El {
         // as tall as the list it takes the place of: the launcher, centred, does not jump under the settings
         return section.min_h(cx.layout_size("launcher-resume").map_or(0.0, |[_, height]| height));
     }
-    let folder = if now.everywhere() { words.all_folders.to_owned() } else { home_relative(&now.cwd) };
+    let folder = if now.everywhere() { words.all_folders.to_owned() } else { short_path(&now.cwd) };
     let places = [kit::choices::Choice::new("folder", words.resume_folder), kit::choices::Choice::new("all", words.resume_everywhere)];
     let place = segmented("launcher-resume-where", words.resume_where, places.into(), Some(usize::from(now.everywhere()))).on_choose(|app: &mut Snowkite, at, _| {
         (app.new_session.chosen.everywhere, app.new_session.chosen.all_shown, app.new_session.followed) = (at == 1, false, false);
@@ -560,7 +560,7 @@ fn conversation_row(app: &Snowkite, now: &Choice, conversation: &Conversation, f
     }
     if let Some(cwd) = conversation.cwd.as_deref().filter(|_| now.everywhere()) {
         said.push(home_relative(cwd));
-        end = end.child(text(folder_name(cwd).to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().max_w(112.0).help(home_relative(cwd)));
+        end = end.child(text(folder_name(cwd).to_owned()).font(sizes::SMALL).color(c.text_muted).truncate().max_w(112.0).help(short_path(cwd)));
     }
     if let Some(tags) = conversation.tags.as_ref().filter(|tags| !tags.is_empty()) {
         said.push(tags.join(", "));

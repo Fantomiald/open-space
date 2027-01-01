@@ -399,12 +399,20 @@ fn question(text: &str) -> Value {
 }
 
 impl Served {
-    /// The words drawn on the line under a title, with the colour of each.
-    fn says(&self, key: &str) -> Vec<(String, rune::Color)> {
-        let ours = [format!("{key}-says-lead"), format!("{key}-says-asked"), format!("{key}-says-text"), format!("{key}-says-text-words"), format!("{key}-says-more")];
-        let elements = self.window.rt.elements();
-        let of = |ours: &String| elements.iter().find(|element| element.key.as_ref() == Some(ours) && element.text.is_some());
-        ours.iter().filter_map(of).map(|element| (element.text.clone().unwrap_or_default(), element.text_color.unwrap_or(rune::Color::TRANSPARENT))).collect()
+    /// The words of what a line asks, none when it asks nothing.
+    fn asks(&self, key: &str) -> Option<String> {
+        let ours = format!("{key}-asks-text");
+        self.window.rt.elements().iter().find(|element| element.key.as_ref() == Some(&ours))?.text.clone()
+    }
+
+    /// The words of the buttons under a line.
+    fn answers(&self, key: &str) -> Vec<String> {
+        let list = &self.window.rt.state;
+        super::answers_of(list, key).into_iter().map(|answer| answer.label).collect()
+    }
+
+    fn there(&self, key: &str) -> bool {
+        self.window.rt.presented(key).is_some()
     }
 
     fn rect(&self, key: &str) -> [f32; 4] {
@@ -422,7 +430,7 @@ fn colors(served: &Served) -> crate::theme::Colors {
 }
 
 #[test]
-fn each_line_says_where_its_session_is_at_in_its_tone() {
+fn a_line_says_what_its_session_asks_and_nothing_else() {
     let mut served = Served::new(
         vec![
             asks("one", &json!({ "tool": "AskUserQuestion", "questions": [question("Which one?")] })),
@@ -437,29 +445,86 @@ fn each_line_says_where_its_session_is_at_in_its_tone() {
         ],
         json!({}),
     );
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.show_alone("mute")));
+    served.settle();
     let words = &t().session.list;
+    let yes_or_no = [t().composer.permission.yes, t().composer.permission.no];
+    let c = colors(&served);
     for width in [220.0, 480.0] {
         served.wide(width);
-        let c = colors(&served);
-        let line = |key: &str| served.says(key);
-        let said = |words: &str, color| (words.to_owned(), color);
-        assert_eq!(line("one"), [said("Which one?", c.permission)]);
-        assert_eq!(line("two"), [said("Now?", c.permission), said("+1", c.text_muted)]);
-        assert_eq!(line("runs"), [said(words.wants_to_run, c.permission), said("npm test -- cart", c.text)]);
-        assert_eq!(line("edits"), [said(words.wants_to_edit, c.permission), said("src/a.ts", c.text)]);
-        assert_eq!(line("keys"), [said(&(words.wants_keys)(&["STRIPE_KEY".to_owned()]), c.permission)]);
-        assert_eq!(line("fails"), [said("Refused.", c.error)]);
-        assert_eq!(line("done"), [said("It is done.", c.text_secondary)]);
-        assert_eq!(line("read"), [said("All read.", c.text_muted)]);
-        assert_eq!(line("mute"), [said(t().session.states.wait, c.text_muted)]);
-        for key in ["two", "runs", "keys"] {
-            let ([x, _, w, _], [row, _, whole, _]) = (served.rect(&format!("{key}-says")), served.rect(key));
-            assert!(x + w <= row + whole - 15.0, "{key} at {width}: its line stays in its row");
+        let asks = |key: &str| served.asks(key).unwrap_or_default();
+        assert_eq!(asks("one"), "Which one?");
+        assert_eq!(asks("two"), "Now?");
+        assert!(served.there("two-asks-more"));
+        assert_eq!(asks("runs"), format!("{} npm test -- cart", words.wants_to_run));
+        assert_eq!(asks("edits"), format!("{} src/a.ts", words.wants_to_edit));
+        assert_eq!(asks("keys"), (words.wants_keys)(&["STRIPE_KEY".to_owned()]));
+        for quiet in ["fails", "done", "read", "mute"] {
+            assert_eq!(served.asks(quiet), None, "{quiet} says nothing more than its name");
+        }
+        assert_eq!(served.answers("one"), ["Yes", "No"]);
+        assert_eq!(served.answers("two"), [words.answer]);
+        assert_eq!(served.answers("runs"), [words.read_and_answer], "on two lines, it is read first");
+        assert_eq!(served.answers("edits"), yes_or_no);
+        assert!(served.answers("keys").is_empty() && served.answers("read").is_empty());
+        for key in ["two", "runs", "keys", "edits"] {
+            let ([x, _, w, _], [row, _, whole, _]) = (served.rect(&format!("{key}-asks")), served.rect(key));
+            assert!(x + w <= row + whole - 15.0, "{key} at {width}: what it asks stays in its row");
         }
     }
-    assert!(served.tree().contains("npm test -- cart"), "what it asks is heard too");
-    served.press(Key::Right);
-    assert_eq!(served.window.rt.state.sessions.part, 0, "no answer in the row");
+    let ink = |key: &str| served.window.rt.elements().iter().find(|element| element.key.as_deref() == Some(key)).and_then(|element| element.text_color);
+    assert_eq!(ink("one-asks-text"), Some(c.permission));
+    assert!(served.tree().contains("npm test -- cart") && served.tree().contains("It is done."), "what it asks, or said last, is heard too");
+}
+
+/// "a" is open, "b" asks.
+fn asked_beside(prompt: &Value) -> Served {
+    let start = super::now();
+    HELD.set(Some(start));
+    let mut served = Served::new(vec![session("a", 900, json!({})), asks("b", prompt)], json!({}));
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.show_alone("a")));
+    served.asked();
+    served
+}
+
+#[test]
+fn a_line_is_answered_by_a_click_or_from_the_keyboard() {
+    let replies =
+        |served: &mut Served| -> Vec<Value> { served.asked().into_iter().filter(|message| ["answer", "reply"].contains(&message["t"].as_str().unwrap_or_default())).collect() };
+    let mut served = asked_beside(&json!({ "detail": "npm publish" }));
+    let start = super::now();
+    served.window.rt.click("b-part-1");
+    assert!(replies(&mut served).is_empty(), "a click meant for what was there before answers nothing");
+    HELD.set(Some(start + 1000.0));
+    served.window.rt.click("b-part-1");
+    served.window.rt.click("b-part-1");
+    let sent = replies(&mut served);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!((&sent[0]["requestId"], &sent[0]["decision"]), (&json!("r-b"), &json!("allow")));
+    assert_eq!(served.window.opened(), Some("a"), "the session is not opened");
+
+    let mut served = asked_beside(&json!({ "tool": "AskUserQuestion", "questions": [question("Which one?")] }));
+    HELD.set(Some(start + 3000.0));
+    served.window.rt.update(|app, tx| {
+        tx.focus("list", true);
+        app.sessions.cursor = Some("b".to_owned());
+    });
+    served.settle();
+    for key in [Key::Right, Key::Right, Key::Enter] {
+        served.press(key);
+    }
+    let sent = replies(&mut served);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["answers"], json!({ "Which one?": "No" }));
+}
+
+#[test]
+fn a_session_that_is_open_is_answered_there() {
+    let mut served = asked_beside(&json!({ "detail": "npm publish" }));
+    assert_eq!(served.answers("b").len(), 2);
+    served.window.rt.update(|app, tx| app.act(tx, |desk| desk.show_alone("b")));
+    served.settle();
+    assert!(served.answers("b").is_empty() && served.asks("b").is_some());
 }
 
 fn studio(state: &str) -> Value {
@@ -467,12 +532,11 @@ fn studio(state: &str) -> Value {
 }
 
 #[test]
-fn a_session_whose_machine_is_away_says_so_in_place_of_its_line() {
+fn a_session_whose_machine_is_away_says_so() {
     let there = vec![session("a", 300, json!({ "machine": "m", "lastMessage": "Halfway." }))];
     let served = Served::new(there.clone(), studio("online"));
-    assert_eq!(served.says("a")[0].0, "Halfway.");
+    assert!(!served.there("a-offline"));
     let served = Served::new(there, studio("offline"));
-    assert!(served.says("a").is_empty());
     assert!(served.window.rt.presented("a-offline").is_some() && served.tree().contains(t().session.machine.offline));
 }
 
@@ -491,9 +555,9 @@ fn the_machine_gives_way_before_the_title_and_a_long_title_pushes_nothing_out() 
     for width in [220.0, 480.0] {
         served.wide(width);
         let [row, _, wide, _] = served.rect("b");
-        let ([title, _, title_wide, _], [machine, _, machine_wide, _], [dots, _, dots_wide, _]) = (served.rect("b-title"), served.rect("b-machine"), served.rect("b-dots"));
-        assert!(title_wide > 20.0 && title + title_wide <= machine && machine_wide >= 15.9 && machine + machine_wide <= dots, "at {width}");
-        assert!(dots + dots_wide <= row + wide - 16.0, "at {width}: the dots stay in the row");
+        let ([title, _, title_wide, _], [machine, _, machine_wide, _], [tags, _, tags_wide, _]) = (served.rect("b-title"), served.rect("b-machine"), served.rect("b-tags"));
+        assert!(title_wide > 20.0 && title + title_wide <= machine && machine_wide >= 15.9 && machine + machine_wide <= row + wide - 16.0, "at {width}");
+        assert!(tags + tags_wide <= row + wide - 16.0, "at {width}: the tags stay in the row");
     }
 }
 
@@ -511,13 +575,13 @@ fn the_machine_of_a_sleeping_session_gives_way_long_before_its_title() {
 }
 
 #[test]
-fn tags_are_four_dots_at_most_with_all_their_names() {
+fn two_tags_are_written_then_how_many_more() {
     let tags = json!({ "tags": ["one", "two", "three", "four", "five"], "suggestedTag": "other" });
     let served = Served::new(vec![session("a", 300, tags), session("b", 200, json!({ "suggestedTag": "maybe" })), session("c", 100, json!({}))], json!({}));
-    let dots = |key: &str| (0..5).filter(|at| served.window.rt.presented(&format!("{key}-dots-{at}")).is_some()).count();
-    assert_eq!((dots("a"), dots("b"), dots("c")), (4, 1, 0));
-    assert!(served.window.names("image").contains(&"one, two, three, four, five".to_owned()), "{:?}", served.window.names("image"));
+    assert!(served.there("a-tags-0") && served.there("a-tags-1") && !served.there("a-tags-2") && served.there("a-tags-more"));
+    assert!(served.window.names("image").contains(&"three, four, five".to_owned()), "{:?}", served.window.names("image"));
     assert!(served.window.names("image").contains(&"maybe ?".to_owned()));
+    assert!(served.rect("c")[3] < served.rect("b")[3], "nothing to write: one line");
 }
 
 #[test]
@@ -674,6 +738,7 @@ fn a_run_is_one_line_opened_on_its_lead_and_given_its_go() {
     served.window.rt.click("run:r");
     served.settle();
     assert_eq!(served.window.opened(), Some("l"));
+    HELD.set(Some(super::now() + 1000.0));
     served.press(Key::Right);
     served.press(Key::Enter);
     let asked: Vec<Value> = served.asked().into_iter().filter(|message| message["t"] == "approveTeamMember").collect();
@@ -714,20 +779,18 @@ fn a_run_says_what_the_agent_that_asks_wants_and_its_name() {
     let mut served = Served::new(vec![builder, lead.clone()], json!({}));
     served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run(json!([]))] } }));
     served.settle();
-    let c = colors(&served);
     let lead_words: String = t().session.list.wants_to_run.char_indices().map(|(at, c)| if at == 0 { c.to_ascii_lowercase() } else { c }).collect();
-    let words: Vec<String> = served.says("run:r").into_iter().map(|(words, _)| words).collect();
-    assert_eq!(words, ["Builder of Release:".to_owned(), lead_words, "npm publish".to_owned()]);
-    assert_eq!((served.says("run:r")[0].1, served.says("run:r")[2].1), (c.permission, c.text));
-    assert!(served.window.rt.presented("run:r-dots-0").is_some());
+    assert_eq!(served.asks("run:r"), Some(format!("Builder of Release: {lead_words} npm publish")));
+    assert!(!served.there("run:r-tags"), "what it asks takes the place of the tags");
 
-    // then what was last said there
+    // then its tags
     let mut works = session("m", 100, json!({ "state": "work" }));
     works["team"] = team("m1");
     served.told(&json!({ "t": "session", "session": works }));
     served.told(&json!({ "t": "teams", "state": { "teams": [], "runs": [run(json!([{ "id": 1, "at": 2, "kind": "say", "from": "m1", "text": "Half **done**." }]))] } }));
     served.settle();
-    assert_eq!(served.says("run:r"), [("Builder: Half done.".to_owned(), c.text_muted)]);
+    assert!(served.asks("run:r").is_none() && served.there("run:r-tags"));
+    assert!(served.tree().contains("Builder: Half done."), "what was said last is still heard");
 }
 
 /// Lines change while the list glides: Rune draws what is there, not what was.

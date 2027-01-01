@@ -2,46 +2,91 @@ import { useState } from 'react';
 import { type Agent, agentFields, type LibraryAgent } from '../../shared/agents.ts';
 import type { Team } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
-import { agentOf, copyOfAgent, ownAgent } from '../state/agents.ts';
+import { defaultFolder } from '../../shared/folders.ts';
+import { agentOf, blankAgent, copyOfAgent, freeAgentName, ownAgent } from '../state/agents.ts';
+import { NEW_AGENT } from '../state/team-writer.ts';
+import { usualModel } from '../state/usual-agent.ts';
+import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
+import { DescribeField } from './DescribeField.tsx';
+import { FiledSections, type useFiling, useSectionMenu } from './FiledSections.tsx';
+import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { useSessions } from '../state/sessions.ts';
 import { AgentMark } from './AgentMark.tsx';
-import { CloseIcon, DuplicateIcon, ResetIcon, PipelineIcon } from './Icons.tsx';
+import { CloseIcon, DuplicateIcon, MoreIcon, ResetIcon } from './Icons.tsx';
 import { Group } from './Group.tsx';
-import { EmptyState, Row } from './PrefsRow.tsx';
-import { PageHead } from './PageHead.tsx';
+import { Row } from './PrefsRow.tsx';
+import { Examples, PanelHead, PanelTitle } from './Place.tsx';
 import { SaveNote } from './SaveNote.tsx';
 import { ModelBadge, ModelSelect } from './TeamFlow.tsx';
 import { useAutosave } from './useAutosave.ts';
 import { SureButton } from './Sure.tsx';
 
-export function AgentRow({ agent, current, onPick }: { agent: LibraryAgent; current: boolean; onPick: (id: string) => void }) {
+/** What an agent is asked to write up: the one the user works with, on its own model. It saves nothing. */
+export function AgentAsk() {
+  const [request, setRequest] = useState('');
+  const writer = useSessions((s) => s.teamWriters[NEW_AGENT]);
+  const words = t.teams.agents.describe;
+  const send = () => {
+    const s = useSessions.getState(), text = request.trim(), model = usualModel(s);
+    if (text && s.describeTeam(NEW_AGENT, text, { cwd: defaultFolder(s.roots, s.preferences.defaultFolder), text: words.prompt(text), permissionMode: s.preferences.permissionMode, ...(model ? { model } : {}) })) setRequest('');
+  };
   return (
-    <button type="button" className="cp-agents__row" aria-current={current ? 'page' : undefined} onClick={() => onPick(agent.id)}>
-      <AgentMark name={agent.name} about={[agent.role]} />
-      <span><b>{agent.name}</b></span>
-      {agent.modified && <span className="cp-style-option__edited" title={t.teams.agents.modified} />}
-      {agent.model && <ModelBadge model={agent.model} />}
-    </button>
+    <>
+      <div className="cp-wish"><DescribeField value={request} writer={writer} words={words} onChange={setRequest} onSend={send} /></div>
+      <Examples all={words.examples} onPick={setRequest} />
+    </>
   );
 }
 
-export function AgentList({ shown, onPick }: { shown: string | null; onPick: (id: string) => void }) {
+/** The agents of the library under the sections of the user, and more to take. */
+export function AgentTiles({ filing, wanted, onPick, onPropose }: { filing: ReturnType<typeof useFiling<LibraryAgent>>; /** in lower case */ wanted: string; onPick: (id: string) => void; onPropose?: (agent: Agent) => void }) {
   const agents = useSessions((s) => s.agents);
   const words = t.teams.agents;
-  const own = agents.filter((agent) => !agent.preset);
+  const sectionMenu = useSectionMenu(filing, words.title);
+  const none = !filing.groups.some(({ items }) => items.length > 0);
   return (
-    <nav className="cp-agents__list" aria-label={words.title}>
-      <p className="cp-agents__group">{t.teams.pipes.add.provided}</p>
-      {agents.filter((agent) => agent.preset).map((agent) => <AgentRow key={agent.id} agent={agent} current={shown === agent.id} onPick={onPick} />)}
-      {own.length > 0 && <p className="cp-agents__group">{words.mine}</p>}
-      {own.map((agent) => <AgentRow key={agent.id} agent={agent} current={shown === agent.id} onPick={onPick} />)}
-    </nav>
+    <>
+      <nav aria-label={words.title} {...sectionMenu.area}>
+        {none && wanted ? <p className="cp-prefs__empty">{t.teams.page.noAgentFound}</p> : <FiledSections filing={filing} name={words.title} role="group" face={(agent) => <AgentMark name={agent.name} about={[agent.role]} size="sm" />}>{(agent) => <AgentTile agent={agent} filing={filing.menuOf(agent.id)} onPick={onPick} />}</FiledSections>}
+        {sectionMenu.node}
+      </nav>
+      {!wanted && onPropose && (
+        <Group title={words.ready} holds="plain">
+          <div className="cp-agents__ready">
+            {words.templates.map(({ id, name, role, about, prompt }) => (
+              <button key={id} type="button" onClick={() => onPropose({ ...blankAgent(freeAgentName(agents, name)), role, prompt })}>
+                <AgentMark name={name} about={[role]} size="lg" />
+                <span><strong>{name}</strong><small>{role}</small></span>
+                <span>{about}</span>
+              </button>
+            ))}
+          </div>
+        </Group>
+      )}
+    </>
+  );
+}
+
+function AgentTile({ agent, filing, onPick }: { agent: LibraryAgent; filing: readonly MenuItem[]; onPick: (id: string) => void }) {
+  const { menu, close, openAt, triggers } = useContextMenu<string>();
+  const words = t.teams.agents, more = t.session.detail.more;
+  const note = agent.role !== agent.name ? agent.role : agent.modified ? words.modified : agent.preset ? words.provided : '';
+  return (
+    <div className="cp-tile cp-agents__tile" {...(filing.length ? triggers('tile') : {})}>
+      {menu && <ContextMenu key={menu.id} menu={menu} label={agent.name} onClose={close}><MenuItems items={filing} close={close} /></ContextMenu>}
+      <AgentMark name={agent.name} about={[agent.role]} size="lg" />
+      <span className="cp-tile__text"><strong>{agent.name}</strong>{note && <small>{note}</small>}</span>
+      {agent.model && <ModelBadge model={agent.model} />}
+      <button type="button" className="cp-tile__open" aria-label={agent.name} onClick={() => onPick(agent.id)} />
+      {filing.length > 0 && <button type="button" className="cp-icon-button cp-agents__more" aria-label={more} title={more} aria-haspopup="menu" onClick={(event) => openAt('tile', event)}><MoreIcon /></button>}
+    </div>
   );
 }
 
 const draftKey = (agent: Agent) => JSON.stringify(agentFields(agent));
 
-export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: string; fresh: Agent | null; onPick: (id: string | null, fresh?: Agent) => void; onMission: (teamId: string) => void; close?: () => void; back?: () => void }) {
+/** One agent beside the others. `proposed`: written up and not saved yet, only its button saves it. */
+export function AgentPage({ id, fresh, proposed = false, onPick, onMission, close }: { id: string; fresh: Agent | null; proposed?: boolean; onPick: (id: string | null, fresh?: Agent) => void; onMission: (teamId: string) => void; close: () => void }) {
   const agents = useSessions((s) => s.agents);
   const teams = useSessions((s) => s.teams.teams);
   const { saveAgent, removeAgent, resetAgent } = useSessions.getState();
@@ -55,7 +100,9 @@ export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: s
     if (!name) return words.noName;
     return saveAgent({ ...current, name }) ? null : t.teams.noServer;
   };
-  const { status, start } = useAutosave(draft, save, draftKey);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { status, start } = useAutosave(draft, (current) => (proposed ? null : save(current)), draftKey);
+  const keep = () => { const why = save(draft); setProblem(why); if (!why) onPick(draft.id, draft); };
   const storedKey = stored ? draftKey(ownAgent(stored)) : null;
   const [seenKey, setSeenKey] = useState(storedKey);
   if (storedKey !== seenKey) {
@@ -81,16 +128,21 @@ export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: s
 
   return (
     <>
-      <PageHead picture={<AgentMark name={draft.name} about={[draft.role]} />} title={draft.name.trim() || words.newName} intro={draft.role !== draft.name ? draft.role : ''} close={close} back={back}>
-        <SaveNote status={status} />
-        <button type="button" className="cp-button" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>
+      <PanelHead onClose={close}>
+        {proposed && <button type="button" className="cp-button" data-variant="quiet" onClick={close}>{t.teams.cancel}</button>}
+        {proposed && <button type="button" className="cp-button" data-variant="primary" onClick={keep}>{words.save}</button>}
+        {!proposed && <SaveNote status={status} />}
+        {!proposed && <button type="button" className="cp-button" onClick={duplicate}><DuplicateIcon />{words.duplicate}</button>}
         {stored?.preset && stored.modified && (
           <button type="button" className="cp-button" data-variant="quiet" title={words.resetHint} onClick={() => resetAgent(id)}><ResetIcon />{words.reset}</button>
         )}
         {stored && !stored.preset && <SureButton bare label={words.remove} ask={{ title: t.common.sure.delete(stored.name), said: missions.length ? words.usedIn(missions.map((team) => team.name).join(', ')) : t.common.sure.role, yes: t.common.sure.deleteYes, act: () => { removeAgent(id); onPick(null); } }} />}
-      </PageHead>
-      <div className="cp-sheet__scroll">
-        <div className="cp-sheet">
+      </PanelHead>
+      <PanelTitle mark={<AgentMark name={draft.name} about={[draft.role]} size="lg" />} name={draft.name.trim() || words.newName} note={draft.role !== draft.name ? draft.role : undefined} />
+      {proposed && <p className="cp-agents__review">{words.review}</p>}
+      {problem && <p className="cp-trigger__error cp-agents__problem" role="alert">{problem}</p>}
+      <div className="cp-slide__body">
+        <div className="cp-pipes__agent">
           <div className="cp-block">
             <Row id="agent-name" title={words.name} hint={words.nameHint}>
               <input value={draft.name} maxLength={40} placeholder={words.rolePlaceholder} aria-label={words.name} onChange={(e) => edit({ name: e.target.value, role: e.target.value })} />
@@ -113,13 +165,15 @@ export function AgentPage({ id, fresh, onPick, onMission, close, back }: { id: s
                 onChange={(e) => setSkill(e.target.value)} onBlur={addSkill} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSkill(); } }} />
             </Row>
           </div>
-          <Group title={words.missions} count={missions.length || undefined}>
-            {missions.length ? missions.map((team) => (
-              <Row key={team.id} id={`agent-mission-${team.id}`} title={team.name} hint={team.note || undefined}>
-                <button type="button" className="cp-button" onClick={() => onMission(team.id)}>{t.recap.open}</button>
-              </Row>
-            )) : <EmptyState icon={<PipelineIcon />} title={t.common.empty.missions.title} text={t.common.empty.missions.text} />}
-          </Group>
+          {missions.length > 0 && (
+            <Group title={words.missions} count={missions.length}>
+              {missions.map((team) => (
+                <Row key={team.id} id={`agent-mission-${team.id}`} title={team.name} hint={team.note || undefined}>
+                  <button type="button" className="cp-button" onClick={() => onMission(team.id)}>{t.recap.open}</button>
+                </Row>
+              ))}
+            </Group>
+          )}
         </div>
       </div>
     </>

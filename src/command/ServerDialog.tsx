@@ -5,19 +5,23 @@ import { isOwnServer } from '../../shared/triggers.ts';
 import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { commandError } from './AgentCatalog.tsx';
-import { Modal } from './Modal.tsx';
+import { PanelHead, PanelTitle } from './Place.tsx';
+import { ToolLogo } from './ToolLogo.tsx';
 
 const NO_SERVERS: readonly { name: string }[] = [];
 
-export function ServerDialog({ query, onClose, onAdded }: { query: string; onClose: () => void; onAdded: (name: string) => void }) {
+/** What is known of a server before it is added. */
+export interface Found { name: string; url?: string; command?: string }
+
+export function ServerPanel({ found, onClose, onAdded }: { found: Found; onClose: () => void; onAdded: (name: string) => void }) {
   const servers = useSessions((s) => s.tools?.servers ?? NO_SERVERS);
   const connected = useSessions((s) => s.tools?.connected ?? NO_SERVERS);
-  const [name, setName] = useState(() => query.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, ''));
-  const [url, setUrl] = useState('');
-  const [way, setWay] = useState<'address' | 'command'>('address');
+  const [name, setName] = useState(() => found.name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, ''));
+  const [url, setUrl] = useState(found.url ?? '');
+  const [way, setWay] = useState<'address' | 'command'>(found.command ? 'command' : 'address');
   const [key, setKey] = useState('');
   const [header, setHeader] = useState('');
-  const [command, setCommand] = useState('');
+  const [command, setCommand] = useState(found.command ?? '');
   const [tried, setTried] = useState(false);
   const words = t.addons.server;
   const wanted = name.trim(), address = serverUrl(url);
@@ -35,9 +39,13 @@ export function ServerDialog({ query, onClose, onAdded }: { query: string; onClo
     onAdded(wanted);
   };
   return (
-    <Modal title={words.title} onClose={onClose}>
-      <form className="cp-form" onSubmit={submit} noValidate>
-        {way === 'address' && <p className="cp-note">{words.intro}</p>}
+    <form className="cp-mod-form" onSubmit={submit} noValidate aria-label={words.title}>
+      <PanelHead onClose={onClose}>
+        <button type="button" className="cp-button" data-variant="quiet" onClick={onClose}>{words.cancel}</button>
+        <button type="submit" className="cp-button" data-variant="primary">{words.add}</button>
+      </PanelHead>
+      <PanelTitle mark={<ToolLogo logo={null} local={way === 'command'} />} name={words.title} note={way === 'address' ? words.intro : words.commandNote} />
+      <div className="cp-slide__body cp-form">
         <label>
           {words.name}
           <input value={name} maxLength={64} placeholder={words.nameExample} spellCheck={false} autoCapitalize="off" autoComplete="off" data-autofocus aria-invalid={(tried && !!badName) || undefined} onChange={(event) => setName(event.target.value.replace(/\s/g, '-'))} />
@@ -71,11 +79,7 @@ export function ServerDialog({ query, onClose, onAdded }: { query: string; onClo
           </label>
         )}
         </>}
-        <div className="cp-form__actions">
-          <button type="button" className="cp-button" onClick={onClose}>{words.cancel}</button>
-          <button type="submit" className="cp-button" data-variant="primary">{words.add}</button>
-        </div>
-      </form>
-    </Modal>
+      </div>
+    </form>
   );
 }

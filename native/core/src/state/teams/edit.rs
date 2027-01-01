@@ -61,9 +61,8 @@ pub fn with_agent(team: &TeamInput, agent: &str, name: &str) -> (TeamInput, Stri
     (next, id)
 }
 
-pub fn new_team_input(cwd: &str, model: &str, permission_mode: PermissionMode) -> TeamInput {
-    let lead = TeamLead { model: model.to_owned(), ..TeamLead::default() };
-    TeamInput { cwd: cwd.to_owned(), permission_mode, spawned: Some(SpawnedPolicy::Close), lead, ..TeamInput::default() }
+pub fn new_team_input(cwd: &str, permission_mode: PermissionMode) -> TeamInput {
+    TeamInput { cwd: cwd.to_owned(), permission_mode, spawned: Some(SpawnedPolicy::Close), ..TeamInput::default() }
 }
 
 pub fn without_member(team: &TeamInput, id: &str) -> TeamInput {
@@ -222,6 +221,28 @@ pub fn insert_between(team: &TeamInput, from: &str, to: &str, member: TeamMember
         next.start = next.start.or_else(|| Some(at(START)));
         next.lead.spot = next.lead.spot.or_else(|| Some(at(LEAD)));
         member.spot = Some(room);
+    }
+    next.members.push(member);
+    next
+}
+
+/// The pipeline with this step beside another: it starts when that one does, and what waited for it waits for both.
+pub fn add_beside(team: &TeamInput, beside: &str, member: TeamMember) -> TeamInput {
+    let Some(own) = team.members.iter().find(|each| each.id == beside) else { return team.clone() };
+    let mut member = TeamMember { after: own.after.clone(), after_any: own.after_any.filter(|any| *any), ..member };
+    let mut next = team.clone();
+    for each in next.members.iter_mut().filter(|each| each.after.iter().any(|other| other == beside)) {
+        each.after.push(member.id.clone());
+    }
+    if team.members.iter().any(|each| each.spot.is_some()) {
+        let at = flow_spots(team);
+        let taken: Vec<TeamSpot> = team.members.iter().map(|each| at(&each.id)).collect();
+        let source = at(beside);
+        let mut spot = TeamSpot { x: source.x, y: source.y + ROW };
+        while taken.iter().any(|each| (each.x - spot.x).abs() < f64::from(NODE_WIDTH) && (each.y - spot.y).abs() < ROW) {
+            spot.y += ROW;
+        }
+        member.spot = Some(spot);
     }
     next.members.push(member);
     next

@@ -84,7 +84,7 @@ fn a_dialog_closes_by_its_cross_and_by_a_click_outside_but_not_inside() {
     bench.click_at(x + 20.0, y + h - 5.0);
     assert!(bench.rt.state.open);
     let [cross, top, side, _] = bench.element("sure-close").rect;
-    assert_eq!((cross + side, top), (x + w - 12.0, y + (crate::kit::over::HEAD - 28.0) / 2.0), "at the top right");
+    assert_eq!((cross + side, top), (x + w - 16.0, y + 16.0), "at the top right");
     bench.click("sure-close");
     assert!(!bench.rt.state.open);
     bench.click("ask");
@@ -140,9 +140,9 @@ fn a_popover_is_under_its_button_or_above_it_and_stays_in_the_window() {
         let [x, y, w, h] = bench.element("menu-content").rect;
         assert!(x >= 4.0 && x + w <= 996.0, "{place:?}: {x} {w}");
         if above {
-            assert_eq!(y + h, button - 4.0, "{place:?}");
+            assert_eq!(y + h, button - crate::kit::over::GAP, "{place:?}");
         } else {
-            assert_eq!(y, button + height + 4.0, "{place:?}");
+            assert_eq!(y, button + height + crate::kit::over::GAP, "{place:?}");
         }
     }
 }
@@ -233,10 +233,8 @@ fn tooltip(anchor: [f32; 4], words: &str, window: (f32, f32), beside: bool) -> [
         col().w_full().h_full().child(if desk.on { anchor.help_side(rune::Side::Right) } else { anchor })
     });
     bench.rt.pointer_move(anchor[0] + anchor[2] / 2.0, anchor[1] + anchor[3] / 2.0);
-    bench.wait(0.2);
-    assert!(bench.rt.help_tooltip().is_none(), "not before the pointer rests");
-    bench.wait(0.4);
-    bench.rt.help_tooltip().expect("a tooltip").1
+    bench.wait(1.0 / 60.0);
+    bench.rt.help_tooltip().expect("a tooltip as soon as it is pointed at").1
 }
 
 const SCREEN: (f32, f32) = (1000.0, 800.0);
