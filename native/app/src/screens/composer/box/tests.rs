@@ -549,6 +549,18 @@ mod sending {
     }
 
     #[test]
+    fn what_is_queued_is_put_aside_and_brought_back() {
+        let mut desk = Desk::new(&[session("a", &json!({ "state": "work", "queued": [{ "id": "q1", "text": "first" }] }))]);
+        for there in [false, true] {
+            desk.click("fold-queue-a");
+            desk.window.frame();
+            assert_eq!(desk.window.rt.find("queue-remove-q1").is_some(), there);
+        }
+        desk.click("queue-now-a");
+        assert_eq!(desk.sent(), [json!({ "t": "sendNow", "sessionId": "a" })]);
+    }
+
+    #[test]
     fn a_queued_message_is_sent_now_changed_or_taken_out() {
         let queued =
             json!({ "state": "work", "queued": [{ "id": "q1", "text": "first" }, { "id": "q2", "text": "second", "images": 2 }, { "id": "q3", "text": "unseen", "quiet": true }] });
@@ -1117,6 +1129,109 @@ fn text_selected_in_the_box_with_the_pointer_is_copied_when_the_setting_says_so(
     desk.click("s-a/composer/scroll/message");
     drag(&mut desk);
     assert_eq!(clipboard.text().map(|text| text.to_string()).as_deref(), Some("copy these words"));
+}
+
+mod room {
+    use futures::channel::mpsc::unbounded;
+    use rune::Env;
+
+    use super::*;
+    use crate::screens::questions::tests::pass;
+    use crate::{Snowkite, app};
+
+    impl Desk {
+        /// `Desk::new` in a window of this size.
+        fn sized(size: (f32, f32), sessions: &[Value]) -> Self {
+            let (outbox, up, sent) = Outbox::kept();
+            let (_, news) = unbounded();
+            let mut rt = app(Snowkite::new(outbox, news, None, None)).headless_runtime(size, Env { system_dark: true, scale: 1.0 });
+            rt.frame(0.0);
+            let mut desk = Self { window: Window { rt }, up, sent };
+            desk.window.rt.window_focus(true);
+            desk.hears(&json!({ "t": "hello", "sessions": sessions }));
+            desk.at("a");
+            desk
+        }
+
+        fn shown(&self, key: &str) -> [f32; 4] {
+            self.window.rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0
+        }
+
+        fn height_of(mut self, words: &str) -> f32 {
+            self.window.rt.paste(words);
+            self.window.frame();
+            self.window.frame();
+            self.shown("composer")[3]
+        }
+    }
+
+    fn inside([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) -> bool {
+        x >= left - 0.5 && y >= top - 0.5 && x + w <= left + width + 0.5 && y + h <= top + height + 0.5
+    }
+
+    #[test]
+    fn a_word_longer_than_the_line_wraps_and_the_field_grows_to_its_most() {
+        let lines = |words: &str| Desk::two().height_of(words);
+        let one = lines("x");
+        let most = lines(&"x\n".repeat(12));
+        assert!(most > one + 60.0, "{one} {most}");
+        assert_eq!(lines(&"x".repeat(600)), most);
+        let mut desk = Desk::two();
+        desk.window.rt.paste("x".repeat(600));
+        desk.window.frame();
+        desk.window.frame();
+        // the field has scrolled to its end, where the caret is: the last line is in what shows
+        let [words, shown] = ["message", "scroll"].map(|key| desk.shown(key));
+        assert!(words[3] > shown[3], "{words:?} in {shown:?}");
+        assert!((words[1] + words[3] - shown[1] - shown[3]).abs() < 1.0, "{words:?} in {shown:?}");
+    }
+
+    #[test]
+    fn ordinary_words_still_break_at_spaces() {
+        // each word takes more than half a line, so that no two share one: broken anywhere they would take fewer
+        let word = "m".repeat(50);
+        let lines = |words: &str| Desk::two().height_of(words);
+        assert_eq!(lines(&[word.as_str(); 4].join(" ")), lines(&[word.as_str(); 4].join("\n")));
+    }
+
+    /// A plan to approve, with why it is asked and what "always" would allow: the tallest of the cards.
+    fn long_card() -> Value {
+        let plan = (1..15).map(|step| format!("- step {step} of the plan, with a few words")).collect::<Vec<_>>().join("\n");
+        let ask = json!({ "requestId": "r1", "who": "chef", "tool": "ExitPlanMode", "detail": format!("# Plan\n\n{plan}"), "canAlways": true,
+            "reason": "It needs your yes before it starts.", "cause": "A rule of the folder asks before a plan starts, and this line is long enough to wrap once.",
+            "always": ["Bash(npm test:*)", "Bash(npm run build:*)"] });
+        session("a", &json!({ "state": "perm", "permissions": [ask] }))
+    }
+
+    #[test]
+    fn a_tall_card_over_a_short_pane_leaves_the_field_and_the_button_and_scrolls() {
+        let mut desk = Desk::sized((900.0, 321.0), &[long_card()]);
+        pass(0.5);
+        desk.window.frame();
+        let pane = desk.shown("s-a");
+        assert!(pane[3] <= 285.0, "{pane:?}");
+        for key in ["composer", "send-a"] {
+            let rect = desk.shown(key);
+            assert!(inside(rect, pane), "{key} {rect:?} in {pane:?}");
+        }
+        // the wheel stays at one place on the card, as a hand does
+        let [x, y, ..] = desk.shown("dock-asked");
+        for _ in 0..3 {
+            desk.window.rt.wheel_xy(x + 6.0, y + 20.0, 0.0, -2000.0);
+            desk.window.frame();
+            desk.window.frame();
+        }
+        let [allow, field] = ["ask-a-allow", "composer"].map(|key| desk.shown(key));
+        assert!(inside(allow, pane) && allow[1] + allow[3] <= field[1], "{allow:?} over {field:?}");
+        desk.click("ask-a-allow");
+        assert_eq!(desk.sent().iter().map(|sent| sent["decision"].clone()).collect::<Vec<_>>(), ["allow"]);
+    }
+
+    #[test]
+    fn a_tall_pane_shows_the_whole_card_without_scrolling() {
+        let desk = Desk::sized((900.0, 1400.0), &[long_card()]);
+        assert!(inside(desk.shown("ask-a-allow"), desk.shown("request-r1")));
+    }
 }
 
 #[test]

@@ -79,6 +79,8 @@ struct Draft {
     cache_open: bool,
     /// the steps of the plan are shown
     plan_open: bool,
+    /// what waits for the end of the turn is only counted
+    queue_folded: bool,
     fold: Fold,
     recalled: Option<usize>,
 }

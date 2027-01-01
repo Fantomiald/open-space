@@ -6,9 +6,10 @@ use std::collections::HashSet;
 use serde_json::json;
 use shared::accounts::api::{counts_at_end, parse_account_api};
 use shared::accounts::usage::cost_of;
-use shared::types::{BackgroundTask, Num, OfficeEvent, Quota, QuotaWindow, SubagentInfo, Tokens};
+use shared::types::{BackgroundTask, Num, OfficeEvent, Quota, QuotaWindow, SessionState, SubagentInfo, Tokens};
 
 use super::*;
+use crate::i18n::st;
 use crate::settings::accounts::Accounts as Kept;
 
 fn two(set: impl FnOnce(&mut Accounts)) -> Rc<Accounts> {
@@ -206,6 +207,56 @@ async fn a_session_that_cannot_move_keeps_its_account() {
         assert_eq!(account(&server, &id), None);
         assert_eq!(server.find(&id).paused_until, Some(Num(RESET)));
         assert_eq!(server.processes(), 1);
+        server.stop().await;
+    })
+    .await;
+}
+
+/// The account picked in the limit's question takes the session over like one picked from its own menu: what still ran in
+/// the background is stopped, and the thread says so.
+#[tokio::test(start_paused = true)]
+async fn the_account_answered_takes_over_a_session_with_background_work() {
+    local(async {
+        let world = World::new();
+        let server = world.server(RESET - HOUR, |deps| {
+            with(two(|_| {}), false)(deps);
+            *deps.ready.borrow_mut() = vec!["codex".to_owned()];
+        });
+        let server = server.await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        let busy = SubagentInfo { id: "task-1".to_owned(), name: "Ada".to_owned(), r#type: "general-purpose".to_owned(), task: None };
+        server.manager.session(&id).expect("the session is there").set().info.subagents.push(busy);
+        server.hit(0);
+        server.settle().await;
+        assert!(server.answer(&server.question(), "account:taf"));
+        server.settle().await;
+        assert_eq!(account(&server, &id), taf());
+        assert_eq!(server.find(&id).paused_until, None);
+        assert_eq!(server.processes(), 2);
+        assert!(notes(&server, &id).contains(&st().sessions.work_stopped.to_owned()));
+        server.stop().await;
+    })
+    .await;
+}
+
+/// A turn under way keeps the session where it is: the thread says so, and the question is asked again.
+#[tokio::test(start_paused = true)]
+async fn an_account_that_cannot_take_over_now_is_said_and_asked_again() {
+    local(async {
+        let world = World::new();
+        let server = world.server(RESET - HOUR, |deps| {
+            with(two(|_| {}), false)(deps);
+            *deps.ready.borrow_mut() = vec!["codex".to_owned()];
+        });
+        let server = server.await;
+        let id = server.create(json!({ "cwd": world.a(), "text": "go" })).await;
+        server.hit(0);
+        server.settle().await;
+        server.manager.session(&id).expect("the session is there").set().context = SessionState::Work;
+        assert!(server.answer(&server.question(), "account:taf"));
+        assert_eq!(account(&server, &id), None);
+        assert_eq!(notes(&server, &id).last(), Some(&(st().sessions.account_refused)("taf")));
+        assert_eq!(server.question().sessions, [id]);
         server.stop().await;
     })
     .await;

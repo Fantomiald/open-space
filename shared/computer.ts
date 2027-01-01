@@ -28,11 +28,13 @@ export type ComputerAsked =
 export interface ComputerCard {
   id: string;
   app: ComputerApp;
-  /** allowed for this action only, never for the session */
+  /** 'allow' is for this action only */
   once: boolean;
   reason: ComputerReason;
   /** it may be agreed to for good: an ordinary app, alone to bear its identifier */
   always: boolean;
+  /** with `once`: it may be agreed to for the session instead; not said by an older server */
+  session?: boolean;
   asked: ComputerAsked;
 }
 
@@ -53,5 +55,5 @@ export interface ComputerState {
 
 export type ComputerSupport = 'yes' | 'notMac' | 'oldMac';
 
-/** `allow`: this action or this session, as its card says; `always`: every session from now on, until taken back in Settings. */
-export type ComputerAnswer = 'allow' | 'always' | 'refuse';
+/** `allow`: this action or this session, as its card says; `session`: this session, on a card with `session`; `always`: every session from now on, until taken back in Settings. */
+export type ComputerAnswer = 'allow' | 'session' | 'always' | 'refuse';

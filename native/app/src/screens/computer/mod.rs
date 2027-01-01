@@ -91,7 +91,7 @@ pub fn bar(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
 
 /// The card that asks, in the window of its session: over its message box. The view of the Mac apps draws its own.
 pub fn card(app: &Snowkite, id: &str, _: &mut Cx<Snowkite>) -> El {
-    session_of(app, id).and_then(|session| card::card(app, session, true)).unwrap_or_else(el)
+    session_of(app, id).and_then(|session| card::over_the_box(app, session)).unwrap_or_else(el)
 }
 
 fn session_of<'a>(app: &'a Snowkite, id: &str) -> Option<&'a Session> {

@@ -1,5 +1,27 @@
 # Versions
 
+## 3.4.2
+
+- Windows, avec tes projets dans WSL: Snowkite installe et lance son serveur dans ta distribution. Sessions, agents, git et dossiers sont ceux de Linux. Lance `setx SNOWKITE_WSL Ubuntu`, puis rouvre l'app.
+- Windows et Linux: Ctrl avec +, - et 0 règle le zoom de la fenêtre.
+- Une session lancée au clavier reste sélectionnée, et une session en onglet peut recevoir son premier tag.
+- Un dossier qui n'existe pas est refusé et nommé, sans perdre les autres réglages changés en même temps.
+- L'encoche garde sur une seule ligne les agents ouverts par un pipeline.
+- Correction: un commit refusé se relance même s'il contient un fichier supprimé.
+- Correction: une longue demande d'accord ne pousse plus le champ de message hors de l'écran, et un mot très long passe à la ligne.
+- Correction: une session ouverte avec une image seule prend un vrai titre.
+- Correction, Windows: `os-secret run` et `os-secret file` marchent de nouveau dans Git Bash.
+
+Merci à JbPons et à alexvlrt pour leur code.
+
+## 3.4.1
+
+- Encoche: repliée, elle porte le logo et compte les agents de chaque état: qui t'attend, qui s'est arrêté, qui a fini, qui travaille. Elle s'efface quand tu es dans Snowkite, et s'ouvre au survol sur la liste.
+- Premier lancement: retrouve tes projets d'Orca, T3 Code, Cursor, Windsurf et VS Code, reprends une conversation de Claude ou de Codex, et choisis ton thème en le voyant.
+- Nouvelle session: le dossier, le champ et les conversations à reprendre sont alignés, et un lien collé se lit par ses mots.
+- Pendant qu'un agent travaille, un seul bouton pour envoyer. « Couper et envoyer » est à côté des messages en attente.
+- Correction: Cmd et + agrandit de nouveau sur Mac, aussi dans une fenêtre sortie.
+
 ## 3.4.0
 
 - Tes agents dans l'encoche de ton Mac: qui travaille, qui a fini, qui t'attend. Autorise, réponds ou lance une session sans changer d'app. Sans encoche, sous Windows et Linux aussi, c'est une petite pastille. Elle se règle ou s'éteint dans Réglages > Général.

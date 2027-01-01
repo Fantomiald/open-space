@@ -84,6 +84,8 @@ struct View {
     unfolded: HashSet<(u64, usize)>,
     /// the request told again that was opened
     again: Option<String>,
+    /// the requests put aside: a line each
+    folded: HashSet<String>,
     find: Option<thread::Find>,
     /// which card of its title each result is, by the id of its post
     cards: HashMap<u64, ResultVersion>,
@@ -311,6 +313,9 @@ fn hold(app: &mut Snowkite, tx: &mut Tx) {
         // a step that no longer waits took its word with it
         view.words.retain(|step, _| people.iter().any(|person| person.id == *step && person.asks_go));
         (view.people, view.lines, view.cards) = (people, lines, cards);
+    }
+    for id in &held {
+        requests::unfold_gone(app, id);
     }
     for id in held {
         message_box::open(app, &run_draft(&id));

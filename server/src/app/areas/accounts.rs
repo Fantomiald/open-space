@@ -1081,7 +1081,13 @@ impl Accounts {
         }
     }
 
-    /// Changes settings already checked, and tells every page.
+    /// The roots that are not folders here. One saved already is none of them: a disk can be unplugged.
+    fn wrong_roots(&self, roots: Option<&[String]>) -> Vec<String> {
+        let settings = self.hub.settings.borrow();
+        roots.into_iter().flatten().filter(|root| !settings.preferences.roots.contains(root) && !Path::new(root).is_dir()).cloned().collect()
+    }
+
+    /// Changes settings already checked, and tells every page. Folders refused are left out and said once the rest is saved.
     pub async fn apply_preferences(&self, mut changes: PartialPreferences) -> Result<(), String> {
         let default_before = self.default_account();
         let (claude_before, browser_before, forges_before) = {
@@ -1093,6 +1099,17 @@ impl Accounts {
         }
         if self.hub.config().roots_locked {
             changes.roots = None;
+        }
+        let wrong = self.wrong_roots(changes.roots.as_deref());
+        if !wrong.is_empty() {
+            // with no folder left, those there were stay
+            changes.roots = changes.roots.map(|roots| roots.into_iter().filter(|root| !wrong.contains(root)).collect()).filter(|roots: &Vec<String>| !roots.is_empty());
+            changes.default_folder = changes.default_folder.filter(|folder| !wrong.contains(folder));
+            if changes == PartialPreferences::default() {
+                // a screen that shows the refused folder is told what is kept
+                self.hub.broadcast(self.preferences_message());
+                return Err((st().files.not_folder)(&wrong[0]));
+            }
         }
         if changes.default_account.as_ref().is_some_and(|id| !self.center.store.borrow().has(id)) {
             changes.default_account = None;
@@ -1142,7 +1159,7 @@ impl Accounts {
             spawn_local(async move { center.refresh_added_agents(false).await });
         }
         self.preferences_changed();
-        let Some(app) = self.hub.app() else { return Ok(()) };
+        let Some(app) = self.hub.app() else { return left_out(&wrong) };
         app.power.tell();
         if lid_asked {
             app.power.allow_lid();
@@ -1166,7 +1183,7 @@ impl Accounts {
         if forges_after != forges_before {
             self.detect_forges().await;
         }
-        Ok(())
+        left_out(&wrong)
     }
 
     /// The sections of the list, without the sessions no longer open nor the runs forgotten.
@@ -1617,7 +1634,7 @@ impl Area for Accounts {
                 let placed = || self.hub.settings.borrow().preferences.list_sections.clone().map(|sections| sections.placed).unwrap_or_default();
                 let before = placed();
                 let after = preferences.list_sections.as_ref().map(|sections| sections.placed.clone());
-                self.apply_preferences(*preferences).await?;
+                let applied = self.apply_preferences(*preferences).await;
                 // what the user just filed, the tag rules leave there
                 if let (Some(after), Some(app)) = (after, self.hub.app()) {
                     let moved = before.iter().chain(after.iter()).map(|(id, _)| id).filter(|id| before.get(id) != after.get(id));
@@ -1626,6 +1643,7 @@ impl Area for Accounts {
                         None => app.sessions.manager.section_by_hand(id),
                     });
                 }
+                applied?;
             }
             M::RenameTag { from: old, to } => self.rename_tag(&old, &to).await?,
             M::Onboard { preferences } => {
@@ -1651,6 +1669,9 @@ impl Area for Accounts {
                 }
                 if self.hub.config().roots_locked {
                     changes.roots = None;
+                }
+                if let Some(wrong) = self.wrong_roots(changes.roots.as_deref()).first() {
+                    return Err((st().files.not_folder)(wrong));
                 }
                 self.hub.settings.borrow_mut().update(changes, Some(true)).map_err(|error| error.to_string())?;
                 let crew = self.hub.crew.borrow().list();
@@ -1842,6 +1863,11 @@ impl Area for Accounts {
 /// The adapter of Codex this program was shipped with, beside it; run from the sources, the one installed there.
 fn shipped_codex_script(beside: Option<&Path>, sources: &Path) -> Option<PathBuf> {
     beside.and_then(codex_acp_script).or_else(|| codex_acp_script(sources))
+}
+
+/// The folders refused, said once everything else is saved.
+fn left_out(wrong: &[String]) -> Result<(), String> {
+    if wrong.is_empty() { Ok(()) } else { Err((st().files.folders_left_out)(&wrong.join(", "))) }
 }
 
 /// Whether a linked computer may still have this session: it alone says which are gone, so one that is away keeps all.
@@ -2079,7 +2105,6 @@ mod tests {
         (app, session.id)
     }
 
-    #[cfg(unix)]
     fn changes(preferences: Value) -> ClientMessage {
         ClientMessage::Preferences { preferences: Box::new(serde_json::from_value(preferences).unwrap()) }
     }
@@ -2397,6 +2422,84 @@ mod tests {
                 assert_eq!(roots.last(), Some(&crate::files::guard::paths::real_path(&chosen).unwrap()));
                 app.accounts.apply_preferences(change(String::new())).await.unwrap();
                 assert_eq!(app.hub.config().own_roots.len(), own);
+            })
+            .await;
+    }
+
+    /// a folder chosen has to be there, one saved before may have been unplugged since
+    #[tokio::test]
+    async fn a_folder_that_is_not_there_is_not_taken_for_a_root() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let app = crate::app::tests::app(folder.path());
+                let (from, mut screen) = asker(&app).await;
+                let path = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
+                let onboard = |roots: Vec<String>| {
+                    let mut preferences = app.hub.settings.borrow().preferences.clone();
+                    preferences.roots = roots;
+                    ClientMessage::Onboard { preferences: Box::new(preferences) }
+                };
+                let saved = || std::fs::read_to_string(app.hub.config().data_dir.join("settings.json")).ok();
+                std::fs::write(path("file"), "").unwrap();
+                let before = (saved(), app.hub.settings.borrow().preferences.roots.clone());
+                for wrong in [path("missing"), path("file")] {
+                    let why = app.accounts.handle(onboard(vec![wrong.clone()]), &from).await.expect_err("refused");
+                    assert!(why.contains(&wrong), "{why}");
+                    let why = app.accounts.handle(changes(serde_json::json!({ "roots": [wrong.clone()] })), &from).await.expect_err("refused");
+                    assert!(why.contains(&wrong), "{why}");
+                }
+                assert_eq!((saved(), app.hub.settings.borrow().preferences.roots.clone()), before);
+                assert!(!app.hub.settings.borrow().onboarded);
+                // a screen that shows the refused folder is told what is kept
+                app.accounts.handle(changes(serde_json::json!({ "roots": [path("missing")] })), &from).await.expect_err("refused");
+                let told = loop {
+                    let message = next(&mut screen).await;
+                    if message["t"] == "preferences" {
+                        break message;
+                    }
+                };
+                assert_eq!(told["preferences"]["roots"], serde_json::json!(before.1));
+                // saved while it was there, then gone
+                std::fs::create_dir(path("unplugged")).unwrap();
+                std::fs::create_dir(path("new")).unwrap();
+                app.accounts.handle(onboard(vec![path("unplugged")]), &from).await.unwrap();
+                std::fs::remove_dir(path("unplugged")).unwrap();
+                app.accounts.handle(changes(serde_json::json!({ "roots": [path("unplugged"), path("new")] })), &from).await.unwrap();
+                assert_eq!(app.hub.settings.borrow().preferences.roots, [path("unplugged"), path("new")]);
+            })
+            .await;
+    }
+
+    /// what is saved in the same moment as a folder refused is kept, and so are the folders that are there
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_refused_folder_takes_nothing_else_with_it() {
+        LocalSet::new()
+            .run_until(async {
+                let folder = tempfile::tempdir().unwrap();
+                let (app, id) = with_session(folder.path()).await;
+                let (from, mut screen) = asker(&app).await;
+                let path = |name: &str| std::fs::canonicalize(folder.path()).unwrap().join(name).to_string_lossy().into_owned();
+                std::fs::create_dir(path("good")).unwrap();
+                let (good, gone, never) = (path("good"), path("gone"), path("never"));
+                let before = app.hub.settings.borrow().preferences.clone();
+                let change = serde_json::json!({
+                    "roots": [gone, good, never], "defaultFolder": gone, "agentNote": "kept",
+                    "listSections": { "sections": [{ "id": "mine", "name": "Mine" }], "placed": { id.clone(): "mine" } },
+                });
+                let why = app.accounts.handle(changes(change), &from).await.expect_err("refused");
+                assert!(why.contains(&gone) && why.contains(&never) && !why.contains(&good), "{why}");
+                let now = app.hub.settings.borrow().preferences.clone();
+                assert_eq!((now.agent_note.as_str(), &now.roots), ("kept", &vec![good.clone()]));
+                assert_eq!(now.default_folder, before.default_folder);
+                assert_eq!(until(&mut screen, "preferences").await["preferences"]["roots"], serde_json::json!([good]));
+                let session = app.sessions.manager.list().into_iter().find(|session| session.id == id).unwrap();
+                assert!(session.manual.is_some_and(|manual| manual.section), "what was filed by hand was forgotten");
+                // no folder left: those there were stay
+                app.accounts.handle(changes(serde_json::json!({ "roots": [gone], "agentNote": "again" })), &from).await.expect_err("refused");
+                let now = app.hub.settings.borrow().preferences.clone();
+                assert_eq!((now.agent_note.as_str(), now.roots), ("again", vec![good]));
             })
             .await;
     }

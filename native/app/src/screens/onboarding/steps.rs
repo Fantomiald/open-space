@@ -6,9 +6,9 @@ use rune_kit::headless::text_field::TextField;
 use snowkite_core::help::format::{capitalized, home_relative};
 use snowkite_core::protocol::{ClientMessage, Isolate, Language, RootSuggestion};
 use snowkite_core::rules::providers::{AskMode, is_built_in};
-use snowkite_core::state::accounts::setup::{SetupAgent, SetupState, install_command, sign_in_line};
+use snowkite_core::state::accounts::setup::{SetupAgent, SetupState, install_command, install_git, sign_in_line};
 use snowkite_core::state::desk::ToastKind;
-use snowkite_core::words::t;
+use snowkite_core::words::{server_on_windows, t};
 
 use super::apps;
 use super::setup::{self, Draft, Facts, List, STAGE, Step};
@@ -515,8 +515,7 @@ impl Draw<'_> {
             return Some(self.agent_help(agent).key(format!("help-{}", agent.cli)));
         }
         if self.app.onboarding.setup.git == Some(None) {
-            let command = if cfg!(windows) { "winget install Git.Git" } else { "xcode-select --install" };
-            return Some(self.help(words.git_missing, words.git_why, Some(self.command(command))).key("help-git"));
+            return Some(self.help(words.git_missing, words.git_why, Some(self.command(install_git()))).key("help-git"));
         }
         let agent = self.facts.chosen.as_deref().filter(|agent| *agent != "claude")?;
         let only = said((words.claude_only)(&setup::name_of(self.app, agent)), HINT, self.theme.colors.text_muted).wrap().align(Align::Center);
@@ -542,7 +541,7 @@ impl Draw<'_> {
                 "opencode" => (words.needs.opencode, words.after.opencode),
                 _ => (name.as_str(), ""),
             };
-            return self.help(needs, after, Some(self.command(&install_command(cli, cfg!(windows)))));
+            return self.help(needs, after, Some(self.command(&install_command(cli, server_on_windows()))));
         }
         let title = (words.connect)(&name);
         if cli == "claude" {
@@ -684,6 +683,10 @@ impl Draw<'_> {
         card = card.child(col().w_full().pt(4.0).child(el().w_full().h(1.0).fill(c.tint_2)).child(add));
         if setup.failed {
             card = card.child(note(words.browse_failed).role("alert"));
+        }
+        if setup.missing {
+            let french = snowkite_core::words::language() == "fr";
+            card = card.child(note(if french { "Il n’y a pas de dossier à ce chemin." } else { "There is no folder at this path." }).role("alert"));
         }
         let why = self.facts.roots.is_empty().then(|| said(words.need_one, HINT, c.text_muted).wrap().align(Align::Center).pt(14.0).role("status"));
         col().child(head).child(card).children(why)

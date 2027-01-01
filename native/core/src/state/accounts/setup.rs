@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::catalog::catalog_agent;
 use crate::protocol::{ClaudeAccount, ClaudeInfo, Preferences, WorkerSignIn};
 use crate::rules::providers::{AskMode, CLAUDE_INSTALL, agent_clis, is_built_in, new_session_provider, provider_info, sign_in_command};
+use crate::words::server_on_windows;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SetupState {
@@ -83,6 +84,26 @@ pub fn install_command(cli: &str, windows: bool) -> String {
     }
     let install = catalog_agent(cli).and_then(|agent| agent.install.as_ref());
     install.and_then(|install| if windows { install.windows.clone() } else { Some(install.unix.clone()) }).unwrap_or_default()
+}
+
+fn install_line(windows: &'static str, unix: &'static str, wsl: &'static str) -> &'static str {
+    match (cfg!(windows), server_on_windows()) {
+        (true, true) => windows,
+        (true, false) => wsl,
+        (false, _) => unix,
+    }
+}
+
+pub fn install_git() -> &'static str {
+    install_line("winget install Git.Git", "xcode-select --install", "sudo apt install git")
+}
+
+pub fn install_gh() -> &'static str {
+    install_line("winget install --id GitHub.cli", "brew install gh", "sudo apt install gh")
+}
+
+pub fn install_glab() -> &'static str {
+    install_line("winget install --id GLab.GLab", "brew install glab", "sudo apt install glab")
 }
 
 /// What to run in a terminal to sign in; Kimi's own is a command typed in it.

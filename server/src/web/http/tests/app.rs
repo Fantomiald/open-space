@@ -1,7 +1,7 @@
 //! The page and its files.
 
 use crate::dictation::{Dictates, HearError};
-use shared::accounts::proof::{proof_of_answer, proof_request};
+use shared::accounts::proof::{client_of_answer, proof_of_answer, proof_request};
 use shared::types::DictationModel;
 use std::cell::RefCell;
 use std::fs;
@@ -714,6 +714,7 @@ async fn proves_it_knows_the_secret_to_whoever_asks_and_never_says_it() {
         }
         let answer = String::from_utf8(answer).unwrap();
         assert_eq!(proof_of_answer(&answer), Some(proof(&Secret::from(SECRET.to_owned()), nonce, client, server).as_str()));
+        assert_eq!(client_of_answer(&answer), Some(client));
         assert!(!answer.contains(SECRET) && !answer.contains("set-cookie"), "{answer}");
         stream.write_all(format!("GET /pair?secret={SECRET} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", site.port).as_bytes()).await.unwrap();
         let mut paired = String::new();

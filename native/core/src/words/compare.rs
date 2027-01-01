@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5324] = [
+pub static KEYS: [&str; 5328] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1816,6 +1816,8 @@ pub static KEYS: [&str; 5324] = [
     "composer.attachments.unreadable",
     "composer.attachments.screenshotName",
     "composer.attachments.notSent",
+    "composer.permission.fold",
+    "composer.permission.unfold",
     "composer.permission.label",
     "composer.permission.switchBrowser",
     "composer.permission.keepSignedIn",
@@ -5293,6 +5295,8 @@ pub static KEYS: [&str; 5324] = [
     "computer.card.always",
     "computer.card.alwaysHint",
     "computer.card.allowOnce",
+    "computer.card.allowSession",
+    "computer.card.allowSessionHint",
     "computer.card.refuse",
     "computer.card.atComputer",
     "computer.guide.title",
@@ -7182,6 +7186,8 @@ fn composer(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "composer.attachments.unreadable" => Value::from((words.composer.attachments.unreadable)(string(&args[0]))),
         "composer.attachments.screenshotName" => json!(words.composer.attachments.screenshot_name),
         "composer.attachments.notSent" => Value::from((words.composer.attachments.not_sent)(string(&args[0]), string(&args[1]))),
+        "composer.permission.fold" => json!(words.composer.permission.fold),
+        "composer.permission.unfold" => json!(words.composer.permission.unfold),
         "composer.permission.label" => Value::from((words.composer.permission.label)(string(&args[0]))),
         "composer.permission.switchBrowser" => json!(words.composer.permission.switch_browser),
         "composer.permission.keepSignedIn" => json!(words.composer.permission.keep_signed_in),
@@ -10751,6 +10757,8 @@ fn computer(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "computer.card.always" => json!(words.computer.card.always),
         "computer.card.alwaysHint" => json!(words.computer.card.always_hint),
         "computer.card.allowOnce" => json!(words.computer.card.allow_once),
+        "computer.card.allowSession" => json!(words.computer.card.allow_session),
+        "computer.card.allowSessionHint" => Value::from((words.computer.card.allow_session_hint)(string(&args[0]))),
         "computer.card.refuse" => json!(words.computer.card.refuse),
         "computer.card.atComputer" => json!(words.computer.card.at_computer),
         "computer.guide.title" => json!(words.computer.guide.title),

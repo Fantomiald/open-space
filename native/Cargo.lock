@@ -3342,6 +3342,7 @@ dependencies = [
  "ureq",
  "webkit2gtk",
  "webview2-com",
+ "windows-sys 0.61.2",
  "wry",
 ]
 

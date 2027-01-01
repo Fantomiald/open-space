@@ -18,7 +18,7 @@ use snowkite_core::rules::js;
 use snowkite_core::state::accounts::agents::{agent_default, agent_name};
 use snowkite_core::state::accounts::catalog::{AgentOffer, OfferState, agent_offers, catalog_agent, few_offers, offer_state, own_agent_id, with_agent};
 use snowkite_core::state::accounts::setup::{install_command, sign_in_line};
-use snowkite_core::words::t;
+use snowkite_core::words::{server_on_windows, t};
 
 use super::{command_error, hold, make_default, muted, node_text, preferences, set, stack, status, tag, tell};
 use crate::desktop::files::open_link;
@@ -207,7 +207,7 @@ fn offer(app: &Snowkite, cli: &str) -> (El, Vec<El>) {
     let state = offer_state(cli, known, statuses, app.agents.found.as_deref().unwrap_or_default());
     let status = statuses.get(cli);
     let needs_node = app.state.store.home(None).lacks_node(cli);
-    let install = install_command(cli, cfg!(windows));
+    let install = install_command(cli, server_on_windows());
     let sign_in = sign_in_line(cli);
     let said = match (state, status) {
         (OfferState::Missing, _) => words.missing_text,

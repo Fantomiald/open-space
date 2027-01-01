@@ -251,6 +251,25 @@ fn a_prompt_that_just_appeared_answers_neither_enter_nor_a_click() {
 }
 
 #[test]
+fn a_request_put_aside_is_one_line_and_keeps_what_was_chosen() {
+    let asks = |request: &str| session("a", &[questions(request, &[question("Which colors?", "", &["Red", "Blue"], true)])]);
+    let mut bench = Bench::asked_by(&[asks("q1")]);
+    bench.click("ask-a-option-1");
+    bench.click("fold-q1");
+    let [_, _, _, tall] = bench.rt.presented("s-a").expect("the line").0;
+    assert!(tall <= 40.0 && bench.reads("Which colors?") && !bench.reads("about Red"), "{tall}");
+    bench.key(Key::Text("1".into()));
+    assert!(bench.answered().is_empty());
+    bench.click("unfold-q1");
+    bench.pass(0.5);
+    bench.click("ask-a-send");
+    assert!(bench.answered()[0].to_string().contains("Blue"));
+    bench.click("fold-q1");
+    bench.told(asks("q2"));
+    assert!(bench.reads("about Red"));
+}
+
+#[test]
 fn a_double_click_does_not_answer_the_request_that_follows() {
     let next = command("r2", "git push", json!({}));
     let mut bench = Bench::asked_by(&[session("a", &[command("r1", "ls", json!({})), next.clone()])]);

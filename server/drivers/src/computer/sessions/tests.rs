@@ -674,6 +674,48 @@ fn asks_a_terminal_at_each_action() {
     });
 }
 
+/// an app that asks at each action is used freely once agreed to for the session, and in that session alone
+#[test]
+fn agrees_to_a_code_app_for_the_session() {
+    run(async {
+        let devin = ("com.exafunction.windsurf", "Devin");
+        let over = waits(600);
+        over.server.found.replace(Some(Rc::new(app(devin))));
+        let at = computer(over).await;
+        at.mac.turn_on("b").await;
+        let opening = at.start("a", open("Devin"));
+        let card = at.card().await;
+        assert_eq!((card.once, card.always, card.session, card.reason.clone()), (true, Some(false), Some(true), ComputerReason::Code));
+        at.mac.answer("a", &card.id, ComputerAnswer::Session);
+        opening.await.unwrap();
+        for request in [ComputerRequest::Look, click(10.0, 20.0), typed("x"), scroll_down()] {
+            at.act(request).await;
+            assert_eq!(at.state().card, None);
+        }
+        assert!(at.mac.apps().is_empty());
+        at.mac.turn_off("a");
+        at.mac.turn_on("a").await;
+        let _again = at.start("a", open("Devin"));
+        assert!(at.card().await.once);
+    });
+}
+
+/// a password manager is never agreed to for the session, whatever the page answers
+#[test]
+fn never_agrees_to_a_password_manager_for_the_session() {
+    run(async {
+        let over = waits(600);
+        over.server.found.replace(Some(Rc::new(app(("com.bitwarden.desktop", "Bitwarden")))));
+        let at = computer(over).await;
+        let opening = at.start("a", open("Bitwarden"));
+        let card = at.card().await;
+        assert_eq!(card.session, Some(false));
+        at.mac.answer("a", &card.id, ComputerAnswer::Session);
+        opening.await.unwrap();
+        assert_eq!(at.act(ComputerRequest::Look).await, waiting(WaitingFor::Card, "a", Some(("com.bitwarden.desktop", "Bitwarden"))));
+    });
+}
+
 /// says on the card all that the yes covers, with what nobody would see
 #[test]
 fn says_on_the_card_all_that_the_yes_covers() {

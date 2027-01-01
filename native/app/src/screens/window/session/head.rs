@@ -67,8 +67,10 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let quick = agents.is_some() || git.is_some();
     let status = row().key("head-status").items_center().gap(if narrow { 0.0 } else { 2.0 }).children(agents).children(git);
     if one_line {
-        // the tabs come first: the tags are beside them only where there is room for both
-        first = first.children((width > TABS_ALONE).then(|| row().shrink().min_w(0.0).max_w(TAGS).clip_x().child(rail::session_tags(app, id, cx))));
+        // the tabs come first: the tags are beside them only where there is room for both. A session without one keeps the
+        // button that gives it its first
+        let untagged = shown.session.tags.as_ref().is_none_or(|tags| tags.is_empty());
+        first = first.children((width > TABS_ALONE || untagged).then(|| row().shrink().min_w(0.0).max_w(TAGS).clip_x().child(rail::session_tags(app, id, cx))));
     } else if narrow && !in_tabs {
         // no room for the tags
         first = first.child(row().grow(1.0));
@@ -90,7 +92,9 @@ pub(super) fn head(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
             let tagged = session.tags.as_ref().is_some_and(|tags| !tags.is_empty()) || session.suggested_tag.is_some();
             let said = shown.several && quick || tagged || session.untrusted || session.machine.is_some() || line.is_some();
             let (beside, quick) = if shown.several { (None, Some(status)) } else { (Some(status), None) };
-            rows = rows.child(bar.children(beside).child(controls(app, shown).key("head-controls")));
+            // the tags too: in the bar while there is no line under it
+            let tags = (!said).then(|| rail::session_tags(app, id, cx));
+            rows = rows.child(bar.children(tags).children(beside).child(controls(app, shown).key("head-controls")));
             rows = rows.children(said.then(|| first.mt(4.0).children(line.map(|line| line.shrink())).children(quick)));
         }
     } else {

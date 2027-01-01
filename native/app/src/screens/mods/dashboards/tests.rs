@@ -450,11 +450,34 @@ fn the_corner_is_cut_out_of_the_page_once_the_tile_is_pointed_at() {
     let at = corner(&bench, "clock");
     bench.rt.pointer_move(at.0, at.1);
     bench.draw();
-    let page = bench.rect("mod-page-clock");
+    assert!(cut_at(&bench, "clock", at), "the page would take the press: {:?}", bench.rt.native_views().iter().map(|view| &view.occluders).collect::<Vec<_>>());
+}
+
+/// Is the page of this tile cut out at that point, so the window gets the pointer there?
+fn cut_at(bench: &Bench, id: &str, at: (f32, f32)) -> bool {
+    let page = bench.rect(&format!("mod-page-{id}"));
     let views = bench.rt.native_views();
     let view = views.iter().find(|view| (view.rect[0] - page[0]).abs() < 1.0).expect("its page");
     let holds = |hole: [f32; 4]| hole[0] <= at.0 && at.0 <= hole[0] + hole[2] && hole[1] <= at.1 && at.1 <= hole[1] + hole[3];
-    assert!(view.occluders.iter().any(|hole| holds(hole.rect)), "the page would take the press: {:?}", view.occluders);
+    view.occluders.iter().any(|hole| holds(hole.rect))
+}
+
+/// Outside macOS the page's view keeps the pointer: the tile is never told it is pointed at.
+#[test]
+fn outside_macos_the_corner_is_there_without_a_pointer_and_resizes() {
+    super::view::MAC.set(false);
+    let mut bench = Bench::new();
+    assert!(cut_at(&bench, "clock", corner(&bench, "clock")));
+    let by = step(&bench) * 2.0;
+    bench.drag(corner(&bench, "clock"), (by, ROW * 2.0));
+    assert_eq!(bench.saved(), json!([board("one", &[tile("clock", [0, 0, 6, 8]), tile("coins", [4, 8, 4, 6])])]));
+}
+
+#[test]
+fn on_macos_the_corner_waits_for_the_pointer() {
+    super::view::MAC.set(true);
+    let bench = Bench::new();
+    assert!(!cut_at(&bench, "clock", corner(&bench, "clock")));
 }
 
 // ---- narrow, empty, being built

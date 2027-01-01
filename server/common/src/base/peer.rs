@@ -4,8 +4,25 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 const LOOKS: usize = 3;
 
 pub fn of_this_user(client: SocketAddr, server: SocketAddr) -> bool {
-    let (SocketAddr::V4(client), SocketAddr::V4(server)) = (client, server) else { return false };
-    (0..LOOKS).find_map(|_| system::owned(client, server).ok().flatten()).unwrap_or(false)
+    holder(client, server).unwrap_or(false)
+}
+
+/// None when no program of this system holds `client`. What the system does not say counts as another user's.
+pub fn holder(client: SocketAddr, server: SocketAddr) -> Option<bool> {
+    let (SocketAddr::V4(client), SocketAddr::V4(server)) = (client, server) else { return Some(false) };
+    let mut unheard = None;
+    for _ in 0..LOOKS {
+        match system::owned(client, server) {
+            Ok(None) => {}
+            Ok(said) => return said,
+            Err(_) => unheard = Some(false),
+        }
+    }
+    unheard
+}
+
+pub fn in_wsl() -> bool {
+    cfg!(target_os = "linux") && system::shared_with_another_system()
 }
 
 pub fn can_tell() -> bool {
@@ -278,6 +295,7 @@ mod tests {
         let client = stream.local_addr().unwrap();
         assert!(of_this_user(client, server));
         assert!(!of_this_user(server, SocketAddr::from((Ipv4Addr::LOCALHOST, 1))));
+        assert_eq!(holder(server, SocketAddr::from((Ipv4Addr::LOCALHOST, 1))), None);
         assert!(!of_this_user("[::1]:5001".parse().unwrap(), server));
     }
 

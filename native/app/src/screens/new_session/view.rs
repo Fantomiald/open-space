@@ -69,8 +69,7 @@ pub fn launcher(app: &Snowkite, replacing: Option<&str>, cx: &mut Cx<Snowkite>) 
     page = page.child(intro(replacing, frame, theme)).child(field_box(app, &now, frame, cx));
     let note = now.note();
     if !note.is_empty() {
-        page =
-            page.child(el().key("launcher-note").px(8.0).role("status").label(note.clone()).child(text(note).font(sizes::SMALL).color(c.text_muted).wrap().w_full().a11y_hidden()));
+        page = page.child(el().key("launcher-note").role("status").label(note.clone()).child(text(note).font(sizes::SMALL).color(c.text_muted).wrap().w_full().a11y_hidden()));
     }
     page = page.children(under(app, &now, frame));
     if let Some(repo) = now.repo.filter(|repo| !now.resuming() && now.team.is_none() && repo.merged >= TO_TIDY) {
@@ -130,7 +129,7 @@ fn intro(replacing: Option<&str>, frame: Frame, theme: &Theme) -> El {
     } else if frame.compact {
         8.0
     } else {
-        12.0
+        16.0
     });
     if !frame.low {
         intro = intro.child(mark.a11y_hidden());
@@ -145,7 +144,7 @@ fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) 
     let (least, room) = match (frame.low, frame.compact) {
         (true, _) => (56.0, 14.0),
         (_, true) => (64.0, 14.0),
-        _ => (88.0, 18.0),
+        _ => (88.0, 16.0),
     };
     // twelve lines, and never more than its share of the window
     let most = ((cx.window_height() * 0.4 / 24.0) as usize).clamp(2, 12);
@@ -156,6 +155,7 @@ fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) 
         .color(c.text)
         .spellcheck(true)
         .no_focus_ring()
+        .wrap_anywhere()
         .w_full()
         .on_edit(|app: &mut Snowkite| &mut app.new_session.edit)
         .on_input_change(|app: &mut Snowkite, tx: &mut Tx| {
@@ -169,7 +169,7 @@ fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) 
         LAUNCHER_DRAFT,
         input,
         sizes::TEXT_MD,
-        (most, f32::INFINITY),
+        (most, most as f32 * 24.0),
         cx,
     ));
     let field = field.on_key_preview(|app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
@@ -182,7 +182,7 @@ fn field_box(app: &Snowkite, now: &Choice, frame: Frame, cx: &mut Cx<Snowkite>) 
     // under the words too, a press is for the field
     let field = field.cursor(Cursor::Text).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus(FIELD, false)).focusable(false).role("presentation");
 
-    let mut options = row().key("launcher-options").w_full().items_center().gap(4.0).pt(12.0).px(10.0).pb(10.0);
+    let mut options = row().key("launcher-options").w_full().items_center().gap(4.0).pt(12.0).px(8.0).pb(8.0);
     if now.team.is_none() {
         options = options.child(add_menu(theme));
     }
@@ -338,7 +338,7 @@ fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
     let isolates = place(app, now).map(framed);
     if frame.compact {
         let ticket = ticket(app, theme);
-        return (isolates.is_some() || ticket.is_some()).then(|| row().w_full().px(4.0).gap(8.0).items_center().children(isolates).children(ticket));
+        return (isolates.is_some() || ticket.is_some()).then(|| row().w_full().gap(8.0).items_center().children(isolates).children(ticket));
     }
     let bar = || el().w(1.0).h_full().fill(c.tint_3);
     let mut folder_place = row().key("launcher-where").h(sizes::HEIGHT).shrink().min_w(0.0).items_center().radius(sizes::RADIUS_SM).border(sizes::BORDER, c.tint_3);
@@ -348,10 +348,11 @@ fn under(app: &Snowkite, now: &Choice, frame: Frame) -> Option<El> {
     if let Some(folder) = folder(app, now, false) {
         folder_place = folder_place.children(two.then(bar)).child(folder);
     }
-    let mut line =
-        row().w_full().min_h(sizes::HEIGHT).px(4.0).gap(8.0).items_center().child(folder_place).children(isolates).children(section(app, theme)).children(ticket(app, theme));
-    if now.machine.is_none() {
-        let hint = row().gap(4.0).items_center().child(kbd(&quick_keys(app), false, theme)).child(text(words.start_now_short).font(sizes::SMALL).color(c.text_faint));
+    let mut line = row().w_full().min_h(sizes::HEIGHT).gap(8.0).items_center().child(folder_place).children(isolates).children(section(app, theme)).children(ticket(app, theme));
+    // the shortcut knows nothing of a folder chosen here
+    if now.machine.is_none() && now.cwd == now.start_folder {
+        let hint =
+            row().key("launcher-hint").gap(4.0).items_center().child(kbd(&quick_keys(app), false, theme)).child(text(words.start_now_short).font(sizes::SMALL).color(c.text_muted));
         line = line.child(el().grow(1.0)).child(hint);
     }
     Some(line.key("launcher-under"))
@@ -424,7 +425,7 @@ fn tidy(now: &Choice, repo: &FolderRepo, theme: &Theme) -> El {
     let action = headless::Button::new(action)
         .label(words.tidy_action)
         .on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.open_branches(Some(&cwd), machine.as_deref())));
-    let line = row().key("launcher-to-tidy").w_full().px(8.0).gap(8.0).items_center().child(icons::sized(icons::clean(), sizes::ICON_XS).color(c.text_muted));
+    let line = row().key("launcher-to-tidy").w_full().gap(8.0).items_center().child(icons::sized(icons::clean(), sizes::ICON_XS).color(c.text_muted));
     line.child(text((words.tidy)(repo.merged as f64, folder_name(&repo.root))).font(sizes::SMALL).color(c.text_muted).wrap().shrink()).child(action.build())
 }
 
@@ -433,18 +434,18 @@ fn resume(app: &Snowkite, now: &Choice, frame: Frame, cx: &Cx<Snowkite>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().composer.launcher;
-    let title = el().role("heading").label(words.resume).child(text(words.resume).font(sizes::LABEL).color(c.text_muted).a11y_hidden());
-    let head = row().w_full().min_h(sizes::HEIGHT).mb(4.0).pl(4.0).gap(12.0).items_center().justify_between();
+    let title = el().role("heading").label(words.resume).child(text(words.resume).font(TextStyle::new(sizes::TEXT_MD, sizes::SEMIBOLD)).color(c.text).a11y_hidden());
+    let head = row().w_full().min_h(sizes::HEIGHT).gap(12.0).items_center().justify_between();
     let section = col().key("launcher-resume").role("region").w_full().gap(4.0).pt(if frame.low {
         20.0
     } else if frame.compact {
         24.0
     } else {
-        36.0
+        32.0
     });
     let said = |words: String| {
         let line = text(words.clone()).font(sizes::BODY).color(c.text_muted).wrap().w_full().a11y_hidden();
-        el().key("launcher-resume-status").role("status").label(words).w_full().px(4.0).py(12.0).child(line)
+        el().key("launcher-resume-status").role("status").label(words).w_full().py(12.0).child(line)
     };
     if !now.lists_conversations() {
         let none = snowkite_core::protocol::Preferences::default();
@@ -471,12 +472,12 @@ fn resume(app: &Snowkite, now: &Choice, frame: Frame, cx: &Cx<Snowkite>) -> El {
     let whole = app.new_session.chosen.all_shown || looked;
     let shown = if whole { found.len() } else { found.len().min(RESUME_SHOWN) };
     let rows = found[..shown].iter().map(|conversation| conversation_row(app, now, conversation, frame));
-    let section = section.child(col().key("launcher-resume-list").role("list").mx(-8.0).gap(1.0).children(rows));
+    let section = section.child(col().key("launcher-resume-list").role("list").mx(-12.0).children(rows));
     if shown == found.len() {
         return section;
     }
     let others = (words.see_others)((found.len() - shown) as f64);
-    let body = row().h(sizes::HEIGHT).mt(4.0).px(4.0).items_center().radius(sizes::RADIUS_MD).hover_fill(c.tint_1).cursor(Cursor::Pointer).hover_group();
+    let body = row().h(sizes::HEIGHT).mt(4.0).ml(-8.0).px(8.0).items_center().radius(sizes::RADIUS_MD).hover_fill(c.tint_1).cursor(Cursor::Pointer).hover_group();
     let body = body.child(text(others.clone()).font(sizes::SMALL).color(c.text_muted).group_color(c.text).a11y_hidden());
     let more =
         headless::Button::new(ring(body, theme).key("launcher-resume-more")).label(others).on_press(|app: &mut Snowkite, _: &mut Tx| app.new_session.chosen.all_shown = true);
@@ -490,13 +491,15 @@ fn find(app: &Snowkite, frame: Frame) -> El {
     let used = !app.new_session.find.text.is_empty() || app.new_session.finding;
     // in a column it is its icon until it is used
     let closed = frame.compact && !used;
+    let resting = !frame.compact && !used;
     let input = TextField::input(&app.new_session.find, sizes::SMALL)
         .key("launcher-find")
         .label(words.search_conversations)
-        .placeholder(words.search_messages, if closed { Color::TRANSPARENT } else { c.text_muted })
+        .placeholder(words.search_messages, if closed || resting { Color::TRANSPARENT } else { c.text_muted })
         .on_edit(|app: &mut Snowkite| &mut app.new_session.find)
         .on_change(|app: &mut Snowkite, _: &mut Tx| app.new_session.followed = false);
-    let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).grow(1.0).min_w(0.0);
+    let input = input.build().role("searchbox").color(c.text).no_focus_ring().spellcheck(false).min_w(0.0);
+    let input = if resting { input.w(1.0).ml(-7.0) } else { input.grow(1.0) };
     let ground = row()
         .key("launcher-find-box")
         .h(sizes::HEIGHT)
@@ -512,15 +515,29 @@ fn find(app: &Snowkite, frame: Frame) -> El {
     } else if closed {
         ground.w(sizes::HEIGHT).clip_x().cursor(Cursor::Text).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus("launcher-find", false)).focusable(false).hover_fill(c.tint_1)
     } else {
-        ground.w(208.0).hover_fill(c.tint_1)
+        ground.mr(-8.0).cursor(Cursor::Text).on_press(|_: &mut Snowkite, tx: &mut Tx| tx.focus("launcher-find", false)).focusable(false).hover_fill(c.tint_1)
     };
-    ground.child(icons::sized(icons::search(), sizes::ICON_SM).color(c.text_muted)).child(input)
+    let name = resting.then(|| text(words.search_messages).font(sizes::SMALL).color(c.text_muted).a11y_hidden());
+    ground.child(icons::sized(icons::search(), sizes::ICON_SM).color(c.text_muted)).children(name).child(input)
 }
 
 /// The title of a conversation, without the name its session had.
 pub(super) fn heading(conversation: &Conversation) -> &str {
     let name = conversation.name.as_deref().filter(|name| !name.is_empty());
     name.and_then(|name| conversation.title.strip_prefix(name)).and_then(|rest| rest.strip_prefix(" · ")).unwrap_or(&conversation.title)
+}
+
+/// A title that starts with a link, as its words then its site.
+pub(super) fn without_link(title: &str) -> (&str, Option<&str>) {
+    let Some(address) = title.strip_prefix("https://").or_else(|| title.strip_prefix("http://")) else { return (title, None) };
+    let (address, words) = address.split_once(char::is_whitespace).unwrap_or((address, ""));
+    let site = address.split(['/', '?', '#']).next().unwrap_or_default();
+    let site = site.strip_prefix("www.").unwrap_or(site);
+    match (site, words.trim()) {
+        ("", _) => (title, None),
+        (site, "") => (site, None),
+        (site, words) => (words, Some(site)),
+    }
 }
 
 fn conversation_row(app: &Snowkite, now: &Choice, conversation: &Conversation, frame: Frame) -> El {
@@ -530,10 +547,12 @@ fn conversation_row(app: &Snowkite, now: &Choice, conversation: &Conversation, f
     let id = conversation.id.clone();
     let on = app.new_session.chosen.resume.as_ref() == Some(&id);
     let (title, when) = (heading(conversation).to_owned(), age(&Words, choice::now() - conversation.updated_at as i64));
-    let ink = if on { c.text } else { c.text_secondary };
-    let name = text(title.clone()).font(sizes::BODY).color(ink).group_color(c.text).truncate().grow(1.0).min_w(0.0).help(title.clone());
+    let (short, site) = without_link(&title);
+    let name = text(short.to_owned()).font(sizes::BODY).color(c.text).truncate().shrink().min_w(0.0);
+    let site = site.map(|site| text(site.to_owned()).font(sizes::SMALL).color(c.text_muted));
+    let name = row().grow(1.0).min_w(0.0).gap(8.0).items_center().help(title.clone()).child(name).children(site);
     let mut said = vec![title];
-    let mut end = row().gap(8.0).items_center();
+    let mut end = row().gap(12.0).items_center();
     if let Some(provider) = conversation.provider.as_deref() {
         let name = agent_name(provider, now.preferences().unwrap_or(&Preferences::default()));
         said.push(name.clone());
@@ -556,7 +575,7 @@ fn conversation_row(app: &Snowkite, now: &Choice, conversation: &Conversation, f
     }
     said.push(when.clone());
     let line = row().w_full().gap(16.0).items_center().child(name).child(end.child(digits(text(when).font(sizes::SMALL).color(c.text_muted))));
-    let mut body = col().w_full().min_h(40.0).px(12.0).py(6.0).gap(2.0).justify_center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_group().child(line.a11y_hidden());
+    let mut body = col().w_full().min_h(36.0).px(12.0).py(4.0).gap(2.0).justify_center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_group().child(line.a11y_hidden());
     if let Some(found) = &conversation.r#match {
         said.push(found.text.clone());
         body = body.child(snippet(&format!("launcher-match-{id}"), &found.text, found.start as usize, found.length as usize, sizes::SMALL, c.text_muted, theme).a11y_hidden());

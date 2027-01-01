@@ -394,6 +394,7 @@ pub static FR: ServerDictionary = ServerDictionary {
         empty_name: "Le nom ne peut pas être vide.",
         trust_needed: "Ce dossier fait tourner du code à lui: confirme d’abord.",
         account_waits: |name, what| format!("Le passage sur {name} attend la fin {what}: d’ici là, les messages partent sur le compte où était la session."),
+        account_refused: |name| format!("La session n’a pas pu passer sur {name}: un tour est en cours. Choisis-le à nouveau quand il sera fini."),
         held_by_subagents: "des sous-agents en cours",
         held_by_background: "du travail en arrière-plan",
         held_by_wakeup: "du réveil planifié",
@@ -506,6 +507,8 @@ pub static FR: ServerDictionary = ServerDictionary {
         not_utf8: "Ce fichier n’est pas en UTF-8: l’enregistrer ici abîmerait ses accents. Rien n’a été changé.",
         too_big: "Ce fichier est trop long pour l’éditeur (2 Mo au plus).",
         outside: "Le dossier de cette session n’est plus dans les dossiers autorisés.",
+        not_folder: |path| format!("{path} n’est pas un dossier de cet ordinateur. Rien n’a été enregistré."),
+        folders_left_out: |paths| format!("Pas un dossier de cet ordinateur: {paths}. Tout le reste a été enregistré."),
     },
     journal: Journal {
         missing: |name| format!("La note {name} n’est plus dans le dossier du tableau."),

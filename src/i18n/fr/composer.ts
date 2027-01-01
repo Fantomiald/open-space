@@ -174,7 +174,7 @@ export const composer = {
     model: 'Modèle',
     permissions: 'Autorisations',
     start: 'Lancer',
-    startNowShort: 'tout de suite',
+    startNowShort: 'session vide',
     mentionShort: 'fichier ou personne',
     seeOthers: (count: number) => `Voir ${count === 1 ? "l’autre" : `les ${count} autres`}`,
     searchMessages: 'Chercher dans les messages',
@@ -244,6 +244,8 @@ export const composer = {
     notSent: (name: string, machine: string) => `Impossible d’envoyer ${name || 'ce fichier'} à ${machine}.`,
   },
   permission: {
+    fold: 'Replier',
+    unfold: 'Déplier',
     label: (tool: string) => `Autorisation demandée pour ${tool}`,
     switchBrowser: 'Changer de navigateur',
     keepSignedIn: 'Garder un site connecté',

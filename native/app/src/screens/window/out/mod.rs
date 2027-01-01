@@ -327,7 +327,7 @@ pub(crate) fn key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let taken = crate::PLACES.iter().filter(|place| !std::ptr::fn_addr_eq(place.key, shortcuts)).any(|place| (place.key)(app, event, tx));
     taken
         || (session_of(tx.window_key()).is_some() && crate::keys::dictates(app, event, tx))
-        || crate::keys::typed_plus(app, event)
+        || crate::keys::typed_plus(app, event, cfg!(target_os = "macos"))
         || (event.key == Key::Escape && escape(app, tx))
 }
 

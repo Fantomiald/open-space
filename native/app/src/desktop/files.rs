@@ -169,7 +169,7 @@ pub fn pick_folder(app: &mut Snowkite, tx: &mut Tx, picked: fn(&mut Snowkite, &P
         return;
     }
     tx.open_folder(FileDialogOptions::default(), move |app, result, tx| match result {
-        Ok(Some(path)) if path.is_dir() => picked(app, &path, tx),
+        Ok(Some(path)) if path.is_dir() => picked(app, &app.server.folder(path), tx),
         Ok(Some(path)) => app.warn(&format!("{}: {}", path.display(), t().session.explorer.missing), tx),
         Ok(None) => {}
         Err(error) => app.warn(&error.to_string(), tx),

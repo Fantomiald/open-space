@@ -9,7 +9,8 @@ import { gitSummary } from '../state/pending.ts';
 import { isPutOff, usePendingLater } from '../state/pending-later.ts';
 import { isWorking } from '../state/queue.ts';
 import { useSessions } from '../state/sessions.ts';
-import { BranchIcon, ChevronDownIcon, CloseIcon, TodoIcon } from './Icons.tsx';
+import { FoldArrow } from './Fold.tsx';
+import { BranchIcon, CloseIcon, TodoIcon } from './Icons.tsx';
 import { WindowCompactContext } from './useWindowDrag.ts';
 
 export function PendingStrip({ session }: { session: SessionInfo }) {
@@ -27,7 +28,7 @@ export function PendingStrip({ session }: { session: SessionInfo }) {
     <section className="cp-pending" aria-label={words.title} data-folded={folded} data-git-only={!items.length || undefined}>
       <div className="cp-pending__head">
         <button type="button" className="cp-pending__title" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-          <ChevronDownIcon />{words.title}<span className="cp-pending__count">{items.length + (git ? 1 : 0)}</span>
+          {words.title}<span className="cp-pending__count">{items.length + (git ? 1 : 0)}</span>
         </button>
         {putAway
           ? <span className="cp-pending__note">{words.putAway}</span>
@@ -36,6 +37,7 @@ export function PendingStrip({ session }: { session: SessionInfo }) {
               <button type="button" className="cp-pending__later" onClick={() => { putOff(session); setFolded(true); }}>{words.later}</button>
             </Tooltip>
           )}
+        <FoldArrow folded={folded} onToggle={() => setFolded(!folded)} />
       </div>
       {!folded && (
         <ul className="cp-pending__list">

@@ -1,7 +1,7 @@
 use std::net::TcpListener;
 use std::sync::Mutex;
 
-use super::super::link::Trouble;
+use super::super::link::{Holder, Trouble};
 use super::*;
 
 const SECRET: &str = "made-up-secret-of-43-characters-for-a-test_";
@@ -122,6 +122,89 @@ fn a_program_that_says_nothing_or_too_little_at_a_time_is_left() {
         }
     });
     let began = Instant::now();
-    assert!(proves(&mut stream, SECRET, Duration::from_millis(300)).is_err());
+    assert!(proves(&mut stream, SECRET, Proof::Direct, Duration::from_millis(300)).is_err());
     assert!(began.elapsed() < Duration::from_secs(5));
+}
+
+/// A program in between with a connection of its own to the server, as the localhost relay of WSL.
+fn behind_a_relay(answer: impl Fn(&str, &TcpStream) -> String + Send + 'static) -> (TcpListener, Link) {
+    let (real, _) = listening();
+    let behind = real.local_addr().unwrap();
+    serving(real, answer);
+    let (listener, link) = listening();
+    let relay = listener.try_clone().unwrap();
+    std::thread::spawn(move || {
+        for mut near in relay.incoming().flatten() {
+            let mut far = TcpStream::connect(behind).unwrap();
+            let (mut near_too, mut far_too) = (near.try_clone().unwrap(), far.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut near_too, &mut far_too);
+                let _ = far_too.shutdown(Shutdown::Write);
+            });
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut far, &mut near);
+                let _ = near.shutdown(Shutdown::Write);
+            });
+        }
+    });
+    (listener, link)
+}
+
+/// `port`: the one the window dials, which is the server's too with WSL.
+fn seen_by_the_server(port: u16, secret: &'static str) -> impl Fn(&str, &TcpStream) -> String {
+    move |asked, stream| {
+        if !asked.starts_with("GET /proof?") {
+            return honest(asked, stream);
+        }
+        let client = stream.peer_addr().unwrap();
+        let answer = proof(asked, secret, client, SocketAddr::from(([127, 0, 0, 1], port)));
+        answer.replace("\r\n\r\n", &format!("\r\nx-snowkite-client: {client}\r\n\r\n"))
+    }
+}
+
+#[test]
+fn a_relay_of_this_account_is_taken_with_the_client_the_server_saw() {
+    let port = Arc::new(Mutex::new(0));
+    let known = port.clone();
+    let (listener, link) = behind_a_relay(move |asked, stream| seen_by_the_server(*known.lock().unwrap(), SECRET)(asked, stream));
+    *port.lock().unwrap() = listener.local_addr().unwrap().port();
+    assert_eq!(link.cookie(), Err(Trouble::Stranger), "a direct link takes no relay");
+    let ours: Holder = |theirs, own| Some(theirs.port() != own.port() && own.ip().is_loopback());
+    assert_eq!(Link { proof: Proof::Relayed(ours), ..link.clone() }.cookie(), Ok("poste_session=k".to_owned()));
+    for holder in [(|_, _| Some(false)) as Holder, |_, _| None] {
+        assert_eq!(Link { proof: Proof::Relayed(holder), ..link.clone() }.cookie(), Err(Trouble::Stranger), "a relay of another account, or of nobody known");
+    }
+}
+
+#[test]
+fn a_relay_of_this_account_does_not_replace_the_secret() {
+    let port = Arc::new(Mutex::new(0));
+    let known = port.clone();
+    let (listener, link) = behind_a_relay(move |asked, stream| seen_by_the_server(*known.lock().unwrap(), "another-secret")(asked, stream));
+    *port.lock().unwrap() = listener.local_addr().unwrap().port();
+    assert_eq!(Link { proof: Proof::Relayed(|_, _| Some(true)), ..link }.cookie(), Err(Trouble::Stranger));
+    // an older server says no client
+    let (listener, link) = listening();
+    let heard = serving(listener, honest);
+    assert_eq!(Link { proof: Proof::Relayed(|_, _| Some(true)), ..link }.cookie(), Err(Trouble::Stranger));
+    assert!(!heard.lock().unwrap().join("").contains(SECRET));
+}
+
+#[test]
+fn a_relay_of_another_account_is_refused_even_with_our_own_port() {
+    let (listener, link) = listening();
+    let port = listener.local_addr().unwrap().port();
+    let heard = serving(listener, seen_by_the_server(port, SECRET));
+    assert_eq!(Link { proof: Proof::Relayed(|_, _| Some(true)), ..link.clone() }.cookie(), Ok("poste_session=k".to_owned()));
+    heard.lock().unwrap().clear();
+    assert_eq!(Link { proof: Proof::Relayed(|_, _| Some(false)), ..link }.cookie(), Err(Trouble::Stranger));
+    assert!(!heard.lock().unwrap().join("").contains(SECRET));
+}
+
+#[test]
+fn a_connection_no_program_here_holds_is_taken_only_as_the_server_saw_it() {
+    let (listener, link) = listening();
+    let port = listener.local_addr().unwrap().port();
+    serving(listener, seen_by_the_server(port, SECRET));
+    assert_eq!(Link { proof: Proof::Relayed(|_, _| None), ..link }.cookie(), Ok("poste_session=k".to_owned()));
 }

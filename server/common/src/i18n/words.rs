@@ -296,6 +296,7 @@ pub struct Sessions {
     pub empty_name: &'static str,
     pub trust_needed: &'static str,
     pub account_waits: fn(&str, &str) -> String,
+    pub account_refused: fn(&str) -> String,
     pub held_by_subagents: &'static str,
     pub held_by_background: &'static str,
     pub held_by_wakeup: &'static str,
@@ -447,6 +448,8 @@ pub struct Files {
     pub not_utf8: &'static str,
     pub too_big: &'static str,
     pub outside: &'static str,
+    pub not_folder: fn(&str) -> String,
+    pub folders_left_out: fn(&str) -> String,
 }
 
 pub struct Journal {

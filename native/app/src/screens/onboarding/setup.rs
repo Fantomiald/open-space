@@ -26,6 +26,7 @@ use super::apps::{self, OWN, Others};
 use super::opening::Opening;
 use super::{look, on_main, version};
 use crate::Snowkite;
+use crate::desktop::server;
 use crate::screens::new_session;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,6 +238,8 @@ pub struct Setup {
     pub catalog: bool,
     pub typing: bool,
     pub failed: bool,
+    /// what was typed is no folder of this computer
+    pub missing: bool,
     pub path: TextEdit,
     pub allowed: bool,
     /// the last button was pressed, then its settings sent
@@ -777,7 +780,7 @@ fn add_folder(app: &mut Snowkite, folder: &str, tx: &mut Tx) {
 pub fn ask_folder(app: &mut Snowkite, tx: &mut Tx) {
     app.onboarding.setup.failed = false;
     tx.open_folder(FileDialogOptions::default(), |app: &mut Snowkite, answer, tx| match answer {
-        Ok(Some(path)) if Path::is_dir(&path) => add_folder(app, &path.display().to_string(), tx),
+        Ok(Some(path)) if Path::is_dir(&path) => add_folder(app, &app.server.folder(path).display().to_string(), tx),
         Ok(None) => {}
         _ => unpicked(app, tx),
     });
@@ -790,16 +793,21 @@ pub fn unpicked(app: &mut Snowkite, tx: &mut Tx) {
 }
 
 pub fn add_typed(app: &mut Snowkite, tx: &mut Tx) {
-    let typed = app.onboarding.setup.path.text.trim().to_owned();
+    let typed = server::folder_there(app.onboarding.setup.path.text.trim());
+    if typed.is_empty() {
+        return;
+    }
     let folder = without_trailing_separator(&typed);
-    if is_full_path(folder) {
+    if is_full_path(folder) && app.server.may_have(folder) {
         add_folder(app, folder, tx);
         stop_typing(app, tx);
+    } else {
+        app.onboarding.setup.missing = true;
     }
 }
 
 pub fn stop_typing(app: &mut Snowkite, tx: &mut Tx) {
-    app.onboarding.setup.typing = false;
+    (app.onboarding.setup.typing, app.onboarding.setup.missing) = (false, false);
     app.onboarding.setup.path.clear();
     tx.focus(STAGE, false);
 }

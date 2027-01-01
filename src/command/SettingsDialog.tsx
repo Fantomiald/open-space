@@ -48,6 +48,7 @@ import { LogsPanel, LogsTools } from './LogsPanel.tsx';
 import { MemoryPanel } from './MemoryPanel.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
 import { PushPhoneRow } from './PushPhoneRow.tsx';
+import { followedFolders } from '../state/settings-follow.ts';
 import { useAutosave } from './useAutosave.ts';
 import { useCan } from './useCan.ts';
 import { Block, Choice, EmptyState, Row } from './PrefsRow.tsx';
@@ -272,6 +273,8 @@ function SettingsEditor() {
     ...preferences, roots: rootsLocked ? roots : preferences.roots, journalFolder: homeRelative(preferences.journalFolder), automataFolder: homeRelative(preferences.automataFolder), worktreesFolder: homeRelative(preferences.worktreesFolder),
   }));
   const sent = useRef(draft);
+  const shown = useRef(draft);
+  shown.current = draft;
   const terminal = draft.terminal ?? 'cmd';
   const change = (changes: Partial<Preferences>) => setDraft((current) => ({ ...current, ...changes }));
   useWallpaperPreview(draft);
@@ -337,6 +340,14 @@ function SettingsEditor() {
     sent.current = { ...sent.current, maxLive: preferences.maxLive };
     setDraft((current) => ({ ...current, maxLive: preferences.maxLive }));
   }, [preferences.maxLive]);
+
+  // the server said its settings: folders it refused, or changed elsewhere, show as it has them
+  useEffect(() => {
+    if (rootsLocked) return;
+    const told = followedFolders(sent.current, shown.current, preferences);
+    sent.current = { ...sent.current, ...told };
+    setDraft((current) => ({ ...current, ...told }));
+  }, [preferences, rootsLocked]);
 
   // a row picked in the search palette comes into view, lit for a moment
   useEffect(() => {
@@ -956,6 +967,7 @@ function SettingsEditor() {
         <div className="cp-settings__phone-bar" data-section>
           <button type="button" className="cp-icon-button" aria-label={words.back} title={words.back} onClick={() => { setQuery(''); setStep('menu'); }}><BackIcon /></button>
           <h2>{searching ? words.search : words.sections[section]}</h2>
+          <SaveNote status={status} />
           <NoticeBand />
         </div>
         <div className="cp-sheet">

@@ -11,7 +11,7 @@ use shared::types::{ComputerApp, ComputerAsked, ComputerCard, ComputerPoint, Com
 use tokio::task::spawn_local;
 
 use super::super::driver::{Button, Click, Direction, Done, Driver, DriverElement, DriverError, DriverReason, Scroll, Spot, Target};
-use super::super::rules::gate::{ComputerAction, Reading, Refusal, ScreenWindow, Verdict, has_secure_field, is_browser, overlap};
+use super::super::rules::gate::{ComputerAction, Reading, Refusal, ScreenWindow, Verdict, for_session, has_secure_field, is_browser, overlap};
 use super::super::rules::watch::shown_name;
 use super::computers::{Card, Session, SessionRef, Signal, View, aborted, taken_since};
 use super::*;
@@ -525,7 +525,8 @@ impl Computers {
         let _ = SystemRandom::new().fill(&mut id);
         let id = id.iter().map(|byte| format!("{byte:02x}")).collect();
         let asked = asked_of(&call.request, call.session.borrow().view.as_ref());
-        let card = ComputerCard { id, app: named, once, reason, always: Some(always), asked: Some(asked) };
+        let session = once && for_session(&reason);
+        let card = ComputerCard { id, app: named, once, reason, always: Some(always), session: Some(session), asked: Some(asked) };
         call.session.borrow_mut().card = Some(Card { card, asked: call.request.clone() });
         self.publish();
         let left = Duration::from_secs_f64((call.deadline - self.server.now()).max(0.0) / 1000.0);

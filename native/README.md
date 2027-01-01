@@ -56,7 +56,7 @@ SNOWKITE_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree
 | `--script <file.json>` | clicks and keys played before the picture, in Rune's script format |
 | `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
 
-Without `SNOWKITE_PAIR`, the packaged app joins the Snowkite already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts the `snowkite-server` laid beside it and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs)). To try this from the repository on a throwaway folder, name a server program instead (it gets no key vault, so nothing is asked of the system):
+Without `SNOWKITE_PAIR`, the packaged app joins the Snowkite already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts the `snowkite-server` laid beside it and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs)). On Windows, `SNOWKITE_WSL=<distribution>` has it do the same in WSL: it installs the server of its version there; a build without `SNOWKITE_VERSION` runs the one at `~/snowkite/current`. To try this from the repository on a throwaway folder, name a server program instead (it gets no key vault, so nothing is asked of the system):
 
 ```sh
 cargo build --manifest-path server/Cargo.toml --workspace
@@ -114,7 +114,7 @@ A screen is a folder of `app/src/screens/`, and it is written without touching a
 
 - `app.look.theme.colors` has every colour of the style shown, each with the token it stands for (`colors.rs`). `theme.raised`, `overlay`, `glass` and `menu` are lists of shadows, `theme.terminal` is what a terminal takes. Never a colour written in a screen, nor `rune::tok::theme`, which knows only light and dark.
 - `theme::sizes` has the text styles, spaces, radii, heights, icon sizes and `ease(seconds)`. `app.look.choice().thread_text()` is what conversations are written in, `theme::tags` the colours of tags.
-- `app.look.choose(Choice::read(preferences), tx)` changes the style, the conversation font and the motion, in every window in the same frame. The size and the width of a conversation are there too (`thread_size`, `thread_width`); nothing sets the density or the size of the rest: like the page's zoom, `look.zoom_by(steps)` makes everything larger, and the system's own text size counts.
+- `app.look.choose(Choice::read(preferences), tx)` changes the style, the conversation font and the motion, in every window in the same frame. The size and the width of a conversation are there too (`thread_size`, `thread_width`); nothing sets the density or the size of the rest: like the page's zoom, `look.zoom_by(steps)` makes everything larger (the View menu on macOS; elsewhere Ctrl with `=` or `+`, `-` and `0`, in [keys.rs](app/src/keys.rs)), and the system's own text size counts.
 - The fonts are in the program, whole, from [Google Fonts](https://github.com/google/fonts) (`assets/fonts`, with their licence). Code is in JetBrains Mono on every system, where the page takes the system's.
 
 A picture of all of it in one style, with no window (macOS), from `native/`:

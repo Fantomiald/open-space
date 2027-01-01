@@ -1016,3 +1016,48 @@ fn the_shortcuts_go_from_a_session_to_the_next_and_to_its_panels() {
     keys(&mut desk, 'g');
     assert_eq!(desk.view(&id), PanelView::Thread);
 }
+
+/// A window in which a session in tabs has two lines.
+const TWO_LINE_DESK: f32 = 975.0;
+
+/// In tabs, what is under the bar comes only when the session says something of itself.
+fn in_tabs(width: f32, more: Value) -> Desk {
+    let mut desk = Desk::new(width);
+    desk.hears(json!({ "t": "hello", "sessions": [session("a", more)], "preferences": { "language": "en", "sessionLayout": "tabs" } }));
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.open_tab("a", true)));
+    desk.draw();
+    desk
+}
+
+#[test]
+fn in_tabs_a_session_without_a_tag_gets_its_first_from_the_bar() {
+    let mut desk = in_tabs(WIDE, json!({}));
+    let (tabs, add) = (desk.rect("open-tab-a"), desk.rect("tags-a-add"));
+    assert!(add[1] >= tabs[1] - 8.0 && add[1] + add[3] <= tabs[1] + tabs[3] + 8.0, "in the bar: {add:?} {tabs:?}");
+    desk.key(Key::Text("t".into()));
+    assert!(desk.there("tag-pick-search"), "T opens the picker");
+    for letter in "billing".chars() {
+        desk.key(Key::Text(letter.to_string()));
+    }
+    desk.key(Key::Enter);
+    assert_eq!(desk.sent("tags"), [json!({ "t": "tags", "sessionId": "a", "tags": ["billing"] })]);
+}
+
+#[test]
+fn in_tabs_the_tags_are_under_the_bar_and_only_there() {
+    let desk = in_tabs(TWO_LINE_DESK, json!({ "tags": ["billing"] }));
+    let tabs = desk.rect("open-tab-a");
+    assert!(desk.rect("tags-a-0")[1] >= tabs[1] + tabs[3] && desk.rect("tags-a-add")[1] >= tabs[1] + tabs[3]);
+    let adds = desk.rt.elements().into_iter().filter(|one| one.key.as_deref() == Some("tags-a-add")).count();
+    assert_eq!(adds, 1);
+}
+
+#[test]
+fn in_tabs_on_one_line_too_narrow_for_tags_a_session_without_one_can_still_get_one() {
+    let mut desk = in_tabs(1100.0, json!({}));
+    let pane = desk.rect("s-a")[2];
+    assert!(pane > 640.0 && pane <= 900.0, "one line, without room for tags: {pane}");
+    assert!(desk.there("tags-a-add"));
+    desk.key(Key::Text("t".into()));
+    assert!(desk.there("tag-pick-search"), "T opens the picker");
+}

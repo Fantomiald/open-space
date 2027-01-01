@@ -1,4 +1,4 @@
-use super::screen::{Seat, Spot, modifiers, named};
+use super::screen::{Seat, Spot, modifiers, named, zoom_modifiers};
 use super::*;
 use crate::app as app_of;
 use crate::testing::inks;
@@ -1214,10 +1214,12 @@ fn zooms_the_app(it: &mut Shown) {
 
 #[test]
 fn the_view_menu_zooms_the_page_that_has_the_keyboard() {
+    assert_eq!([zoom_modifiers(true), zoom_modifiers(false)], [4, 2], "Command, then Control");
+    let held = zoom_modifiers(cfg!(target_os = "macos"));
     let mut it = clicked();
     for (id, key, code) in [("view-zoom-in", "=", "Equal"), ("view-zoom-out", "-", "Minus"), ("view-zoom-reset", "0", "Digit0")] {
         menu(&mut it, id);
-        assert_eq!(briefs(it.sent()), [format!("keyDown {key} {code} 4"), format!("keyUp {key} {code} 4")]);
+        assert_eq!(briefs(it.sent()), [format!("keyDown {key} {code} {held}"), format!("keyUp {key} {code} {held}")]);
         assert_eq!(it.rt.state.look.zoom(), 1.0);
     }
 }

@@ -424,6 +424,8 @@ pub struct Inner {
     pub shells: HashMap<String, RunningShell>,
     /// something happened in the turn under way (or since the last one ended)
     pub turn_output: bool,
+    /// opened with pictures or files alone: its title comes from what the agent answers
+    pub titled_by_answer: bool,
     /// /clear's turn, empty: it ends at once
     pub cleared: bool,
     /// an empty result waiting to see whether the turn goes on
@@ -511,6 +513,7 @@ impl Session {
                 turn_output: false,
                 cleared: false,
                 empty_result: None,
+                titled_by_answer: false,
                 remote: None,
                 chrome: None,
                 suggestion: None,

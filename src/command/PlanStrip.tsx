@@ -12,7 +12,7 @@ export function PlanStrip({ plan }: { plan: readonly PlanItem[] }) {
     <section className="cp-pending cp-plan-strip" aria-label={t.focus.steps} data-folded={!open}>
       <div className="cp-pending__head">
         <button type="button" className="cp-pending__title" aria-expanded={open} aria-label={`${t.focus.steps}, ${done}/${plan.length}, ${current?.text}`} onClick={() => setOpen(!open)}>
-          <ChevronDownIcon /><span className="cp-plan-strip__current">{open ? t.focus.steps : current?.text}</span><small>{done}/{plan.length}</small>
+          <span className="cp-plan-strip__current">{open ? t.focus.steps : current?.text}</span><small>{done}/{plan.length}</small><ChevronDownIcon />
         </button>
       </div>
       {open && <ol className="cp-plan-strip__steps">{plan.map((item) => <li key={item.text} data-status={item.status}><i>{item.status === 'completed' && <CheckIcon />}</i>{item.text}</li>)}</ol>}

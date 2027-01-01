@@ -56,6 +56,8 @@ export const computer = {
     always: 'Toujours',
     alwaysHint: 'Dans toutes tes sessions. Se retire dans Réglages > Navigateur et apps.',
     allowOnce: 'Autoriser une fois',
+    allowSession: 'Toujours pour cette session',
+    allowSessionHint: (app: string): string => `L’agent regarde, clique et tape dans ${app} sans redemander, dans cette session seulement.`,
     refuse: 'Refuser',
     atComputer: 'La réponse se donne sur l’ordinateur.',
   },

@@ -382,6 +382,7 @@ pub static EN: ServerDictionary = ServerDictionary {
         empty_name: "The name can’t be empty.",
         trust_needed: "This folder runs code of its own: confirm first.",
         account_waits: |name, what| format!("The switch to {name} waits for {what} to end: until then, messages go to the account the session was on."),
+        account_refused: |name| format!("The session could not move to {name}: a turn is under way. Pick it again once it ends."),
         held_by_subagents: "the sub-agents at work",
         held_by_background: "the work running in the background",
         held_by_wakeup: "the planned wake-up",
@@ -494,6 +495,8 @@ pub static EN: ServerDictionary = ServerDictionary {
         not_utf8: "This file is not in UTF-8: saving it here would break its accents. Nothing was changed.",
         too_big: "This file is too long for the editor (2 MB at most).",
         outside: "This session’s folder is no longer among the allowed folders.",
+        not_folder: |path| format!("{path} is not a folder of this computer. Nothing was saved."),
+        folders_left_out: |paths| format!("Not a folder of this computer: {paths}. Everything else was saved."),
     },
     journal: Journal {
         missing: |name| format!("The note {name} is no longer in the whiteboard’s folder."),

@@ -112,7 +112,7 @@ words! {
 }
 words! { enum ComputerHidden { Password = "password" } }
 words! { enum ComputerSupport { Yes = "yes", NotMac = "notMac", OldMac = "oldMac" } }
-words! { enum ComputerAnswer { Allow = "allow", Refuse = "refuse", Always = "always" } }
+words! { enum ComputerAnswer { Allow = "allow", Refuse = "refuse", Always = "always", Session = "session" } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ComputerCard {
@@ -123,6 +123,9 @@ pub struct ComputerCard {
     /// it may be agreed to for good: an ordinary app, alone to bear its identifier
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub always: Option<bool>,
+    /// with `once`: it may be agreed to for the session instead
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<bool>,
     /// what the agent wants to do
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked: Option<ComputerAsked>,

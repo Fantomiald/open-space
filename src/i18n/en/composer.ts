@@ -172,7 +172,7 @@ export const composer: Dictionary['composer'] = {
     model: 'Model',
     permissions: 'Permissions',
     start: 'Start',
-    startNowShort: 'right away',
+    startNowShort: 'empty session',
     mentionShort: 'file or person',
     seeOthers: (count: number) => `See ${count === 1 ? 'the other one' : `the ${count} others`}`,
     searchMessages: 'Search the messages',
@@ -242,6 +242,8 @@ export const composer: Dictionary['composer'] = {
     notSent: (name: string, machine: string) => `Couldn’t send ${name || 'this file'} to ${machine}.`,
   },
   permission: {
+    fold: 'Put aside',
+    unfold: 'Show',
     label: (tool: string) => `Permission requested for ${tool}`,
     switchBrowser: 'Switch browser',
     keepSignedIn: 'Keep a site signed in',

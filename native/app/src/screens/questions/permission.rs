@@ -8,7 +8,7 @@ use snowkite_core::state::list::labels::permission_title;
 use snowkite_core::state::thread::diff::{DiffHunk, EditRow, Kind, edit_rows};
 use snowkite_core::words::t;
 
-use super::{Spot, asked, asked_mut, decide, held, key, lens_of, on, refuse, words};
+use super::{ARROW, Spot, asked, asked_mut, decide, held, key, lens_of, on, refuse, words};
 use crate::Snowkite;
 use crate::kit::{Button, Tone};
 use crate::screens::shared::marks::session_pin;
@@ -45,6 +45,7 @@ pub(super) fn prompt(app: &Snowkite, session: &Session, prompt: &PermissionPromp
 
     let head = row()
         .w_full()
+        .pr(if spot == Spot::Dock { ARROW } else { 0.0 })
         .gap(6.0)
         .items_center()
         .mb(sizes::SPACE_2)

@@ -45,6 +45,7 @@ import { BranchIcon, CheckIcon, TurnLeftIcon, ChevronDownIcon, ChevronLeftIcon, 
 import { EmptyState } from './PrefsRow.tsx';
 import { Modal } from './Modal.tsx';
 import { Tooltip } from '../design/Tooltip.tsx';
+import { FoldArrow, summaryOf } from './Fold.tsx';
 import { PermissionPrompt } from './PermissionPrompt.tsx';
 import { ResultCard } from './ResultCard.tsx';
 import { resultVersions } from '../state/result-versions.ts';
@@ -713,6 +714,7 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
   const { relaunchTeamMember, skipTeamMember, teamTab } = useSessions.getState();
   const relaunches = useCan('relaunchTeamMember'), skips = useCan('skipTeamMember');
   const [chosen, setChosen] = useState<string | null>(null);
+  const [aside, setAside] = useState<readonly string[]>([]);
   const face = useTeamFace(run.teamId, people);
   const words = t.teams.salon;
   const [openScript, scriptDialog] = useScriptDialog(run, people);
@@ -726,6 +728,8 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     ...(run.halted ? [] : people.filter((person) => person.step === 'ready' && asksUser(run, { memberId: person.id, step: 'ready' })).map((person) => ({ kind: 'go' as const, id: `go:${person.id}`, person }))),
     ...(relaunches && !run.halted ? people.filter((person) => person.step === 'interrupted' || (person.step === 'failed' && person.skippable)).map((person) => ({ kind: 'interrupted' as const, id: `stop:${person.id}`, person })) : []),
   ];
+  const asked = items.map(({ id }) => id).join('\n');
+  useEffect(() => setAside((ids) => ids.filter((id) => asked.split('\n').includes(id))), [asked]);
   if (!items.length) return scriptDialog;
   const index = Math.max(0, items.findIndex((item) => item.id === chosen));
   const item = items[index]!;
@@ -753,12 +757,15 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
     : item.kind === 'interrupted' ? (item.person.step === 'failed' ? words.failedTitle(item.person.name) : words.interruptedTitle(item.person.name))
     : item.prompt.secrets ? words.asksKey(item.person.name) : words.asks(item.person.name, !!item.prompt.questions);
   const bare = item.kind === 'interrupted' || (item.kind === 'blocked' && !item.person.blocked?.length);
+  const folded = !bare && aside.includes(item.id);
+  const about = item.kind === 'ask' ? summaryOf(item.prompt).about : item.kind === 'blocked' ? item.person.blocked?.join(' · ') : item.kind === 'ko' ? item.person.ko : item.person.part;
   return (
     <section className="cp-salon__requests" aria-label={words.requests} data-kind={item.kind}>
-      <header className="cp-salon__requests-head" hidden={item.kind === 'go' && items.length === 1}>
+      <header className="cp-salon__requests-head" data-folded={folded}>
         {item.kind === 'ask'
           ? <button type="button" className="cp-salon__ask-who" title={t.teams.flow.openOf(item.person.name)} onClick={() => teamTab(run.id, from, item.own.id, run.leadSessionId ?? from)}><SessionPin session={item.own} /><span>{title}</span></button>
           : <button type="button" className="cp-salon__ask-who" data-kind={item.kind} disabled={!reaches(item.person)} title={openTitle(item.person)} onClick={() => openStep(item.person)}>{face(item.person.name, item.person.agent, 'xs')}<span>{title}</span></button>}
+        {folded && about && <span className="cp-salon__about">{about}</span>}
         {item.kind === 'interrupted' && <button type="button" className="cp-button" data-variant="primary" onClick={() => relaunchTeamMember(run.id, item.person.id)}><ResetIcon />{t.teams.flow.relaunch}</button>}
         {item.kind === 'blocked' && bare && answerButton(item.person, item.own, t.teams.run.answer)}
         {bare && skipButton(item.person)}
@@ -769,8 +776,9 @@ function Requests({ run, people, sessions, from }: { run: TeamRun; people: Perso
             <button type="button" className="cp-icon-button" aria-label={words.nextRequest} title={words.nextRequest} onClick={() => move(1)}><ChevronRightIcon /></button>
           </span>
         )}
+        {!bare && <FoldArrow folded={folded} onToggle={() => setAside(folded ? aside.filter((id) => id !== item.id) : [...aside, item.id])} />}
       </header>
-      {!bare && <div className="cp-salon__request">
+      {!bare && <div className="cp-salon__request" hidden={folded}>
         {item.kind === 'go' && <GoCard key={item.id} run={run} person={item.person} people={people} face={face(item.person.name, item.person.agent, 'sm')} />}
         {item.kind === 'blocked' && (item.person.blockedAgain && item.person.blocked ? (
           <details key={item.id} className="cp-salon__again">

@@ -17,6 +17,7 @@ use snowkite_core::state::teams::agents::agent_name;
 use snowkite_core::state::{Change, desk, store};
 use snowkite_core::words::t;
 
+use crate::desktop::server;
 use crate::kit::frames::empty;
 use crate::kit::{Button, Create, Field, Opt, Tone, icon_button, over, select};
 use crate::screens::menus::{Item, MenuItems, menu_under};
@@ -160,7 +161,7 @@ fn valid_root(saved: &Saved) -> Option<&str> {
 }
 
 fn add_typed(app: &mut Snowkite, tx: &mut Tx) {
-    if let Some(root) = valid_root(&app.saved).map(str::to_owned) {
+    if let Some(root) = valid_root(&app.saved).map(server::folder_there) {
         add_project(app, &root, tx);
     }
 }

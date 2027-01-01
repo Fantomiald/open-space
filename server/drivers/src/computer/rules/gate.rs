@@ -22,7 +22,7 @@ const NEVER: &[&str] = &[
     "com.apple.spotlight", "com.apple.accessibility.universalaccessauthwarn", "com.apple.coreservices.uiagent",
 ];
 
-/// Asked at each action: what they hold or can do is too much to agree to once.
+/// Asked at each action, until the user agrees to one of them for the session: never for good.
 #[rustfmt::skip]
 const ASKED_EACH_TIME: &[(ComputerReason, &[&str])] = &[
     // password managers, Apple's Keychain Access and Passwords: every account of the user
@@ -182,6 +182,12 @@ pub fn user_is_in(reading: Option<&Reading>, app: Option<&ComputerApp>) -> bool 
     reading.front.as_ref().is_some_and(|front| front.bundle_id == app.bundle_id) && reading.idle_ms < USER_MS
 }
 
+/// Whether an app that asks at each action may be agreed to for the session. Never one that holds the passwords, nor
+/// Snowkite, where an agent would answer its own requests and those of the other sessions.
+pub fn for_session(reason: &ComputerReason) -> bool {
+    matches!(reason, ComputerReason::Code | ComputerReason::Terminal | ComputerReason::System | ComputerReason::Automation)
+}
+
 /// The card to show before acting on this app, or none when it may be acted on.
 fn card_for(app: &ComputerApp, agreed: &HashSet<String>, context: &GateContext, opening: bool) -> Option<Verdict> {
     if context.allowed_once.as_ref().is_some_and(|once| once.bundle_id == app.bundle_id) {
@@ -194,6 +200,7 @@ fn card_for(app: &ComputerApp, agreed: &HashSet<String>, context: &GateContext, 
     };
     let ask = |once, reason| Some(Verdict::Ask { app: app.clone(), once, reason });
     match protected_as {
+        Some(reason) if agreed.contains(&app.bundle_id) && for_session(&reason) => None,
         Some(reason) => ask(true, reason),
         None if agreed.contains(&app.bundle_id) => None,
         None => ask(false, if app.bundle_id.to_lowercase() == FINDER { ComputerReason::Files } else { ComputerReason::New }),

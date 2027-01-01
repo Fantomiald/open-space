@@ -22,7 +22,7 @@ pub struct Line<'a> {
     /// the one that asks, else the one that spoke last
     pub session: &'a Session,
     pub name: &'a str,
-    /// the agents of a pipeline, its lead first; none for a session
+    /// the agents of a pipeline, its lead first, then the sessions they opened; none for a session
     pub agents: Vec<Agent<'a>>,
     pub status: Option<Status>,
     pub need: Option<Need<'a>>,
@@ -146,25 +146,69 @@ pub fn every_line(app: &Snowkite) -> Vec<Line<'_>> {
     let by_id: HashMap<&str, &Session> = sessions.iter().map(|session| (session.id.as_str(), session)).collect();
     let need = |session: &'_ Session| limited.contains(session.id.as_str()).then_some(Need::There(t().common.notch.wants_limit));
 
+    let live: HashMap<&str, Vec<&Session>> =
+        runs.iter().filter(|run| run.ended != Some(true)).map(|run| (run.id.as_str(), run_sessions(run, &by_id))).filter(|(_, own)| !own.is_empty()).collect();
+    let mut opened: HashMap<&str, Vec<&Session>> = HashMap::new();
     let mut all = vec![];
-    let mut in_runs = HashSet::new();
-    for run in runs.iter().filter(|run| run.ended != Some(true)) {
-        let own = run_sessions(run, &by_id);
-        let Some(lead) = own.first() else { continue };
-        in_runs.insert(run.id.as_str());
-        let speaks = || own.iter().filter(|session| is_working(session)).max_by(|a, b| a.state_since.total_cmp(&b.state_since));
-        let session = own.iter().find(|session| !session.permissions.is_empty()).or_else(speaks).unwrap_or(lead);
-        let reason = run_reason(run_progress(run, sessions, seen).reason);
-        let asked = session.permissions.first().map(Need::of).or_else(|| own.iter().find_map(|session| need(session)));
-        let asked = asked.or_else(|| reason.needs_user().then_some(Need::There(t().common.notch.wants_you)));
-        all.push(Line { id: &run.id, session, name: &run.team_name, agents: agents(run, &by_id, seen), status: run_status(reason), need: asked });
-    }
-    let alone = outside_ended_runs(sessions, runs, &HashSet::new()).into_iter();
-    for session in alone.filter(|session| session.team.as_ref().is_none_or(|team| !in_runs.contains(team.run_id.as_str()))) {
+    for session in outside_ended_runs(sessions, runs, &HashSet::new()) {
+        if let Some(run) = run_of(session, &by_id).filter(|run| live.contains_key(run)) {
+            if session.team.is_none() {
+                opened.entry(run).or_default().push(session);
+            }
+            continue;
+        }
         let need = session.permissions.first().map(Need::of).or_else(|| need(session));
         all.push(Line { id: &session.id, session, name: display_name(&session.name, session.title.as_deref()), agents: vec![], status: session_status(session, seen), need });
     }
+    for run in runs {
+        let Some(own) = live.get(run.id.as_str()) else { continue };
+        let opened = opened.remove(run.id.as_str()).unwrap_or_default();
+        let whole = || own.iter().chain(&opened).copied();
+        let such = |status: Status| opened.iter().copied().find(|session| session_status(session, seen) == Some(status));
+        let reason = run_reason(run_progress(run, sessions, seen).reason);
+        let working = whole().filter(|session| is_working(session)).max_by(|a, b| a.state_since.total_cmp(&b.state_since));
+        let asking = whole().find(|session| !session.permissions.is_empty());
+        let question = such(Status::Question).filter(|_| !reason.needs_user());
+        let broken = such(Status::Error).filter(|_| !reason.needs_user() && working.is_none());
+        let status = if asking.is_some() {
+            Some(Status::Permission)
+        } else if reason.needs_user() {
+            run_status(reason)
+        } else if question.is_some() {
+            Some(Status::Question)
+        } else if working.is_some() {
+            Some(Status::Working)
+        } else if broken.is_some() {
+            Some(Status::Error)
+        } else {
+            run_status(reason)
+        };
+        let session = asking.or(question).or(working).or(broken).unwrap_or(own[0]);
+        let asked = session.permissions.first().map(Need::of).or_else(|| whole().find_map(need));
+        let asked = asked.or_else(|| (reason.needs_user() || question.is_some()).then_some(Need::There(t().common.notch.wants_you)));
+        let mut agents = agents(run, &by_id, seen);
+        let theirs = opened.iter().map(|session| Agent {
+            name: display_name(&session.name, session.title.as_deref()).to_owned(),
+            session: Some(session),
+            status: session_status(session, seen),
+            step: String::new(),
+        });
+        agents.extend(theirs.filter(|agent| agent.status.is_some()));
+        all.push(Line { id: &run.id, session, name: &run.team_name, agents, status, need: asked });
+    }
     all
+}
+
+/// The pipeline a session works for: its own, else that of the agent that opened it.
+fn run_of<'a>(session: &'a Session, by_id: &HashMap<&str, &'a Session>) -> Option<&'a str> {
+    let mut at = session;
+    for _ in 0..=by_id.len() {
+        if let Some(team) = &at.team {
+            return Some(&team.run_id);
+        }
+        at = by_id.get(at.spawned_by.as_deref()?)?;
+    }
+    None
 }
 
 /// Who waits the longest first, then the latest first.
@@ -173,17 +217,14 @@ fn by_time(a: &Line, b: &Line) -> Ordering {
     if a.asks() { order } else { order.reverse() }
 }
 
-/// What the closed notch says of all of them: the most pressing state, and how many are in it.
-pub fn summary(lines: &[Line]) -> Option<(Status, usize, String)> {
+/// How many are in each state, the most pressing first, with the words for it.
+pub fn counts(lines: &[Line]) -> Vec<(Status, usize, String)> {
     let words = &t().common.notch;
-    let first = lines.first()?.rank();
-    let count = lines.iter().filter(|line| line.rank() == first).count();
-    let number = count as f64;
-    Some(match first {
-        0 => (Status::Permission, count, (words.waiting)(number)),
-        1 => (Status::Error, count, (words.failed)(number)),
-        2 => (Status::Finished, count, (words.finished)(number)),
-        3 => (Status::Working, count, (words.working)(number)),
-        _ => return None,
-    })
+    let states = [(0, Status::Permission), (1, Status::Error), (2, Status::Finished), (3, Status::Working)];
+    let of = |(rank, status)| {
+        let count = lines.iter().filter(|line| line.rank() == rank).count();
+        let said = [words.waiting, words.failed, words.finished, words.working][usize::from(rank)];
+        (count > 0).then(|| (status, count, said(count as f64)))
+    };
+    states.into_iter().filter_map(of).collect()
 }
