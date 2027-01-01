@@ -178,7 +178,7 @@ fn written_length(value: &str) -> usize {
 }
 
 /// What may be kept and shown of a stream: no control sequence, none of the keys, the last characters.
-fn clean(said: &str, keys: &[String]) -> String {
+pub fn clean(said: &str, keys: &[String]) -> String {
     let masked = mask_known(&without_controls(said), keys, true);
     // the runner cut the start of a long output ("…"), maybe inside a key: what is left of that one goes too. After the
     // masking, so that this cut cannot split a whole key

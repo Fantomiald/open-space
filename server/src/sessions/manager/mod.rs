@@ -475,8 +475,12 @@ struct State {
     workers: Option<Rc<dyn SessionWorkers>>,
     trusted: TrustedFolders,
     conversation_tags: ConversationTags,
-    /// the setup scripts under way, by the root of their worktree
+    /// the setup scripts and checks under way, by the root of their worktree
     setups: HashMap<String, branches::Setup>,
+    /// the queues of merges that have a runner
+    lines: HashSet<branches::Line>,
+    /// how many rebases and landings of those queues are under way
+    steps: tokio::sync::watch::Sender<usize>,
 }
 
 /// A session's process to replace once it waits; `always`: even with the browsers it has, for what else it gets at

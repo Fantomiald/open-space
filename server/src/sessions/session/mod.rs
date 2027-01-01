@@ -211,6 +211,8 @@ pub trait SessionDeps {
         GRACE_MS
     }
     fn on_turn_end(&self, _session: &SessionInfo, _how: TurnEnd) {}
+    /// it may be at rest now, with or without a turn that ends: a state change, its last background task over
+    fn on_rest(&self) {}
     /// a turn was recorded as ended (`turn`: its number, 0 before the first), queued messages or not: what its files are
     /// now is kept
     fn on_checkpoint(&self, _turn: f64) {}

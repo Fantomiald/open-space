@@ -10,17 +10,32 @@ use tokio::sync::watch;
 use crate::git::worktrees::{check_on_branch, is_absorbed, is_from_fork, list_branches, project_of, worktree_made_at};
 use crate::i18n::st;
 use crate::scripts::project::commands_of;
+use crate::scripts::run::clean;
 use crate::scripts::shared_project::{merged, read_shared, write_shared};
-use crate::scripts::shell::ShellOptions;
+use crate::scripts::shell::{ShellOptions, ShellResult};
 use crate::sessions::manager::SessionManager;
 use crate::sessions::session::Session;
 
-/// One of the project's two commands.
+/// One of the project's three commands.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Script {
     Setup,
     Archive,
+    Check,
 }
+
+/// How the project's check went on a branch. `NotRun`: nothing ran, which must never read as green.
+pub(super) enum Checked {
+    Green,
+    Red { command: String, code: Num, output: String },
+    NoStart { code: Num, output: String },
+    TimedOut { minutes: Num, output: String },
+    Stopped,
+    NotRun,
+}
+
+/// A check's limit when the project gives none.
+const CHECK_MINUTES: f64 = 20.0;
 
 /// Installing a project's dependencies may take a while, and holds nothing back; putting one away should not.
 const SETUP_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
@@ -65,15 +80,31 @@ impl SessionManager {
     /// where the user trusts the folder.
     fn project_script(&self, which: Script, main_root: &Path) -> (String, bool) {
         let (own, settings) = self.project_settings(main_root);
-        let command = |scripts: &ProjectScripts| if which == Script::Setup { scripts.setup.trim().to_owned() } else { scripts.archive.trim().to_owned() };
+        let command = |scripts: &ProjectScripts| {
+            let written = match which {
+                Script::Setup => scripts.setup.as_str(),
+                Script::Archive => scripts.archive.as_str(),
+                Script::Check => scripts.check.as_deref().unwrap_or_default(),
+            };
+            written.trim().to_owned()
+        };
         let (mine, said) = (own.as_ref().map(command).unwrap_or_default(), command(&settings));
         let may = said == mine || self.folder_trusted(&project_of(main_root).to_string_lossy());
         (said, may)
     }
 
-    /// Runs the user's own command for this repository in one of its worktrees; what went wrong, or None.
-    pub(super) async fn run_project_script(&self, which: Script, main_root: &Path, root: &Path, branch: &str, stop: Option<watch::Receiver<bool>>) -> Option<String> {
-        let (command, may) = self.project_script(which, main_root);
+    /// Runs the user's own command for this repository in one of its worktrees; None when it did not run.
+    #[allow(clippy::too_many_arguments)]
+    async fn script_in(
+        &self,
+        command: &str,
+        may: bool,
+        main_root: &Path,
+        root: &Path,
+        branch: &str,
+        stop: Option<watch::Receiver<bool>>,
+        timeout: Duration,
+    ) -> Option<ShellResult> {
         let runner = self.deps.run_shell()?;
         // in a fork's folder, the user's own command would run what someone else wrote
         if command.is_empty() || !may || !root.exists() || is_from_fork(main_root, branch).await {
@@ -81,9 +112,15 @@ impl SessionManager {
         }
         let said = |path: &Path| path.to_string_lossy().into_owned();
         let env = [("SNOWKITE_MAIN_ROOT", said(main_root)), ("SNOWKITE_WORKTREE", said(root)), ("SNOWKITE_BRANCH", branch.to_owned())];
-        let timeout = Some(if which == Script::Setup { SETUP_LIMIT } else { ARCHIVE_LIMIT });
-        let options = ShellOptions { input: None, timeout, env: env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect() };
-        let result = runner.run(&command, root, stop.into_iter().collect(), Some(options)).await;
+        let options = ShellOptions { input: None, timeout: Some(timeout), env: env.into_iter().map(|(name, value)| (name.to_owned(), value)).collect() };
+        Some(runner.run(command, root, stop.into_iter().collect(), Some(options)).await)
+    }
+
+    /// The project's setup or archive script; what went wrong, or None.
+    pub(super) async fn run_project_script(&self, which: Script, main_root: &Path, root: &Path, branch: &str, stop: Option<watch::Receiver<bool>>) -> Option<String> {
+        let (command, may) = self.project_script(which, main_root);
+        let limit = if which == Script::Setup { SETUP_LIMIT } else { ARCHIVE_LIMIT };
+        let result = self.script_in(&command, may, main_root, root, branch, stop, limit).await?;
         if result.code == Some(0) {
             return None;
         }
@@ -95,6 +132,33 @@ impl SessionManager {
             end.chars().skip(end.chars().count().saturating_sub(300)).collect()
         };
         Some(if why.is_empty() { format!("exit {}", result.code.unwrap_or(-1)) } else { why })
+    }
+
+    /// The project has a check that may run: the queue of merges takes its branches.
+    pub(super) fn can_check(&self, main_root: &Path) -> bool {
+        let (command, may) = self.project_script(Script::Check, main_root);
+        may && !command.is_empty() && self.deps.run_shell().is_some()
+    }
+
+    /// The project's check in a worktree, with no key given.
+    pub(super) async fn run_check(&self, main_root: &Path, root: &Path, branch: &str, stop: watch::Receiver<bool>) -> Checked {
+        let (command, may) = self.project_script(Script::Check, main_root);
+        let minutes = self.project_settings(main_root).1.check_minutes.map_or(CHECK_MINUTES, |minutes| minutes.0);
+        let limit = Duration::try_from_secs_f64(minutes * 60.0).unwrap_or_default();
+        let Some(result) = self.script_in(&command, may, main_root, root, branch, Some(stop), limit).await else { return Checked::NotRun };
+        let output = clean(&result.output, &[]);
+        if result.timed_out {
+            return Checked::TimedOut { minutes: Num(minutes), output };
+        }
+        if result.stopped {
+            return Checked::Stopped;
+        }
+        match result.code {
+            Some(0) => Checked::Green,
+            // the shell found no such command, or could not run it (9009: Windows' "not found")
+            Some(code @ (126 | 127 | 9009)) => Checked::NoStart { code: Num(f64::from(code)), output },
+            code => Checked::Red { command, code: Num(f64::from(code.unwrap_or(-1))), output },
+        }
     }
 
     /// The project's setup script for a worktree just made, '' when none runs: one the repository shares is told in the

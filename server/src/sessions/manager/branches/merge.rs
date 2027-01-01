@@ -88,14 +88,23 @@ impl SessionManager {
             self.merge_failed(&session, worktree, problem, then_off);
             return;
         }
-        if let Err(text) = self.move_out(&session, BranchNews::Merged).await {
-            self.merge_failed(&session, worktree, MergeProblem::Git { text }, then_off);
-            session.finish_preparing(!then_off);
-            return;
+        self.landed(&session, then_off, |text| self.merge_failed(&session, worktree, MergeProblem::Git { text }, then_off)).await;
+    }
+
+    /// What follows a landing, the session held: it leaves its worktree (`failed` told why when it cannot), what waited
+    /// goes, and it is switched off when asked.
+    pub(super) async fn landed(&self, session: &Rc<Session>, then_off: bool, failed: impl FnOnce(String)) {
+        let left = self.move_out(session, BranchNews::Merged).await;
+        let merged = left.is_ok();
+        if let Err(text) = left {
+            failed(text);
         }
         session.finish_preparing(!then_off);
         let id = session.snapshot().id;
-        if then_off && let Err(error) = self.forget(&id, None).await {
+        if merged
+            && then_off
+            && let Err(error) = self.forget(&id, None).await
+        {
             self.deps.log(&format!("cannot switch off {id} once merged: {error}"));
         }
     }

@@ -323,6 +323,12 @@ impl SessionDeps for Seat {
         }
     }
 
+    fn on_rest(&self) {
+        if let Some(manager) = self.manager() {
+            manager.wake_queues();
+        }
+    }
+
     fn on_agent_turn(&self, tokens: Option<f64>) {
         if let Some(manager) = self.manager() {
             manager.record_agent_turn(&self.id, tokens);

@@ -388,6 +388,7 @@ impl Session {
         }
         self.publish();
         if done {
+            self.deps.on_rest();
             self.retry_switch(true);
         }
     }

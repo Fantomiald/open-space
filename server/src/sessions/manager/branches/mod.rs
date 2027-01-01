@@ -6,6 +6,7 @@ mod chosen;
 mod leftovers;
 mod merge;
 mod put_away;
+mod queue;
 mod setup;
 mod starts;
 mod tidy;
@@ -16,10 +17,11 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+pub(in crate::sessions::manager) use queue::Line;
 pub(in crate::sessions::manager) use setup::Setup;
 
 use shared::lists::tickets::branch_start;
-use shared::types::{FolderCode, FolderRepo, Isolate, MergeProblem, MergeState, OfficeEvent, RunEnd, SessionInfo, SessionState, WorktreeInfo};
+use shared::types::{BranchNews, FolderCode, FolderRepo, Isolate, MergeProblem, MergeState, OfficeEvent, QueueStage, RunEnd, SessionInfo, SessionState, WorktreeInfo};
 use tokio::task::spawn_local;
 
 use super::SessionManager;
@@ -55,6 +57,9 @@ fn is_busy(info: &SessionInfo) -> bool {
 
 fn check_free(session: &Session) -> Result<(), String> {
     let info = session.snapshot();
+    if matches!(info.worktree.as_ref().and_then(|worktree| worktree.merge.as_ref()), Some(MergeState::Queued { .. })) {
+        return Err((st().worktree.queued)(&info.name));
+    }
     let asked = matches!(info.worktree.as_ref().and_then(|worktree| worktree.merge.as_ref()), Some(MergeState::Asked { .. }));
     if is_busy(&info) || session.is_preparing() || asked {
         return Err((st().worktree.wait_turn)(&info.name));
@@ -331,10 +336,11 @@ impl SessionManager {
         let status = branch_status(Path::new(&worktree.root), &worktree.base).await.ok();
         // a remote may have been added since
         let can_pr = can_pr(&worktree.main_root).await;
+        let can_check = self.can_check(Path::new(&worktree.main_root)).then_some(true);
         // read again: a merge may have started or ended meanwhile
         let now = session.snapshot().worktree.filter(|now| now.root == worktree.root && self.holds(&session));
         if let (Some(status), Some(now)) = (status, now) {
-            session.set_worktree(Some(WorktreeInfo { status: Some(status), can_pr, ..now }));
+            session.set_worktree(Some(WorktreeInfo { status: Some(status), can_pr, can_check, ..now }));
         }
     }
 
@@ -361,7 +367,13 @@ impl SessionManager {
         if session.relocate(&worktree.home, None).is_err() {
             return false;
         }
-        session.announce(OfficeEvent::Note { text: (st().worktree.folder_gone)(&worktree.branch, &last_name(&worktree.home)) });
+        // a stop in the middle of a landing of the queue: the folder goes only once the base has moved
+        session.announce(match worktree.merge {
+            Some(MergeState::Queued { stage: QueueStage::Landing, .. }) => {
+                OfficeEvent::Branch { what: BranchNews::Merged, branch: worktree.branch.clone(), base: worktree.base.clone(), behind: None }
+            }
+            _ => OfficeEvent::Note { text: (st().worktree.folder_gone)(&worktree.branch, &last_name(&worktree.home)) },
+        });
         true
     }
 
@@ -374,7 +386,8 @@ impl SessionManager {
     /// again.
     pub(crate) fn turn_ended_on_branch(&self, id: &str, how: TurnEnd) {
         let Some(session) = self.get(id) else { return };
-        let Some(worktree) = session.snapshot().worktree else { return };
+        // a session with no branch may have freed a queue too
+        let Some(worktree) = session.snapshot().worktree else { return self.wake_queues() };
         if let Some(MergeState::Asked { retried, then_off }) = worktree.merge {
             if how == TurnEnd::Done {
                 self.complete_merge(session, worktree, retried, then_off);
@@ -384,6 +397,7 @@ impl SessionManager {
             let merge = (how != TurnEnd::Interrupted).then_some(MergeState::Failed { problem: MergeProblem::Stopped, then_off, queued: false });
             session.set_worktree(Some(WorktreeInfo { merge, ..worktree }));
         }
+        self.queue_turn_ended(&session, how);
         if is_done_run(&session.snapshot()) {
             self.tidy_run(session);
             return;

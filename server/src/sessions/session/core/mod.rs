@@ -127,6 +127,9 @@ impl Session {
             self.record(OfficeEvent::State { state: next.clone(), reason });
         }
         self.publish();
+        if changed && !is_busy(&next) {
+            self.deps.on_rest();
+        }
         if changed && next == SessionState::Error {
             self.deps.on_attention(shared::types::AttentionKind::Error, &self.snapshot());
         }

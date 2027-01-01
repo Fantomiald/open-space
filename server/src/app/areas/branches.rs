@@ -467,7 +467,8 @@ impl Area for Branches {
                 BranchAction::Discard => manager.discard_branch(&session_id).await?,
                 BranchAction::Refresh => manager.refresh_branch(&session_id).await,
                 BranchAction::Dismiss => manager.dismiss_merge(&session_id)?,
-                BranchAction::Queue | BranchAction::LeaveQueue => return Err("The queue of merges is not there yet.".to_owned()),
+                BranchAction::Queue => manager.queue_branch(&session_id).await?,
+                BranchAction::LeaveQueue => manager.leave_queue(&session_id)?,
                 BranchAction::Other(_) => {}
             },
             M::Branches { cwd, .. } => {

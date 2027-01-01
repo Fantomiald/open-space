@@ -6,6 +6,7 @@ mod chosen;
 mod desktop;
 mod leftovers;
 mod local_files;
+mod queue;
 mod safety;
 mod session;
 mod starts;
@@ -18,7 +19,7 @@ use std::time::Duration;
 
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
-use shared::types::{GitRemote, OfficeEvent, OwnMessage, ServerMessage, SessionInfo, WorktreeInfo};
+use shared::types::{AttentionKind, GitRemote, OfficeEvent, OwnMessage, ServerMessage, SessionInfo, WorktreeInfo};
 use tempfile::TempDir;
 
 use crate::base::config::{Config, load_config};
@@ -48,6 +49,7 @@ pub(super) struct Deps {
     pub fetches: Cell<bool>,
     pub pull: RefCell<Option<PullStart>>,
     pub linked: RefCell<Vec<String>>,
+    pub attentions: RefCell<Vec<AttentionKind>>,
 }
 
 impl ManagerDeps for Deps {
@@ -86,6 +88,9 @@ impl ManagerDeps for Deps {
     }
     fn link_pull(&self, _session_id: &str, url: &str) {
         self.linked.borrow_mut().push(url.to_owned());
+    }
+    fn on_attention(&self, kind: AttentionKind, _session: &SessionInfo) {
+        self.attentions.borrow_mut().push(kind);
     }
     fn run_shell(&self) -> Option<Rc<dyn ShellRunner>> {
         let env = [("PATH", "/usr/bin:/bin"), ("SHELL", "/bin/sh")].map(|(name, value)| (name.to_owned(), value.to_owned()));
@@ -187,6 +192,7 @@ impl World {
             fetches: Cell::default(),
             pull: RefCell::default(),
             linked: RefCell::default(),
+            attentions: RefCell::default(),
         });
         let manager = SessionManager::new(deps.clone());
         manager.init().await.expect("the list is read");
