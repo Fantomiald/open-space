@@ -32,6 +32,7 @@ On a computer, Snowkite is a native app, written in Rust. A phone or a plain bro
 - **A browser per session**, driven by Playwright and shown live. One click inside it unblocks an agent stuck on a login.
 - **Filed on their own.** Rules set tags and sections from the repository, the title, the branch or the state of the pull request.
 - **While you were away.** After two hours without you, Snowkite opens on what needs you, what failed and what is done.
+- **In the notch of your Mac.** It shows who is working, who is done and who waits for you. Allow, answer or start a session from there. Without a notch, on Windows and Linux too, it is a small pill.
 - Cmd+K searches everything.
 
 ![A permission card in the thread: the command, the agent's reason for it, and Allow, Deny, Always this session](docs/images/thread.png)
@@ -43,6 +44,7 @@ A chef and a crew of agents on one task, for example a dev, a reviewer and a QA 
 - Each agent starts when the previous ones say OK, after a manual go, or when a pull request is opened, green or merged.
 - A KO sends the work back to the right agent with a note, or stops the pipeline and sends an alert.
 - A step can be a script, such as your tests or a push: Snowkite runs it itself, with no agent and no tokens. If it fails, its output goes to the agent linked to it.
+- An agent can recruit others during a run, when you allow it: it splits the work and picks how many it takes, and what comes next waits for all of them.
 - Each agent of a pipeline can run on a different model or coding agent.
 - Agents talk in one group thread and tag each other. Questions and reports land in one place.
 
@@ -55,6 +57,8 @@ No agent is required over another: one that is ready is enough, and Settings > A
 Thoughts, plans, diffs, commands and permissions show the same way for all of them. Any of them can go back to an earlier message or be copied, and Codex, Gemini, Kimi, Grok and Copilot can have several accounts. What only Claude Code has (effort, Remote Control, `/btw`...) is hidden for the others.
 
 **Who takes over at a limit**: put your Claude accounts, your agents and your API keys in one order, for example Claude, then Codex, then your second Claude. When one hits its limit, Snowkite asks before moving its sessions, or does it on its own if you choose so, and they can go back once the limit resets. An API key, paid per use, only takes over if you turn it on.
+
+**Shared memory**: Claude, Codex and Gemini follow the same rules and keep the same notes on a project. Turn it on in Settings > Memory, where each note can be read, corrected and deleted.
 
 **Hand a task to another agent**: "have Codex review it", and the session passes the work or a review to the other agent, on that agent's own subscription, then reads its report.
 
@@ -73,7 +77,7 @@ Thoughts, plans, diffs, commands and permissions show the same way for all of th
 
 Words at the start like `NAME=value` are environment variables for that command. Nothing is expanded and no shell runs: a pipe or a `;` is refused. An agent needs its own key (`OPENAI_API_KEY`, `GEMINI_API_KEY`...), and Snowkite does not hand your shell's variables over by default: list their names in `OFFICE_ENV_PASSTHROUGH` (see [Good to know](#good-to-know)).
 
-**Usage windows**: next to Claude's, the usage meter shows an agent's own windows (Codex: 5 hours and the week) when it reports them, with the same rings and details, and the context gauge of a session on that agent lists them. Codex's come from its own session files and from ACP's `quota/status`; Gemini, Kimi and OpenCode report none, so nothing is shown for them.
+**Usage windows**: next to Claude's, the usage meter shows an agent's own windows (Codex: 5 hours and the week) when it reports them, with the same rings and details, and the context gauge of a session on that agent lists them. Codex's come from its own session files and from ACP's `quota/status`; Gemini's and Grok's are shown too. Kimi and OpenCode report none, so nothing is shown for them.
 
 **Other agents' usage**: Settings > Usage and costs shows Claude Code's figures, read from its own history on this computer (including what ran outside Snowkite). A second block, "Other agents", covers only the sessions run in Snowkite on Codex, OpenCode and the others, from the tokens each agent reports. The cost is the one it gives, or an estimate at list prices (more than 300 models are priced), and a trigger's dollar ceiling applies to it too. A dash means the agent or the price is unknown. Snowkite keeps it in its own small file for 90 days; a Codex or OpenCode run in a terminal is not in it.
 
@@ -101,6 +105,7 @@ A request like "a mod that shows my App Store reviews with a reply ready for eac
 Every session gets the `open-space` MCP server, which hands it control of Snowkite itself.
 
 - **Agents that organize their own work.** A session starts other sessions, creates and fires automations, codes mods, lays out dashboards and files it all into a section.
+- **A look you ask for.** Describe a theme and the session puts it on. It can also set your wallpaper and the banner.
 - **External access**, opt-in: an address to add with `claude mcp add`, to follow sessions from another tool, message them or answer their questions.
 - **Hard limits.** None of these tools reaches keys, allowed folders or security settings, and every call goes through the session's permissions. A shell command you allow runs with your account's rights.
 
