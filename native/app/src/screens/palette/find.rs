@@ -32,7 +32,7 @@ pub fn hidden_pages(app: &Snowkite) -> Vec<Page> {
 }
 
 /// Everything the palette can do on its own, in the order shown when nothing is typed.
-const ACTIONS: [&str; 20] = [
+const ACTIONS: [&str; 21] = [
     "newSession",
     "openFile",
     "searchFiles",
@@ -40,6 +40,7 @@ const ACTIONS: [&str; 20] = [
     "mods",
     "pipelines",
     "dashboards",
+    "swarm",
     "usage",
     "rewind",
     "settings",

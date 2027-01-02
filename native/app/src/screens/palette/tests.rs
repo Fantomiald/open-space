@@ -346,7 +346,8 @@ fn the_results_of_30_searches_are_those_of_the_page() {
             .iter()
             .map(|query| {
                 bench.open(query);
-                bench.keys()
+                // the page has no Swarm
+                bench.keys().into_iter().filter(|key| key != "a:swarm").collect()
             })
             .collect();
         if language() != spoken {

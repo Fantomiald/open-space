@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Color, Cx, El, Key, KeyEvent, PointerEvent, PointerKind, PointerPress, Tx, el};
+use rune::{Color, Cx, El, Key, KeyEvent, Live, PointerEvent, PointerKind, PointerPress, Tx, el};
 use rune_kit::{Kit, MenuMetrics, MenuState, PopupRowMetrics, Radius};
 
 use crate::kit::over::over;
@@ -189,6 +189,16 @@ pub fn menu_beside(key: impl Into<String>, button: &str, trigger: El, items: imp
             }
             tx.focus_when_shown(focus, keys);
         });
+    })
+}
+
+/// The same for a button a camera moves: `drawn` is where it is seen.
+pub fn menu_beside_drawn(key: impl Into<String>, button: &str, trigger: El, drawn: &Live<[f32; 4]>, items: impl Fn(&Snowkite) -> MenuItems + 'static) -> El {
+    let (key, button, rect) = (key.into(), button.to_owned(), drawn.clone());
+    let items: Items = Rc::new(items);
+    trigger.drawn_rect_into(drawn).chain_on_press(move |app: &mut Snowkite, tx: &mut Tx| {
+        let [x, y, w, _] = rect.get();
+        Menus::set(app, key.clone(), Anchor::At(x + w + BESIDE_GAP, y), button.clone(), items.clone(), tx);
     })
 }
 

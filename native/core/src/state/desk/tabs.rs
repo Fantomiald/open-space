@@ -16,7 +16,7 @@ use super::super::list::status::{RunReason as Listed, user_queue};
 use super::super::tabs::{Grouping, TabSection, Tabs, neighbour, tab_sections};
 use super::super::teams::runs::{RunReason, run_progress};
 use super::windows::with_box_of;
-use super::{Change, Click, Desk, View};
+use super::{Change, Click, Desk, SwarmPanel, View};
 use crate::protocol::{Session, SessionLayout, SessionState, TeamRun};
 use crate::state::store::Store;
 use crate::state::{Effects, State};
@@ -225,6 +225,9 @@ impl Click<'_> {
 
     /// Takes one of the open sessions out. In tabs, its tab closes too and the next one of its window takes its place.
     pub fn close(&mut self, id: &str) {
+        if self.desk.ui.swarm_panel == Some(SwarmPanel::Session) && self.desk.focused.as_deref() == Some(id) {
+            self.open_swarm_panel(None);
+        }
         let Some(group) = self.group_in_tabs(id) else {
             self.close_window(id);
             return;

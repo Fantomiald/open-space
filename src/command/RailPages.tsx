@@ -3,7 +3,7 @@ import type { RailPage } from '../../shared/rail.ts';
 import { t } from '../i18n/index.ts';
 import { SMALL_SCREEN, useMedia } from '../lib/media.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
-import { isPageShown, togglePage } from '../state/rail.ts';
+import { isPageShown, togglePage, type PageHere } from '../state/rail.ts';
 import { isLimited } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
@@ -24,7 +24,7 @@ const buttonBeside = (slot: HTMLElement) => {
 };
 
 /** The pages this rail can show here, hidden or not: a linked phone or a Snowkite without a mod lacks some. */
-export function useRailPages(): { page: RailPage; label: string; icon: ReactNode }[] {
+export function useRailPages(): { page: PageHere; label: string; icon: ReactNode }[] {
   const tools = useCan('addTool');
   const mods = useSessions((s) => !isLimited(s.scope) || !!s.mods?.length);
   const dashboards = useSessions(dashboardsShown);
@@ -45,7 +45,7 @@ export function useRailPageItems(): MenuItem[] {
 }
 
 /** The pages that are not in the rail, to open them without putting them back. */
-export function useHiddenPageItems(pages: Record<RailPage, { pressed: boolean; onClick: () => void }>): MenuItem[] {
+export function useHiddenPageItems(pages: Record<PageHere, { pressed: boolean; onClick: () => void }>): MenuItem[] {
   const hidden = useSessions((s) => s.preferences.railHidden ?? NONE);
   return useRailPages().filter(({ page }) => hidden.includes(page) && !pages[page].pressed).map(({ page, label, icon }) => ({ label, icon, run: pages[page].onClick }));
 }

@@ -1,5 +1,8 @@
 import type { RailPage } from '../../shared/rail.ts';
 
+/** The pages this rail has: the Swarm is the native window's alone. */
+export type PageHere = Exclude<RailPage, 'swarm'>;
+
 /** `ids` with `id` moved to the place of `target`; unchanged when either is not in it. */
 export function moveOnto(ids: readonly string[], id: string, target: string): string[] {
   const to = ids.indexOf(target);

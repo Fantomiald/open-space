@@ -265,6 +265,7 @@ fn action_icon(id: &str) -> El {
         "mods" => icons::mods(),
         "pipelines" => icons::pipeline(),
         "dashboards" => icons::dashboard(),
+        "swarm" => icons::swarm(),
         "usage" => icons::chart(),
         "rewind" => icons::week(),
         "settings" => icons::settings(),

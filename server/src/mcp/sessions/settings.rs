@@ -77,7 +77,7 @@ fn rail_refusal(asked: &Json) -> Option<String> {
     if asked.get("railShortcuts").is_some_and(|value| !whole(value, parse_rail_shortcuts(value).map(|kept| kept.len()))) {
         return Some(mcp.bad_shortcuts.to_owned());
     }
-    let pages = [RailPage::Pipelines, RailPage::Automata, RailPage::Tools, RailPage::Mods, RailPage::Dashboards];
+    let pages = [RailPage::Swarm, RailPage::Pipelines, RailPage::Automata, RailPage::Tools, RailPage::Mods, RailPage::Dashboards];
     let pages: Vec<String> = pages.iter().map(|page| page.as_str().to_owned()).collect();
     asked.get("railHidden").is_some_and(|value| !whole(value, parse_rail_hidden(value).map(|kept| kept.len()))).then(|| (mcp.bad_rail_hidden)(&pages))
 }

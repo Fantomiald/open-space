@@ -73,6 +73,7 @@ icons! {
     crew "users",
     person "user",
     pipeline "workflow",
+    swarm "waypoints",
     lock_open "lock-open",
     remove "trash-2",
     its_me "circle-user-round",

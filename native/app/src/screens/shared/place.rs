@@ -96,12 +96,25 @@ pub fn panel_width(cx: &Cx<Snowkite>) -> f32 {
     (cx.window_width() - AROUND - LEFT).min(PANEL)
 }
 
+/// How wide the panel over a page of this width is.
+pub fn slide_width(page: f32, most: f32) -> f32 {
+    (page - LEFT).min(most)
+}
+
 /// `page` with its panel over it: square on its left, it slides in from the right.
 pub fn slide(page: El, key: &str, most: f32, panel: Option<El>, close: fn(&mut Snowkite, &mut Tx), theme: &Theme, cx: &Cx<Snowkite>) -> El {
+    if panel.is_none() {
+        return page;
+    }
+    let veil = el().key(format!("{key}-veil")).absolute(0.0, 0.0).w_full().h_full().a11y_hidden().on_press(move |app: &mut Snowkite, tx: &mut Tx| close(app, tx));
+    slide_beside(page.child(veil), key, most, panel, theme, cx)
+}
+
+/// The same, what it leaves of the page still pressed.
+pub fn slide_beside(page: El, key: &str, most: f32, panel: Option<El>, theme: &Theme, cx: &Cx<Snowkite>) -> El {
     let Some(panel) = panel else { return page };
     let c = &theme.colors;
-    let veil = el().key(format!("{key}-veil")).absolute(0.0, 0.0).w_full().h_full().a11y_hidden().on_press(move |app: &mut Snowkite, tx: &mut Tx| close(app, tx));
-    let width = (room(key, cx).width - LEFT).min(most);
+    let width = slide_width(room(key, cx).width, most);
     let shade = Shadow { x: -16.0, y: 0.0, blur: 40.0, spread: 0.0, color: c.shade_3, inset: false };
     let card = row().key(format!("{key}-panel")).w(width).pin(None, Some(0.0), Some(0.0), Some(0.0)).fill(c.work).box_shadow(shade);
     // what is pressed in it, a button turned off too, never reaches the veil under it
@@ -111,7 +124,7 @@ pub fn slide(page: El, key: &str, most: f32, panel: Option<El>, close: fn(&mut S
     let card = card.animated_changes();
     let comes = Transition::asymmetric(Transition::offset(48.0, 0.0).combined(Transition::opacity()), Transition::offset(32.0, 0.0).combined(Transition::opacity()));
     let card = if cx.is_reduced_motion() { card.transition(Transition::identity()) } else { card.transition(comes).transition_motion(sizes::ease(0.21), sizes::ease(0.14)) };
-    page.child(veil).child(card)
+    page.child(card)
 }
 
 /// The top of a panel: what closes it at the left, what is done at the right. Its cross is keyed `<key>-close`.

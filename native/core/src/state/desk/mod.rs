@@ -86,6 +86,7 @@ const KEYS: [&str; 13] = ["layout", "tabs", "pageTabs", "windows", "listHidden",
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum View {
     Dashboards,
+    Swarm,
     #[default]
     Focus,
 }
@@ -94,9 +95,17 @@ impl View {
     fn as_str(self) -> &'static str {
         match self {
             Self::Dashboards => "dashboards",
+            Self::Swarm => "swarm",
             Self::Focus => "focus",
         }
     }
+}
+
+/// What slides over the Swarm page: the session that has the keyboard, or the launcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwarmPanel {
+    Session,
+    New,
 }
 
 /// What the files of the open session are searched for: their name, or a text in them.
@@ -307,6 +316,7 @@ pub struct Ui {
     /// one of several sessions shown alone for a while, the others kept in their place
     pub zoomed: Option<String>,
     pub view: View,
+    swarm_panel: Option<SwarmPanel>,
     /// the folder whose sessions are kept in sight; empty for all
     pub project: String,
     /// no ding when a session finishes or needs the user
@@ -416,7 +426,17 @@ impl Ui {
 
     /// Whether a page lies over the sessions.
     pub fn sessions_covered(&self) -> bool {
-        self.mod_page.is_some() || self.addons.is_some() || self.view == View::Dashboards || self.automata_open || self.teams_open || self.recap_open
+        self.mod_page.is_some() || self.addons.is_some() || self.view != View::Focus || self.automata_open || self.teams_open || self.recap_open
+    }
+
+    /// What is open over the Swarm page, while it is the one shown.
+    pub fn swarm_panel(&self) -> Option<SwarmPanel> {
+        self.swarm_panel.filter(|_| self.view == View::Swarm && self.mod_page.is_none())
+    }
+
+    /// Whether no session can be written in: a page lies over them all, without one of them beside it.
+    pub fn sessions_away(&self) -> bool {
+        self.sessions_covered() && self.swarm_panel().is_none()
     }
 
     /// Whether Escape is the session's: not while Settings or a page lies over it.
@@ -566,7 +586,11 @@ impl Desk {
         self.ui.list_hidden = as_read(read("listHidden"));
         self.ui.page_tabs = as_read(read("pageTabs"));
         self.awaited = as_read(read("awaited"));
-        self.ui.view = if read("view").as_ref().and_then(Value::as_str) == Some("dashboards") { View::Dashboards } else { View::Focus };
+        self.ui.view = match read("view").as_ref().and_then(Value::as_str) {
+            Some("dashboards") => View::Dashboards,
+            Some("swarm") => View::Swarm,
+            _ => View::Focus,
+        };
         self.ui.project = as_read(read("project"));
         self.ui.open_mods = as_read(read("mods-open"));
         self.ui.mod_page = as_read(read("mod-page"));
@@ -619,7 +643,11 @@ impl State {
     /// Shows a session: brought forward if it is open, else beside the open ones while there is room, else in the
     /// place of the one that has the keyboard.
     pub fn show(&mut self, id: &str) -> Effects {
-        self.act(|desk| desk.show(id)).1
+        self.act(|desk| {
+            desk.show(id);
+            desk.follow_in_swarm(id);
+        })
+        .1
     }
 
     /// The same: a session is shown beside the others whenever there is room.

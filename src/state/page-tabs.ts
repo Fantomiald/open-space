@@ -25,4 +25,4 @@ export function pageTabAfter(tabs: readonly string[], tab: string): string | nul
 }
 
 export const parsePageTabs = (kept: unknown): string[] =>
-  Array.isArray(kept) ? kept.filter((tab): tab is string => typeof tab === 'string' && (modOfTab(tab) !== null || (RAIL_PAGES as readonly string[]).includes(tab))) : [];
+  Array.isArray(kept) ? kept.filter((tab): tab is string => typeof tab === 'string' && (modOfTab(tab) !== null || tab !== 'swarm' && (RAIL_PAGES as readonly string[]).includes(tab))) : [];

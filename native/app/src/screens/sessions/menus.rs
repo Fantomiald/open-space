@@ -1,5 +1,7 @@
 //! The menus of the list: a session's, a section's, the list's own, and how it is sorted.
 
+use std::rc::Rc;
+
 use rune::{El, Tx};
 use serde_json::json;
 use snowkite_core::rules::list_sections::{remove_section, shift_section};
@@ -18,9 +20,26 @@ use crate::{Snowkite, icons};
 
 /// Everything a session can be asked; for a run, what the whole of it can.
 pub fn session_menu(app: &Snowkite, id: &str) -> MenuItems {
-    let Some(team) = session(app, id).and_then(|session| session.team.as_ref()) else { return list_menu_items(app, id, &actions()) };
+    session_menu_with(app, id, |_, _| ())
+}
+
+/// The same, with what is done before its name is asked for in the list.
+pub fn session_menu_with(app: &Snowkite, id: &str, before: fn(&mut Snowkite, &mut Tx)) -> MenuItems {
+    let Some(team) = session(app, id).and_then(|session| session.team.as_ref()) else {
+        let mut all = actions();
+        if let Some(rename) = all.on_rename.take() {
+            all.on_rename = Some(Rc::new(move |app: &mut Snowkite, id: &str, tx: &mut Tx| {
+                before(app, tx);
+                rename(app, id, tx);
+            }));
+        }
+        return list_menu_items(app, id, &all);
+    };
     let run = team.run_id.clone();
-    room::list_rows(app, list_menu_items(app, id, &Default::default()), &team.run_id, move |app, tx| naming::start(app, Named::Run(run.clone()), tx))
+    room::list_rows(app, list_menu_items(app, id, &Default::default()), &team.run_id, move |app, tx| {
+        before(app, tx);
+        naming::start(app, Named::Run(run.clone()), tx);
+    })
 }
 
 pub fn list_menu(app: &Snowkite) -> MenuItems {

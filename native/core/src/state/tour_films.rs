@@ -108,7 +108,7 @@ mod tests {
         fn words(pieces: &[Piece]) -> Vec<&str> {
             pieces.iter().flat_map(|piece| piece.text.as_deref().into_iter().chain(words(&piece.kids))).collect()
         }
-        for page in TourPage::ALL.into_iter().filter(|page| *page != TourPage::Pipelines) {
+        for page in TourPage::ALL.into_iter().filter(|page| !matches!(page, TourPage::Pipelines | TourPage::Swarm)) {
             for step in 0..page.words().2.len() {
                 let film = piece_film(page, step).unwrap_or_else(|| panic!("{page:?} {step} has no film"));
                 let said = words(&film.pieces);

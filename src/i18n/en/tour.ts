@@ -7,6 +7,16 @@ export const tour: Dictionary['tour'] = {
   next: 'Next',
   go: 'Let’s go',
   pages: {
+    swarm: {
+      title: 'All your agents, live',
+      note: 'A view to watch, explore and share.',
+      steps: [
+        { title: 'Everyone has a place', text: 'Your pipelines left and right, your sessions above and below, their sub-agents at the end. Nothing to arrange by hand.' },
+        { title: 'The color says how it’s going', text: 'A light going round: it’s working. Amber: it’s waiting for you. Green: it’s done. Red: it stopped.' },
+        { title: 'One click opens the conversation', text: 'It slides in from the right and you reply while the others keep going. Right-click for everything else.' },
+        { title: 'Get closer, then show it off', text: 'Scroll to zoom, drag to move around. Hide the names, go full screen: it’s ready to share.' },
+      ],
+    },
     automata: {
       title: 'What comes back every day runs without you',
       note: 'Four things to know, then you start your first one.',

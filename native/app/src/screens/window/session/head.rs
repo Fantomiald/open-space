@@ -25,6 +25,7 @@ use crate::screens::conversation::thread::Thread;
 use crate::screens::menus::{Item, SessionActions, session_context_menu, session_menu_under};
 use crate::screens::rail;
 use crate::screens::shared::marks::{can, machine_badge, session_pin, session_title};
+use crate::screens::swarm;
 use crate::screens::window::tabs;
 use crate::theme::{Theme, sizes};
 use crate::{Place, Snowkite, icons};
@@ -286,6 +287,9 @@ fn controls(app: &Snowkite, shown: &Shown) -> El {
     let close = icon_button(format!("close-{id}"), if shown.detached { t().common.out.close } else { hides }, icons::close());
     let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
     let controls = controls.child(tools).child(session_menu_under(format!("more-{id}"), more, id, actions(shown)));
+    if let Some(buttons) = swarm::panel_buttons(app, id).filter(|_| !shown.detached) {
+        return controls.children(buttons);
+    }
     // alone in tabs, a window has no cross: each tab has its own
     let crossed = shown.detached || shown.several || !app.state.desk.tabbed();
     controls.children(crossed.then(|| close.build(theme)))

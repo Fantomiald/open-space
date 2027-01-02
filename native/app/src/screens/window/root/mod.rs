@@ -36,6 +36,7 @@ use crate::screens::pipelines::page::PipelinesPage;
 use crate::screens::rail::{WIDTH, dashboards_closed, rail};
 use crate::screens::sessions::{self, Sessions};
 use crate::screens::settings::main::Settings;
+use crate::screens::swarm::{self, Swarm};
 use crate::screens::terminal::Terminal;
 use crate::screens::tools::ToolsPage;
 use crate::screens::window::stack::Stack;
@@ -173,12 +174,14 @@ fn connection(app: &Snowkite) -> El {
 
 fn frame(app: &Snowkite, cx: &mut Cx<Snowkite>) -> El {
     app.root.launching.set(false);
-    if dashboards::fills(app) {
+    let swarm = swarm::fills(app);
+    if swarm || dashboards::fills(app) {
         let inset = title_bar(cx) == Some(TitleBar::Inset);
         let drag = inset.then(|| el().key("title-bar").absolute(0.0, 0.0).w_full().h(DRAGGED).window_drag().a11y_hidden());
         let whole = col().w_full().h_full().padding(sizes::GAP).children(drag);
         let whole = if inset { whole.pt(TITLE_BAR) } else { whole };
-        return whole.child(el().w_full().grow(1.0).min_h(0.0).child(Dashboards::view(app, cx)));
+        let page = if swarm { Swarm::view(app, cx) } else { Dashboards::view(app, cx) };
+        return whole.child(el().w_full().grow(1.0).min_h(0.0).child(page));
     }
     let width = cx.window_width();
     let tools = tools::tools(app, cx);
@@ -268,6 +271,8 @@ fn page(app: &Snowkite, width: f32, cx: &mut Cx<Snowkite>) -> El {
         Some(("mod", padded(ModWindows::view(app, cx))))
     } else if ui.view == View::Dashboards {
         Some(("dashboards", padded(Dashboards::view(app, cx))))
+    } else if ui.view == View::Swarm {
+        Some(("swarm", padded(Swarm::view(app, cx))))
     } else if ui.recap_open {
         Some(("recap", padded(Board::view(app, cx))))
     } else if ui.teams_open {
@@ -320,7 +325,14 @@ fn sessions(app: &Snowkite, width: f32, cx: &mut Cx<Snowkite>) -> El {
             app.root.launching.set(true);
             side = side.child(folded_bar(app));
         }
-        let shown = if docked && !small { Stack::view(app, cx) } else { none_open(app, cx) };
+        // a session is drawn once: in the panel of the Swarm page while it is open there
+        let shown = if app.state.desk.ui().swarm_panel().is_some() {
+            el()
+        } else if docked && !small {
+            Stack::view(app, cx)
+        } else {
+            none_open(app, cx)
+        };
         room = room.child(side.child(col().w_full().grow(1.0).min_h(0.0).child(shown)));
     }
     room

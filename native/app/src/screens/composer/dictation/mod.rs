@@ -792,7 +792,7 @@ fn laid(app: &mut Snowkite, id: &str, on: bool, tx: &mut Tx) {
 /// Follows which fields of this window can be seen.
 fn look(app: &mut Snowkite, tx: &mut Tx) {
     let ui = app.state.desk.ui();
-    let covered = tx.window_key().is_none_or(|key| key == MAIN) && (ui.settings_open || ui.sessions_covered());
+    let covered = tx.window_key().is_none_or(|key| key == MAIN) && (ui.settings_open || ui.sessions_away());
     let mut moved = vec![];
     for one in app.dictation.placed.iter_mut().filter(|one| one.window.as_deref() == tx.window_key()) {
         let seen = one.laid && !covered;

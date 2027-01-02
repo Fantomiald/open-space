@@ -21,6 +21,7 @@ pub struct Dictionary {
     pub recap: Recap,
     pub tour: Tour,
     pub computer: Computer,
+    pub swarm: Swarm,
     pub link: Link,
     pub offline: Offline,
 }
@@ -10385,6 +10386,7 @@ pub struct SearchActions {
     pub mods: &'static str,
     pub pipelines: &'static str,
     pub dashboards: &'static str,
+    pub swarm: &'static str,
     pub settings: &'static str,
     pub usage: &'static str,
     pub rewind: &'static str,
@@ -10413,6 +10415,7 @@ impl SearchActions {
             "mods" => Some(self.mods),
             "pipelines" => Some(self.pipelines),
             "dashboards" => Some(self.dashboards),
+            "swarm" => Some(self.swarm),
             "settings" => Some(self.settings),
             "usage" => Some(self.usage),
             "rewind" => Some(self.rewind),
@@ -10474,6 +10477,7 @@ pub struct SearchActionWords {
     pub mods: &'static str,
     pub pipelines: &'static str,
     pub dashboards: &'static str,
+    pub swarm: &'static str,
     pub settings: &'static str,
     pub usage: &'static str,
     pub rewind: &'static str,
@@ -10502,6 +10506,7 @@ impl SearchActionWords {
             "mods" => Some(self.mods),
             "pipelines" => Some(self.pipelines),
             "dashboards" => Some(self.dashboards),
+            "swarm" => Some(self.swarm),
             "settings" => Some(self.settings),
             "usage" => Some(self.usage),
             "rewind" => Some(self.rewind),
@@ -13248,11 +13253,23 @@ pub struct Tour {
 }
 
 pub struct TourPages {
+    pub swarm: TourPagesSwarm,
     pub automata: TourPagesAutomata,
     pub pipelines: TourPagesPipelines,
     pub tools: TourPagesTools,
     pub mods: TourPagesMods,
     pub dashboards: TourPagesDashboards,
+}
+
+pub struct TourPagesSwarm {
+    pub title: &'static str,
+    pub note: &'static str,
+    pub steps: &'static [TourPagesSwarmSteps],
+}
+
+pub struct TourPagesSwarmSteps {
+    pub title: &'static str,
+    pub text: &'static str,
 }
 
 pub struct TourPagesAutomata {
@@ -13867,6 +13884,29 @@ impl ComputerGuideWhy {
             _ => None,
         }
     }
+}
+
+pub struct Swarm {
+    pub title: &'static str,
+    pub label: &'static str,
+    pub at_work: fn(f64) -> String,
+    pub held: fn(f64, f64) -> String,
+    pub waiting: fn(f64) -> String,
+    pub asks: &'static str,
+    pub failed: &'static str,
+    pub sent_back: &'static str,
+    pub done: &'static str,
+    pub resting: fn(f64) -> String,
+    pub at_rest: &'static str,
+    pub whole: &'static str,
+    pub hide_names: &'static str,
+    pub show_names: &'static str,
+    pub talk: &'static str,
+    pub launch: &'static str,
+    pub start: &'static str,
+    pub open_session: &'static str,
+    pub empty_title: &'static str,
+    pub empty_text: &'static str,
 }
 
 pub struct Link {

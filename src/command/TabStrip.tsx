@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import type { RailPage } from '../../shared/rail.ts';
 import { t } from '../i18n/index.ts';
 import { modOfTab, pageTabOf } from '../state/page-tabs.ts';
+import type { PageHere } from '../state/rail.ts';
 import { selectSessionsCovered, tabsOnTop, useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { AutomatonIcon, CloseIcon, DashboardIcon, ToolsIcon, ModsIcon, PipelineIcon, SessionsIcon } from './Icons.tsx';
@@ -10,7 +10,7 @@ import { ModMark } from './ModLogo.tsx';
 import { OpenTabs, useTabbed } from './OpenTabs.tsx';
 import { ScrollingName } from './ScrollingName.tsx';
 
-const ICONS: Record<RailPage, ReactNode> = { pipelines: <PipelineIcon />, automata: <AutomatonIcon />, tools: <ToolsIcon />, mods: <ModsIcon />, dashboards: <DashboardIcon /> };
+const ICONS: Record<PageHere, ReactNode> = { pipelines: <PipelineIcon />, automata: <AutomatonIcon />, tools: <ToolsIcon />, mods: <ModsIcon />, dashboards: <DashboardIcon /> };
 
 /** Whether the tabs of the sessions are at the top of the page; side by side, each window has the bar of its own. */
 export function useTabsOnTop(): boolean {
@@ -23,10 +23,10 @@ export function usePageTabs(): { tab: string; name: string; mark: ReactNode }[] 
   const tabs = useSessions((s) => s.pageTabs);
   const mods = useSessions((s) => s.mods);
   const words = t.common.header;
-  const names: Record<RailPage, string> = { pipelines: words.teamsTab, automata: words.automataTab, tools: words.tools, mods: words.mods, dashboards: words.dashboards };
+  const names: Record<PageHere, string> = { pipelines: words.teamsTab, automata: words.automataTab, tools: words.tools, mods: words.mods, dashboards: words.dashboards };
   return tabs.flatMap((tab) => {
     const id = modOfTab(tab);
-    if (id === null) return [{ tab, name: names[tab as RailPage], mark: ICONS[tab as RailPage] }];
+    if (id === null) return [{ tab, name: names[tab as PageHere], mark: ICONS[tab as PageHere] }];
     const mod = mods?.find((each) => each.id === id);
     return mod ? [{ tab, name: mod.name, mark: <ModMark mod={mod} /> }] : [];
   });

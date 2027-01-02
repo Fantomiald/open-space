@@ -26,7 +26,7 @@ pub fn in_strip(app: &Snowkite) -> bool {
 
 /// Whether the window of a session has the bar of its tabs, in the place of its name.
 pub fn in_window(app: &Snowkite) -> bool {
-    app.state.desk.tabbed() && !in_strip(app)
+    app.state.desk.tabbed() && !in_strip(app) && app.state.desk.ui().swarm_panel().is_none()
 }
 
 /// The pages open as tabs that are still there, with their names.
@@ -40,6 +40,7 @@ pub(super) fn pages(app: &Snowkite) -> Vec<(String, String)> {
             (_, RailPage::Tools) => words.tools.to_owned(),
             (_, RailPage::Mods) => words.mods.to_owned(),
             (_, RailPage::Dashboards) => words.dashboards.to_owned(),
+            (_, RailPage::Swarm) => t().swarm.title.to_owned(),
             _ => return None,
         };
         Some((tab.clone(), name))

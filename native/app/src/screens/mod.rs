@@ -30,6 +30,7 @@ pub mod sessions;
 pub mod settings;
 pub mod shared;
 pub mod simulator;
+pub mod swarm;
 pub mod terminal;
 pub mod tools;
 pub mod tour;

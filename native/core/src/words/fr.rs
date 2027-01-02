@@ -4689,6 +4689,7 @@ pub static FR: Dictionary = Dictionary {
             mods: "Mods",
             pipelines: "Pipelines",
             dashboards: "Tableaux de bord",
+            swarm: "Swarm",
             settings: "Ouvrir les réglages",
             usage: "Usage et coûts",
             rewind: "Récap de la semaine",
@@ -4733,6 +4734,7 @@ pub static FR: Dictionary = Dictionary {
             mods: "mod fenêtre widget graphique panneau",
             pipelines: "pipeline équipe agents étapes lancements",
             dashboards: "dashboard tableau de bord grille mods",
+            swarm: "agents en direct essaim graphe pipelines plein écran",
             settings: "préférences options",
             usage: "coût prix dépense tokens facture dollars",
             rewind: "semaine bilan stats heatmap",
@@ -6797,6 +6799,28 @@ pub static FR: Dictionary = Dictionary {
         next: "Suivant",
         go: "C’est parti",
         pages: TourPages {
+            swarm: TourPagesSwarm {
+                title: "Tous tes agents, en direct",
+                note: "Une vue à regarder, à explorer et à partager.",
+                steps: &[
+                    TourPagesSwarmSteps {
+                        title: "Chacun a sa place",
+                        text: "Tes pipelines à gauche et à droite, tes sessions en haut et en bas, leurs sous-agents au bout. Personne ne se place à la main.",
+                    },
+                    TourPagesSwarmSteps {
+                        title: "La couleur dit où il en est",
+                        text: "Une lumière qui tourne: il travaille. Ambre: il t’attend. Vert: il a fini. Rouge: il s’est arrêté.",
+                    },
+                    TourPagesSwarmSteps {
+                        title: "Un clic ouvre la conversation",
+                        text: "Elle glisse à droite et tu réponds, les autres continuent à côté. Le clic droit donne tout le reste.",
+                    },
+                    TourPagesSwarmSteps {
+                        title: "Approche-toi, puis montre-la",
+                        text: "Zoome à la molette, glisse pour te déplacer. Masque les noms, passe en plein écran: tu peux la partager.",
+                    },
+                ],
+            },
             automata: TourPagesAutomata {
                 title: "Ce qui revient chaque jour se fait sans toi",
                 note: "Quatre choses à savoir, et tu lances le premier.",
@@ -7091,6 +7115,28 @@ pub static FR: Dictionary = Dictionary {
             restart_terminal: "Rien ne bouge après avoir coché ? Quitte le terminal, redémarre Snowkite, puis réactive les apps du Mac.",
             retry: "Réessayer",
         },
+    },
+    swarm: Swarm {
+        title: "Swarm",
+        label: "Tes agents en direct",
+        at_work: |count| if count == 1.0 { "agent au travail" } else { "agents au travail" }.to_owned(),
+        held: |pipelines, sessions| format!("{}, {}", super::plural(pipelines, "pipeline", "pipelines"), super::plural(sessions, "session", "sessions")),
+        waiting: |count| format!("{count} en attente de toi"),
+        asks: "En attente de toi",
+        failed: "Arrêté sur une erreur",
+        sent_back: "Renvoyé",
+        done: "Terminé",
+        resting: |count| format!("{count} au repos"),
+        at_rest: "Au repos",
+        whole: "Tout voir",
+        hide_names: "Masquer les noms",
+        show_names: "Afficher les noms",
+        talk: "Conversation du pipeline",
+        launch: "Lancer un pipeline",
+        start: "Lancer quelque chose",
+        open_session: "Ouvrir dans Sessions",
+        empty_title: "Aucun agent pour l’instant",
+        empty_text: "Clique sur un « + »: une session en haut, un pipeline sur les côtés.",
     },
     link: Link {
         title: "Lier ce navigateur",

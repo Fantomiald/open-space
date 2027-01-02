@@ -78,7 +78,8 @@ fn every_icon_of_the_page_is_here_with_the_same_shape() {
         assert_eq!(found.map(|(_, file, _)| *file), Some(shape.as_str()), "{name}");
         asked += 1;
     }
-    assert!(asked > 170 && asked == ALL.len(), "{asked} on the page, {} here", ALL.len());
+    // the Swarm is a page of the window alone
+    assert!(asked > 170 && asked + 1 == ALL.len(), "{asked} on the page, {} here", ALL.len());
 }
 
 #[test]

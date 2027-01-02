@@ -649,6 +649,11 @@ fn rename(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 }
 
 /// What the menus of a session call back.
+/// The menu of a session, or of the pipeline it is of, for a page that does not show the list: it is named there.
+pub(crate) fn menu_elsewhere(app: &Snowkite, id: &str) -> crate::screens::menus::MenuItems {
+    menus::session_menu_with(app, id, |app, tx| app.act(tx, |desk| desk.set_view(desk::View::Focus)))
+}
+
 fn actions() -> crate::screens::menus::SessionActions {
     crate::screens::menus::SessionActions { on_rename: Some(Rc::new(rename)), on_leave: Some(Rc::new(leaving::leave)), ..Default::default() }
 }
