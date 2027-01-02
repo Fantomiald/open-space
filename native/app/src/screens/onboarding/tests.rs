@@ -8,6 +8,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 use snowkite_core::net::link::{News, Outbox};
 use snowkite_core::protocol;
+use snowkite_core::state::desk::SettingsSection;
 use snowkite_core::words::{self, t};
 
 use super::{replay, version};
@@ -476,14 +477,14 @@ fn the_news_show_once() {
         desk
     };
     let mut desk = started(&folder.0);
-    assert!(desk.shows("news-dialog") && desk.says("Say what you want, it is set up") && desk.says("New"));
+    assert!(desk.shows("news-dialog") && desk.says("All your agents, live") && desk.says("New"));
     // the first is told under the title, its own title naming the picture
     for item in [
-        "A pipeline, an automation, a dashboard or an agent: say what you want in a sentence, it is set up for you. Or start from a template.",
-        "A tour on every page",
-        "Your runs, live",
-        "Your default agent, everywhere",
-        "Answer from the list",
+        "Your pipelines, your sessions and their sub-agents work before your eyes, around the logo. One click opens the conversation, and you reply while the others keep going.",
+        "Tabs from the keyboard",
+        "Rename a tab",
+        "Show an element of the simulator",
+        "Clearer icons",
     ] {
         assert!(desk.says(item), "{item}");
     }
@@ -511,12 +512,12 @@ fn the_news_show_once() {
     });
     desk.frame();
     // it is under the fold: the dialog keeps its height and scrolls
-    let [x, y, ..] = desk.rt.presented("news-action-tours").expect("its button").0;
+    let [x, y, ..] = desk.rt.presented("news-action-keys").expect("its button").0;
     desk.rt.wheel(x, y.min(400.0), -400.0);
     (0..40).for_each(|_| desk.frame());
-    desk.click("news-action-tours");
+    desk.click("news-action-keys");
     let ui = desk.rt.state.state.desk.ui();
-    assert!(!desk.shows("news-dialog") && ui.automata_open);
+    assert!(!desk.shows("news-dialog") && ui.settings_open && ui.settings_section == SettingsSection::Shortcuts);
 }
 
 /// What the page's own code sends at the end of the first start, for the choices of this one.

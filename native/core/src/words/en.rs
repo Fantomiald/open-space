@@ -4935,30 +4935,31 @@ pub static EN: Dictionary = Dictionary {
             close: "Close",
             reopen: "See what’s new",
             releases: ShowcaseWhatsNewReleases {
-                _3_5: ShowcaseWhatsNewReleases35 {
-                    title: "Say what you want, it is set up",
-                    items: ShowcaseWhatsNewReleases35Items {
-                        describe: ShowcaseWhatsNewReleases35ItemsDescribe {
-                            title: "Describe it, an agent builds it",
-                            text: "A pipeline, an automation, a dashboard or an agent: say what you want in a sentence, it is set up for you. Or start from a template.",
+                _3_6: ShowcaseWhatsNewReleases36 {
+                    title: "All your agents, live",
+                    items: ShowcaseWhatsNewReleases36Items {
+                        swarm: ShowcaseWhatsNewReleases36ItemsSwarm {
+                            title: "The Swarm page",
+                            text: "Your pipelines, your sessions and their sub-agents work before your eyes, around the logo. One click opens the conversation, and you reply while the others keep going.",
                         },
-                        tours: ShowcaseWhatsNewReleases35ItemsTours {
-                            title: "A tour on every page",
-                            text: "A short tour in pictures shows what pipelines, automations, tools, mods and dashboards are for. The “?” opens it again.",
+                        keys: ShowcaseWhatsNewReleases36ItemsKeys {
+                            title: "Tabs from the keyboard",
+                            text: "⌘T for a new request, ⌘W to close, ⌘⇧T to reopen, ⌘1 to ⌘9 to go from one to another. Ctrl instead of ⌘ on Windows and Linux.",
                         },
-                        runs: ShowcaseWhatsNewReleases35ItemsRuns {
-                            title: "Your runs, live",
-                            text: "One page for every pipeline you launched: who is working, what failed, and your go in one click.",
+                        rename: ShowcaseWhatsNewReleases36ItemsRename {
+                            title: "Rename a tab",
+                            text: "Double-click the tab. A name too long for it runs to its end under the pointer.",
                         },
-                        agents: ShowcaseWhatsNewReleases35ItemsAgents {
-                            title: "Your default agent, everywhere",
-                            text: "Codex, Gemini or another: automations, pipelines and titles use the agent you picked.",
+                        point: ShowcaseWhatsNewReleases36ItemsPoint {
+                            title: "Show an element of the simulator",
+                            text: "Click a button or a text on the screen: your agent knows which one you mean, as in the browser.",
                         },
-                        answers: ShowcaseWhatsNewReleases35ItemsAnswers { title: "Answer from the list", text: "Allow, refuse or pick an answer without opening the session." },
+                        icons: ShowcaseWhatsNewReleases36ItemsIcons { title: "Clearer icons", text: "Those of the rail all weigh the same, and each side panel has its own." },
                     },
                 },
             },
             actions: ShowcaseWhatsNewActions {
+                swarm: "Open Swarm",
                 automata: "Open automations",
                 mods: "See my mods",
                 tools: "Plug in my tools",

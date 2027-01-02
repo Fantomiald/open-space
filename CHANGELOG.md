@@ -1,5 +1,14 @@
 # Versions
 
+## 3.6.0
+
+- Swarm, une nouvelle page dans l'app: tes pipelines, tes sessions et leurs sous-agents en direct autour du logo. Un clic ouvre la conversation sans quitter la vue, le clic droit donne le reste. Masque les noms ou passe en plein écran pour la partager.
+- Les onglets au clavier, comme dans un navigateur: ⌘T nouvelle demande, ⌘W fermer, ⌘⇧T rouvrir le dernier fermé, ⌘1 à ⌘9 aller à un onglet, Ctrl Tab le suivant. Sous Windows et Linux, Ctrl à la place de ⌘.
+- Un double clic renomme un onglet, et un nom trop long défile jusqu'au bout sous la souris.
+- Simulateur: montre un élément de l'écran à ton agent, comme dans le navigateur.
+- Les icônes du rail ont toutes le même poids, et les panneaux latéraux ont les leurs.
+- Correction: les onglets restent en haut de la page pendant qu'un agent se sert d'une app du Mac.
+
 ## 3.5.1
 
 - Tags: les couleurs reviennent, chacun la sienne. « Couleur sur les tags », dans Réglages > Tags et sections, les coupe.
