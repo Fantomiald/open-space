@@ -464,6 +464,32 @@ fn zooms(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx, mac: bool) -> bool {
     true
 }
 
+/// The keys of the tabs in a browser: Command with w, t and the digits, by their place on the keyboard, and Control+Tab.
+fn tab_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx, mac: bool) -> bool {
+    let mods = event.mods;
+    if mods.alt || mods.logo || dialog(app) {
+        return false;
+    }
+    if event.key == Key::Tab {
+        let control = if mac { mods.ctrl && !mods.cmd } else { mods.ctrl || mods.cmd };
+        return control && tabs::go_beside(app, !mods.shift, tx);
+    }
+    if !mods.cmd || (mac && mods.ctrl) {
+        return false;
+    }
+    match event.key {
+        Key::Command('t') if mods.shift => return tabs::reopen_last(app, tx),
+        _ if mods.shift => return false,
+        Key::Command('w') => return tabs::close_current(app, tx),
+        Key::Command('t') => return run(app, ShortcutAction::NewSession, tx),
+        _ => {}
+    }
+    let code = physical_code(event, tx);
+    let Some(digit) = code.strip_prefix("Digit").and_then(|digit| digit.parse::<usize>().ok()).filter(|digit| (1..=9).contains(digit)) else { return false };
+    tabs::go_to(app, digit, tx);
+    true
+}
+
 fn project_digit(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = event.mods;
     if !mods.alt || mods.cmd || mods.ctrl || mods.shift || tx.text_focused() || dialog(app) {
@@ -501,7 +527,7 @@ impl Place for Shortcuts {
 /// [`Shortcuts::key`] on a Mac or elsewhere.
 fn key_on(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx, mac: bool) -> bool {
     if mac && event.mods.cmd && matches!(event.key, Key::Command('q' | 'w' | 'h' | 'm')) {
-        return false;
+        return event.key == Key::Command('w') && tab_key(app, event, tx, mac);
     }
     if event.key == Key::Escape {
         return escape(app, tx);
@@ -513,7 +539,7 @@ fn key_on(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx, mac: bool) -> bool 
         if run(app, action, tx) {
             return true;
         }
-    } else if zooms(app, event, tx, mac) {
+    } else if zooms(app, event, tx, mac) || tab_key(app, event, tx, mac) {
         return true;
     }
     if typed_plus(app, event, mac) {

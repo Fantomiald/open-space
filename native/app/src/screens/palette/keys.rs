@@ -196,6 +196,7 @@ pub fn shortcuts(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
                 Own(Dictate),
                 Own(PreviousAsk),
                 Own(NextAsk),
+                Kept(words.new_tab, vec![MODIFIER, "T"]),
                 Kept(words.project_session, vec![OPTION, "1…9"]),
                 Kept(words.command, vec!["/"]),
                 Own(ThreadSearch),
@@ -206,6 +207,10 @@ pub fn shortcuts(app: &Snowkite, _: &mut Cx<Snowkite>) -> El {
                 Own(PinSession),
                 Own(RestSession),
                 Own(CloseSession),
+                Kept(words.close_current, vec![MODIFIER, "W"]),
+                Kept(words.reopen_tab, vec![SHIFT, MODIFIER, "T"]),
+                Kept(words.go_to_tab, vec![MODIFIER, "1…9"]),
+                Kept(words.next_tab, vec![if MAC { "⌃" } else { "Ctrl" }, "tab"]),
                 Kept(words.close_tab, if MAC { vec!["fn", "⌫"] } else { vec![words.delete_key] }),
             ],
             vec![

@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5609] = [
+pub static KEYS: [&str; 5614] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -2824,6 +2824,11 @@ pub static KEYS: [&str; 5609] = [
     "settings.prefs.shortcuts.openAlone",
     "settings.prefs.shortcuts.openBeside",
     "settings.prefs.shortcuts.closeTab",
+    "settings.prefs.shortcuts.newTab",
+    "settings.prefs.shortcuts.closeCurrent",
+    "settings.prefs.shortcuts.goToTab",
+    "settings.prefs.shortcuts.reopenTab",
+    "settings.prefs.shortcuts.nextTab",
     "settings.prefs.shortcuts.deleteKey",
     "settings.prefs.shortcuts.change",
     "settings.prefs.shortcuts.changeHint",
@@ -8483,6 +8488,11 @@ fn settings(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "settings.prefs.shortcuts.openAlone" => json!(words.settings.prefs.shortcuts.open_alone),
         "settings.prefs.shortcuts.openBeside" => json!(words.settings.prefs.shortcuts.open_beside),
         "settings.prefs.shortcuts.closeTab" => json!(words.settings.prefs.shortcuts.close_tab),
+        "settings.prefs.shortcuts.newTab" => json!(words.settings.prefs.shortcuts.new_tab),
+        "settings.prefs.shortcuts.closeCurrent" => json!(words.settings.prefs.shortcuts.close_current),
+        "settings.prefs.shortcuts.goToTab" => json!(words.settings.prefs.shortcuts.go_to_tab),
+        "settings.prefs.shortcuts.reopenTab" => json!(words.settings.prefs.shortcuts.reopen_tab),
+        "settings.prefs.shortcuts.nextTab" => json!(words.settings.prefs.shortcuts.next_tab),
         "settings.prefs.shortcuts.deleteKey" => json!(words.settings.prefs.shortcuts.delete_key),
         "settings.prefs.shortcuts.change" => Value::from((words.settings.prefs.shortcuts.change)(string(&args[0]), string(&args[1]))),
         "settings.prefs.shortcuts.changeHint" => json!(words.settings.prefs.shortcuts.change_hint),

@@ -29,6 +29,7 @@ use crate::kit::shown::scrolling_name;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
 use crate::screens::shared::marks::status_mark;
 use crate::screens::window::session::{last_there, machine_words};
+use crate::screens::window::stack::asking;
 use crate::screens::{notices, questions};
 use crate::theme::{Theme, sizes};
 use crate::{MAIN, Place, Snowkite, icons};
@@ -188,6 +189,98 @@ fn close_one(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     let next = rules::neighbour(&order, id).filter(|_| !app.state.desk.shown().iter().any(|shown| shown == id));
     close_tabs(app, &[id.to_owned()], tx);
     focus_tab(app, next.as_deref(), tx);
+}
+
+/// Closes what is in front: the request being written, the page, else the session. False: nothing but the window is left.
+pub fn close_current(app: &mut Snowkite, tx: &mut Tx) -> bool {
+    let ui = app.state.desk.ui();
+    if ui.sessions_covered() {
+        let Some(page) = ui.page_shown().filter(|page| app.state.desk.tabbed() && ui.page_tabs.contains(page)) else { return false };
+        app.act(tx, |desk| desk.close_page_tab(&page));
+        return true;
+    }
+    let Some(id) = app.state.opened().map(str::to_owned) else { return false };
+    if ui.launcher_open {
+        app.act(tx, |desk| desk.close_launcher());
+    } else if app.state.desk.tabbed() {
+        close_tabs(app, &[id], tx);
+    } else {
+        app.close(&id, tx);
+    }
+    if let Some(next) = app.state.opened() {
+        focus_session(app, next, tx);
+    }
+    true
+}
+
+/// What a key goes to: the tab of a session or of a page, or a window when the sessions are side by side.
+enum Seat {
+    Session(String),
+    Page(String),
+}
+
+/// The sessions then the pages, as they are seen.
+fn seats(app: &Snowkite) -> Vec<Seat> {
+    let desk = &app.state.desk;
+    if !desk.tabbed() {
+        return desk.shown().iter().cloned().map(Seat::Session).collect();
+    }
+    let adding = asking(app).is_some() && !desk.ui().sessions_covered();
+    let order = app.state.opened().map(|bar| Plan::of(app, bar, adding, app.tab_bar.room(bar)).order).unwrap_or_default();
+    order.into_iter().map(Seat::Session).chain(strip::pages(app).into_iter().map(|(page, _)| Seat::Page(page))).collect()
+}
+
+fn sit(app: &mut Snowkite, seat: &Seat, tx: &mut Tx) {
+    match seat {
+        Seat::Session(id) => {
+            app.show(id, tx);
+            app.act(tx, |desk| desk.show_sessions());
+            focus_session(app, id, tx);
+        }
+        Seat::Page(page) => app.act(tx, |desk| desk.show_page_tab(page)),
+    }
+}
+
+/// Goes to a tab by its place; 9 is the last one, as in a browser.
+pub fn go_to(app: &mut Snowkite, place: usize, tx: &mut Tx) {
+    let seats = seats(app);
+    let seat = if place == 9 { seats.last() } else { seats.get(place - 1) };
+    if let Some(seat) = seat {
+        sit(app, seat, tx);
+    }
+}
+
+/// Goes to the tab after the one shown, or before it, and round at the ends. False without another.
+pub fn go_beside(app: &mut Snowkite, next: bool, tx: &mut Tx) -> bool {
+    let seats = seats(app);
+    let (page, opened) = (app.state.desk.ui().page_shown(), app.state.opened());
+    let at = seats.iter().position(|seat| match seat {
+        Seat::Session(id) => page.is_none() && opened == Some(id),
+        Seat::Page(tab) => page.as_ref() == Some(tab),
+    });
+    let to = match (at, next) {
+        (Some(_), _) if seats.len() < 2 => return false,
+        (Some(at), true) => (at + 1) % seats.len(),
+        (Some(at), false) => (at + seats.len() - 1) % seats.len(),
+        (None, _) => 0,
+    };
+    let Some(seat) = seats.get(to) else { return false };
+    sit(app, seat, tx);
+    true
+}
+
+/// Opens the tab closed last again. False when there is none.
+pub fn reopen_last(app: &mut Snowkite, tx: &mut Tx) -> bool {
+    if !app.state.desk.tabbed() {
+        return false;
+    }
+    let Some(id) = plan::closed(app).into_iter().next() else { return false };
+    app.act(tx, |desk| {
+        desk.show_sessions();
+        desk.open_tab(&id, true);
+    });
+    focus_session(app, &id, tx);
+    true
 }
 
 /// The session shown by the window a tab is in.
