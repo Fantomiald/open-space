@@ -182,10 +182,36 @@ pub(super) fn lane_of(app: &Snowkite, session: &Session, lanes: &[Lane]) -> u64 
 pub(super) fn view(app: &Snowkite, session: &Session, draft: Option<&str>, cx: &mut Cx<Snowkite>) -> El {
     let lanes = lanes(app, session, false);
     let lane = lane_of(app, session, &lanes);
-    let picker = col().w_full().children(accounts_switch(app, session, lane));
+    let picker = col().w_full().children(lane_row(app, session, &lanes, lane)).children(accounts_switch(app, session, lane));
     let shown = if lane == CHROME_LANE { chrome(app, session, picker) } else { browser(app, session, lane, picker, draft, cx) };
     // another browser is another pane: what is typed and what is seen are its own
     shown.key(format!("browser-{}-{lane}", session.id)).w_full().h_full().grow(1.0).min_h(0.0)
+}
+
+/// The session's browsers by name above the page, the one shown pressed. One alone leaves nothing to pick.
+fn lane_row(app: &Snowkite, session: &Session, lanes: &[Lane], shown: u64) -> Option<El> {
+    if lanes.len() < 2 {
+        return None;
+    }
+    let names = lanes.iter().map(|each| {
+        let (id, picked) = (session.id.clone(), each.lane);
+        let key = format!("panel-lane-{}-{picked}", session.id);
+        let again = key.clone();
+        let press = move |app: &mut Snowkite, tx: &mut Tx| {
+            app.act(tx, |desk| desk.show_lane(&id, picked));
+            // the row comes with the other browser's pane: the keyboard stays on the name
+            tx.focus(again.clone(), tx.by_keys());
+        };
+        let name = lane_button(app, key.clone(), each, picked == shown, press);
+        if picked != shown {
+            return name;
+        }
+        // a row drawn anew starts at its first name: the one shown is brought back in sight
+        name.on_mount(move |_: &mut Snowkite, tx: &mut Tx| tx.scroll_into_view(key.clone()))
+    });
+    let row = row().key("panel-lanes").role("tablist").label(t().session.browser.lanes).focus_group().scroll_x();
+    let row = row.w_full().px(8.0).py(4.0).gap(4.0).items_center().children(names);
+    Some(col().w_full().child(row).child(line(&app.look.theme)))
 }
 
 /// Over a browser of the user's accounts the session does not use: which one it uses, and the button that switches it to
