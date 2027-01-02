@@ -4,13 +4,13 @@ import { t } from '../i18n/index.ts';
 import { modOfTab, pageTabOf } from '../state/page-tabs.ts';
 import { selectSessionsCovered, tabsOnTop, useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { AutomatonIcon, CloseIcon, DashboardIcon, McpIcon, ModsIcon, PipelineIcon, SessionsIcon } from './Icons.tsx';
+import { AutomatonIcon, CloseIcon, DashboardIcon, ToolsIcon, ModsIcon, PipelineIcon, SessionsIcon } from './Icons.tsx';
 import { MenuItems } from './MenuItems.tsx';
 import { ModMark } from './ModLogo.tsx';
 import { OpenTabs, useTabbed } from './OpenTabs.tsx';
 import { ScrollingName } from './ScrollingName.tsx';
 
-const ICONS: Record<RailPage, ReactNode> = { pipelines: <PipelineIcon />, automata: <AutomatonIcon />, tools: <McpIcon />, mods: <ModsIcon />, dashboards: <DashboardIcon /> };
+const ICONS: Record<RailPage, ReactNode> = { pipelines: <PipelineIcon />, automata: <AutomatonIcon />, tools: <ToolsIcon />, mods: <ModsIcon />, dashboards: <DashboardIcon /> };
 
 /** Whether the tabs of the sessions are at the top of the page; side by side, each window has the bar of its own. */
 export function useTabsOnTop(): boolean {

@@ -94,7 +94,7 @@ pub fn panel(page: &mut Page) -> El {
     let (app, theme) = (page.app, page.theme);
     let words = &t().settings.memory;
     let Some((memory, project)) = app.state.accounts.memory().and_then(|memory| Some((memory, memory.project.as_ref()?))) else {
-        let nothing = look::rows([empty(icons::notes(), words.empty_title, Some(words.empty), theme).py(52.0)], theme);
+        let nothing = look::rows([empty(icons::memory(), words.empty_title, Some(words.empty), theme).py(52.0)], theme);
         return look::group("notes", Some(words.title), nothing, theme);
     };
     let kept = &app.settings.memory;

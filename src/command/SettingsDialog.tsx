@@ -24,7 +24,7 @@ import { outdatedSessions, selectOutdatedCount, SETTINGS_SECTIONS, useSessions, 
 import { isOfClaudeCode, rowShown, sectionsShown, settingEntries, type SettingRow } from '../state/settings-index.ts';
 import { changedSettings, isDevice, isLimited } from '../state/scope.ts';
 import {
-  ChevronRightIcon, LayersIcon, AutomatonIcon, BranchIcon, DownloadIcon, ChartIcon, CloseIcon, FolderIcon, FolderOpenIcon, GlobeIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LogsIcon, NotesIcon, SearchIcon,
+  ChevronRightIcon, LayersIcon, AutomatonIcon, BranchIcon, DownloadIcon, ChartIcon, CloseIcon, FolderIcon, GlobeIcon, InfoIcon, ItsMeIcon, KeyIcon, KeyboardIcon, LogsIcon, MemoryIcon, WorktreesIcon, SearchIcon,
   SettingsIcon, PaletteIcon, PhoneIcon, SparklesIcon, StarIcon, TerminalIcon, TuneIcon, BackIcon,
 } from './Icons.tsx';
 import { Copyable } from './Copyable.tsx';
@@ -72,8 +72,8 @@ const CACHE_ROWS: ReadonlySet<SettingRow> = new Set(['cacheTtl', 'cacheLead', 'c
 const WORKFLOW_ROWS: ReadonlySet<SettingRow> = new Set(['ultracodeKeyword', 'workflowSize']);
 
 const SECTION_ICONS: Record<SettingsSection, () => ReactNode> = {
-  worktrees: FolderOpenIcon, browser: GlobeIcon,
-  general: SettingsIcon, sessions: TuneIcon, memory: NotesIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
+  worktrees: WorktreesIcon, browser: GlobeIcon,
+  general: SettingsIcon, sessions: TuneIcon, memory: MemoryIcon, tags: LayersIcon, git: BranchIcon, claude: TerminalIcon, accounts: ItsMeIcon, folders: FolderIcon, office: PaletteIcon, connections: AutomatonIcon, devices: PhoneIcon, keys: KeyIcon, usage: ChartIcon, shortcuts: KeyboardIcon, logs: LogsIcon, about: InfoIcon,
 };
 
 const PLAIN_SECTIONS: ReadonlySet<SettingsSection> = new Set(['usage', 'keys', 'logs', 'memory']);

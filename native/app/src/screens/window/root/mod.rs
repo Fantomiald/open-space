@@ -244,9 +244,9 @@ fn hides_list(app: &Snowkite, width: f32, bar: Option<TitleBar>, inset: f32) -> 
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.list;
-    let (name, icon) = if hidden { (words.show_list, icons::unfold_list()) } else { (words.hide_list, icons::fold_list()) };
+    let name = if hidden { words.show_list } else { words.hide_list };
     let body = row().key("list-hide").size(LIST_BUTTON, LIST_BUTTON).center().radius(sizes::RADIUS_SM).hover_group().hover_fill(c.tint_2).cursor(Cursor::Pointer);
-    let body = body.child(icons::sized(icon, sizes::ICON_MD).color(c.text_muted).group_color(c.text));
+    let body = body.child(icons::sized(icons::rail(), sizes::ICON_MD).color(c.text_muted).group_color(c.text));
     let button = headless::Button::new(ring(body, theme).help(name)).label(name).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.hide_list(!hidden)));
     Some(button.build().absolute(left, 6.0))
 }

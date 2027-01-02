@@ -7,7 +7,7 @@ import { isPageShown, togglePage } from '../state/rail.ts';
 import { isLimited } from '../state/scope.ts';
 import { useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { AutomatonIcon, DashboardIcon, McpIcon, ModsIcon, PipelineIcon, RailHideIcon } from './Icons.tsx';
+import { AutomatonIcon, DashboardIcon, ToolsIcon, ModsIcon, PipelineIcon, RailHideIcon } from './Icons.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
 import { useCan, useCanSet } from './useCan.ts';
 
@@ -32,7 +32,7 @@ export function useRailPages(): { page: RailPage; label: string; icon: ReactNode
   return useMemo(() => [
     { page: 'pipelines', label: words.teamsTab, icon: <PipelineIcon /> },
     { page: 'automata', label: words.automataTab, icon: <AutomatonIcon /> },
-    ...(tools ? [{ page: 'tools' as const, label: words.tools, icon: <McpIcon /> }] : []),
+    ...(tools ? [{ page: 'tools' as const, label: words.tools, icon: <ToolsIcon /> }] : []),
     ...(mods ? [{ page: 'mods' as const, label: words.mods, icon: <ModsIcon /> }] : []),
     ...(dashboards ? [{ page: 'dashboards' as const, label: words.dashboards, icon: <DashboardIcon /> }] : []),
   ], [tools, mods, dashboards, words]);

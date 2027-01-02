@@ -261,7 +261,7 @@ fn action_icon(id: &str) -> El {
         "newSession" | "newAutomaton" => icons::plus(),
         "openFile" => icons::file(),
         "searchFiles" => icons::search(),
-        "tools" => icons::mcp(),
+        "tools" => icons::tools(),
         "mods" => icons::mods(),
         "pipelines" => icons::pipeline(),
         "dashboards" => icons::dashboard(),

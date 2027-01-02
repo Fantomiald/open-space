@@ -143,7 +143,7 @@ fn icon_of(section: SettingsSection) -> El {
     match section {
         S::General => icons::settings(),
         S::Sessions => icons::tune(),
-        S::Memory => icons::notes(),
+        S::Memory => icons::memory(),
         S::Tags => icons::layers(),
         S::Git => icons::branch(),
         S::Claude => icons::terminal(),
@@ -158,7 +158,7 @@ fn icon_of(section: SettingsSection) -> El {
         S::Logs => icons::logs(),
         S::About => icons::info(),
         S::Browser => icons::globe(),
-        S::Worktrees => icons::folder_open(),
+        S::Worktrees => icons::worktrees(),
     }
 }
 

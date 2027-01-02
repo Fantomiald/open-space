@@ -224,7 +224,7 @@ pub fn page_icon(page: &RailPage) -> El {
     match page {
         RailPage::Pipelines => icons::pipeline(),
         RailPage::Automata => icons::automaton(),
-        RailPage::Tools => icons::mcp(),
+        RailPage::Tools => icons::tools(),
         RailPage::Mods => icons::mods(),
         _ => icons::dashboard(),
     }

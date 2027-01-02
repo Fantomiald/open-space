@@ -129,7 +129,7 @@ fn icon(step: FirstStep) -> El {
     match step {
         FirstStep::Agent => icons::agent(),
         FirstStep::Folder => icons::folder(),
-        FirstStep::Tool => icons::mcp(),
+        FirstStep::Tool => icons::tools(),
         FirstStep::Pipeline => icons::pipeline(),
         FirstStep::Automation => icons::automaton(),
         FirstStep::Phone => icons::phone(),

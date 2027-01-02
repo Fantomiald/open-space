@@ -24,7 +24,7 @@ import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
 import { fileSession, newSectionId, SessionMenuItems, useLeaving } from './SessionMenu.tsx';
 import { RunMenuItems, useSwitchOffRun } from './RunMenu.tsx';
 import { useBelow } from './useBelow.ts';
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FilterIcon, NewFolderIcon, PencilIcon, PinIcon, PlanIcon, PlusIcon, RestIcon, SessionsIcon, RemoveIcon } from './Icons.tsx';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, SortIcon, NewFolderIcon, PencilIcon, PinIcon, PlanIcon, PlusIcon, RestIcon, SessionsIcon, RemoveIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { FirstSteps } from './FirstSteps.tsx';
 import { askFirstSteps } from '../state/tour-open.ts';
@@ -400,7 +400,7 @@ function OptionsMenu({ sort, onSort, agentsShown, onToggleAgents, hides, onToggl
   const phone = usePhone();
   return (
     <div className="cp-list__grouping" ref={box}>
-      <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" data-pressed={sort !== 'state' || undefined} aria-label={words.options} title={words.options} onClick={() => setOpen(!open)}><FilterIcon /></button>
+      <button type="button" className="cp-icon-button" aria-expanded={open} aria-haspopup="menu" data-pressed={sort !== 'state' || undefined} aria-label={words.options} title={words.options} onClick={() => setOpen(!open)}><SortIcon /></button>
       {open && (
         <div ref={menu} className="cp-detail__menu" popover="manual" role="menu" aria-label={words.options}>
           <div className="cp-list__sorts" role="group" aria-labelledby="list-sorts">
