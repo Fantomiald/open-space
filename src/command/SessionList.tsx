@@ -13,7 +13,7 @@ import { useNow } from '../lib/useNow.ts';
 import { restingSessions, runStatus, runStatuses, sessionStatus } from '../state/status.ts';
 import { backgroundWork, stateLabel } from '../state/labels.ts';
 import { attentionKind, displayName, isWorking } from '../state/queue.ts';
-import { LIST_SHOWS, LIST_SORTS, type ListShow, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort } from '../state/list-groups.ts';
+import { LIST_SHOWS, LIST_SORTS, type ListShow, listGroups, listRank, needOf, type Kept, type ListGroup, type ListSort, type SectionSorts } from '../state/list-groups.ts';
 import { putAway, tabbed, useSessions } from '../state/sessions.ts';
 import { tabFor } from '../state/tabs.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
@@ -40,6 +40,8 @@ import { ScrollingName } from './ScrollingName.tsx';
 import { RowAnswers, RunGo } from './RowAnswers.tsx';
 import { RowCard, useRowCard } from './RowCard.tsx';
 import { ListRow } from './ListRow.tsx';
+import { MenuItems, type MenuItem } from './MenuItems.tsx';
+import { Submenu } from './Submenu.tsx';
 import { answersWhole, lineAbove } from '../state/row-answer.ts';
 import { askerOf, sessionLine } from '../state/session-line.ts';
 import { NameField } from './NameField.tsx';
@@ -103,6 +105,13 @@ export function SessionList() {
   const [hides, setHides] = useState<readonly ListShow[]>(() => LIST_SHOWS.filter((each) => readPreference<unknown[]>('listHides', []).includes(each)));
   const toggleShow = (what: ListShow) => { const next = hides.includes(what) ? hides.filter((each) => each !== what) : [...hides, what]; writePreference('listHides', next); setHides(next); };
   const sortBy = (next: ListSort) => { writePreference('listSort', next); setSort(next); };
+  const [sectionSorts, setSectionSorts] = useState<SectionSorts>(() => Object.fromEntries(Object.entries(readPreference<SectionSorts>('listSectionSorts', {})).filter(([, each]) => LIST_SORTS.includes(each))));
+  const sortSection = (id: string, next: ListSort | null) => {
+    const { [id]: _, ...others } = sectionSorts;
+    const sorts = next ? { ...others, [id]: next } : others;
+    writePreference('listSectionSorts', sorts);
+    setSectionSorts(sorts);
+  };
   // the one opened stays at its rank while it is the one in front
   const [kept, setKept] = useState<readonly Kept[]>([]);
   const [settling, setSettling] = useState(false);
@@ -135,8 +144,8 @@ export function SessionList() {
   const filed = useMemo(() => filedRuns(sections), [sections]);
   const faces = useMemo(() => new Map(runs.map((run) => [run.id, { name: run.teamName, tags: run.tags ?? [] }])), [runs]);
   const groups = useMemo(
-    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, faces, savedTags }),
-    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, faces, savedTags],
+    () => listGroups(outsideEndedRuns(Object.values(sessions), runs, filed), seen, { sections, kept: keptNow, runs: statuses, byTag, sort, sectionSorts, faces, savedTags }),
+    [sessions, runs, filed, seen, sections, keptNow, statuses, byTag, sort, sectionSorts, faces, savedTags],
   );
   const resting = useMemo(
     () => restingSessions(Object.values(sessions).filter((session) => !(session.team && statuses.get(session.team.runId))), runs, seen, filed).reverse(),
@@ -203,6 +212,10 @@ export function SessionList() {
   const menuSession = target?.kind === 'session' ? sessions[target.id] : undefined;
   const menuRun = menuSession?.team && runs.find((run) => run.id === menuSession.team?.runId);
   const menuGroup = target?.kind === 'section' ? groups.find((group) => group.section === target.id) : undefined;
+  const sortItems = (id: string): MenuItem[] => [
+    { label: words.sortAsList(words.sorts[sort]), checked: !sectionSorts[id], run: () => sortSection(id, null) },
+    ...LIST_SORTS.map((each) => ({ label: words.sorts[each], checked: sectionSorts[id] === each, run: () => sortSection(id, each) })),
+  ];
   const saveName = (session: SessionInfo) => (name: string) => {
     if (name.trim() && name.trim() !== displayName(session)) useSessions.getState().send({ t: 'rename', sessionId: session.id, name: name.trim() });
     setRenaming(null);
@@ -294,7 +307,7 @@ export function SessionList() {
                         className="cp-list__title" draggable={draggable} data-carried={carried?.id === group.section || undefined}
                         onDragStart={carry('section', group.section)} onDragEnd={endCarry} {...triggers({ kind: 'section', id: group.section })}
                       >
-                        <FoldButton group={group} title={group.label ?? ''} closed={closed} controls={id} onFold={() => fold(group.key)} onRename={edits ? () => nameSection(group.section ?? null) : undefined} />
+                        <FoldButton group={group} title={group.label ?? ''} ownSort={sectionSorts[group.section] === sort ? undefined : sectionSorts[group.section]} closed={closed} controls={id} onFold={() => fold(group.key)} onRename={edits ? () => nameSection(group.section ?? null) : undefined} />
                         <button type="button" className="cp-list__add" aria-label={words.newIn(group.label ?? '')} title={words.newIn(group.label ?? '')} onClick={() => newSessionIn(group)}><PlusIcon /></button>
                       </h2>
                     )
@@ -353,6 +366,7 @@ export function SessionList() {
             <>
               <button type="button" role="menuitem" onClick={() => { closeMenu(); newSessionIn(menuGroup); }}><PlusIcon />{words.newHere}</button>
               {edits && <button type="button" role="menuitem" onClick={() => { closeMenu(); nameSection(menuGroup.section ?? null); }}><PencilIcon />{words.renameSection}</button>}
+              {menuGroup.section && <Submenu icon={<SortIcon />} label={words.sortBy}><MenuItems items={sortItems(menuGroup.section)} close={closeMenu} /></Submenu>}
               {edits && sections.sections.length > 1 && (
                 <>
                   <button type="button" role="menuitem" disabled={menuGroup.section === sections.sections[0].id} onClick={() => { closeMenu(); saveSections(shiftSection(sections, menuGroup.section ?? '', -1)); }}><ChevronUpIcon />{words.sectionUp}</button>
@@ -375,7 +389,7 @@ export function SessionList() {
   );
 }
 
-function FoldButton({ group, title, closed, controls, onFold, onRename }: { group: ListGroup; title: string; closed: boolean; controls: string; onFold: () => void; onRename?: () => void }) {
+function FoldButton({ group, title, ownSort, closed, controls, onFold, onRename }: { group: ListGroup; title: string; ownSort?: ListSort; closed: boolean; controls: string; onFold: () => void; onRename?: () => void }) {
   const words = t.session.list;
   return (
     <button
@@ -384,6 +398,7 @@ function FoldButton({ group, title, closed, controls, onFold, onRename }: { grou
     >
       <ChevronDownIcon /> <span className="cp-list__label">{title}</span>
       <span className="cp-list__hint">{group.sessions.length}</span>
+      {ownSort && <span className="cp-list__sorted" role="img" aria-label={words.sortedBy(words.sorts[ownSort])} title={words.sortedBy(words.sorts[ownSort])}><SortIcon /></span>}
       {closed && group.need && <span className="cp-list__waiting" data-need={group.need} data-count={group.waiting} title={words.waitingCount(group.waiting)}>{group.waiting}</span>}
     </button>
   );

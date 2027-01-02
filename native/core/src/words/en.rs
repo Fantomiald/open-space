@@ -1707,6 +1707,8 @@ pub static EN: Dictionary = Dictionary {
             shown: "Show",
             shows: SessionListShows { tags: "Tags", pulls: "Pull requests", time: "Since when" },
             sort_by: "Sort by",
+            sorted_by: |sort| format!("Sorted its own way: {sort}"),
+            sort_as_list: |sort| format!("Same as the list ({sort})"),
             sorts: SessionListSorts { state: "Status", tag: "Tag", name: "Name", created: "Date created" },
             section_up: "Move up",
             section_down: "Move down",

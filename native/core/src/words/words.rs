@@ -3402,6 +3402,8 @@ pub struct SessionList {
     pub shown: &'static str,
     pub shows: SessionListShows,
     pub sort_by: &'static str,
+    pub sorted_by: fn(&str) -> String,
+    pub sort_as_list: fn(&str) -> String,
     pub sorts: SessionListSorts,
     pub section_up: &'static str,
     pub section_down: &'static str,

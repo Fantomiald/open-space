@@ -1730,6 +1730,8 @@ pub static FR: Dictionary = Dictionary {
             shown: "Afficher",
             shows: SessionListShows { tags: "Les tags", pulls: "Les pull requests", time: "Depuis quand" },
             sort_by: "Trier par",
+            sorted_by: |sort| format!("Tri à part: {sort}"),
+            sort_as_list: |sort| format!("Comme la liste ({sort})"),
             sorts: SessionListSorts { state: "État", tag: "Tag", name: "Nom", created: "Date de création" },
             section_up: "Monter",
             section_down: "Descendre",

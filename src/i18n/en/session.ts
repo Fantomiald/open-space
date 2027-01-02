@@ -795,6 +795,8 @@ export const session: Dictionary['session'] = {
     shown: 'Show',
     shows: { tags: 'Tags', pulls: 'Pull requests', time: 'Since when' },
     sortBy: 'Sort by',
+    sortedBy: (sort: string) => `Sorted its own way: ${sort}`,
+    sortAsList: (sort: string) => `Same as the list (${sort})`,
     sorts: { state: 'Status', tag: 'Tag', name: 'Name', created: 'Date created' },
     sectionUp: 'Move up',
     sectionDown: 'Move down',

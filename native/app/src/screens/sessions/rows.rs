@@ -14,8 +14,9 @@ use snowkite_core::state::list::session_line::{LineTone, SessionLine, session_li
 use snowkite_core::state::list::status::{Status, session_status};
 use snowkite_core::words::t;
 
-use super::lines::{Kind, Line, hides, sections};
-use super::{Carried, agents_shown, face_of_run, file, fold, naming, open, open_run, part_key, send_sections, session};
+use super::lines::{Kind, Line, hides, section_sorts, sections};
+use super::menus::sort_label;
+use super::{Carried, agents_shown, face_of_run, file, fold, naming, open, open_run, part_key, send_sections, session, sort};
 use super::{answers, card};
 use crate::Snowkite;
 use crate::icons;
@@ -270,6 +271,13 @@ fn title(app: &Snowkite, line: &Line, label: &str, count: usize, waits: Option<(
         .child(text(label.to_owned()).font(sizes::LABEL).color(c.text_muted).truncate().shrink().min_w(0.0))
         .child(digits(text(count.to_string()).font(sizes::LABEL)).color(c.text_muted));
     let mut said = vec![label.to_owned(), count.to_string()];
+    let own_sort = line.section.as_ref().and_then(|id| section_sorts(app).get(id).copied()).filter(|own| *own != sort(app));
+    if let Some(own) = own_sort {
+        let words = (words.sorted_by)(sort_label(own));
+        let icon = icons::sized(icons::sort(), sizes::ICON_XS).color(c.text_muted);
+        head = head.child(row().key(format!("{}-sorted", line.key)).center().help(words.clone()).child(icon));
+        said.push(words);
+    }
     if let Some((need, waiting)) = waits.filter(|_| closed) {
         let color = need_color(need, theme);
         let number = digits(text(waiting.to_string()).font(TextStyle::new(sizes::TEXT_2XS, sizes::SEMIBOLD))).color(color);

@@ -3,12 +3,12 @@
 use std::rc::Rc;
 
 use rune::{El, Tx};
-use serde_json::json;
+use serde_json::{Value, json};
 use snowkite_core::rules::list_sections::{remove_section, shift_section};
 use snowkite_core::state::list::list_groups::ListSort;
 use snowkite_core::words::t;
 
-use super::lines::{hidden, hides, sections};
+use super::lines::{hidden, hides, section_sorts, sections};
 use super::naming::{self, Named};
 use super::{actions, agents_shown, keep, new_section, new_session, new_session_in, rest_all, send_sections, session, sort};
 use crate::screens::first_steps;
@@ -67,6 +67,7 @@ pub fn section_menu(app: &Snowkite, id: &str) -> MenuItems {
     if edits {
         menu = menu.item(act(words.rename_section, "rename", icons::pencil(), |app, id, tx| app.act(tx, |desk| desk.name_section(Some(id)))));
     }
+    menu = menu.item(Item::new(words.sort_by).key("section-sort").icon(icons::sort()).submenu(section_sort_items(app, id)));
     if edits && current.sections.len() > 1 {
         menu = menu.item(act(words.section_up, "up", icons::chevron_up(), |app, id, tx| shift(app, id, -1, tx)).disabled(at == 0));
         menu = menu.item(act(words.section_down, "down", icons::chevron_down(), |app, id, tx| shift(app, id, 1, tx)).disabled(at + 1 == current.sections.len()));
@@ -94,17 +95,40 @@ fn shift(app: &mut Snowkite, id: &str, by: i8, tx: &mut Tx) {
     send_sections(app, &current, shift_section(&current, id, by), tx);
 }
 
+fn sorts() -> [(ListSort, &'static str, &'static str); 4] {
+    let words = &t().session.list.sorts;
+    [(ListSort::State, "state", words.state), (ListSort::Tag, "tag", words.tag), (ListSort::Name, "name", words.name), (ListSort::Created, "created", words.created)]
+}
+
+pub fn sort_label(sort: ListSort) -> &'static str {
+    sorts().into_iter().find(|(each, ..)| *each == sort).map_or("", |(.., label)| label)
+}
+
+fn section_sort_items(app: &Snowkite, id: &str) -> Vec<Item> {
+    let own = section_sorts(app).get(id).copied();
+    let pick = |name: Option<&'static str>| {
+        let id = id.to_owned();
+        move |app: &mut Snowkite, tx: &mut Tx| sort_section(app, &id, name, tx)
+    };
+    let as_list = Item::new((t().session.list.sort_as_list)(sort_label(sort(app)))).key("section-sort-list").radio(own.is_none()).on_select(pick(None));
+    let others = sorts().into_iter().map(|(each, name, label)| Item::new(label).key(format!("section-sort-{name}")).radio(own == Some(each)).on_select(pick(Some(name))));
+    std::iter::once(as_list).chain(others).collect()
+}
+
+fn sort_section(app: &mut Snowkite, id: &str, name: Option<&str>, tx: &mut Tx) {
+    let mut sorts = app.state.desk.kept("listSectionSorts").and_then(Value::as_object).cloned().unwrap_or_default();
+    match name {
+        Some(name) => sorts.insert(id.to_owned(), json!(name)),
+        None => sorts.remove(id),
+    };
+    keep(app, "listSectionSorts", Value::Object(sorts), tx);
+}
+
 pub fn options_menu(app: &Snowkite) -> MenuItems {
     let words = &t().session.list;
     let current = sort(app);
-    let sorts = [
-        (ListSort::State, "state", words.sorts.state),
-        (ListSort::Tag, "tag", words.sorts.tag),
-        (ListSort::Name, "name", words.sorts.name),
-        (ListSort::Created, "created", words.sorts.created),
-    ];
     let mut menu = MenuItems::new(words.options).group_label(words.sort_by);
-    for (sort, name, label) in sorts {
+    for (sort, name, label) in sorts() {
         let pick = move |app: &mut Snowkite, tx: &mut Tx| keep(app, "listSort", json!(name), tx);
         menu = menu.item(Item::new(label).key(format!("sort-{name}")).radio(sort == current).on_select(pick));
     }

@@ -810,6 +810,8 @@ export const session = {
     shown: 'Afficher',
     shows: { tags: 'Les tags', pulls: 'Les pull requests', time: 'Depuis quand' },
     sortBy: 'Trier par',
+    sortedBy: (sort: string) => `Tri à part: ${sort}`,
+    sortAsList: (sort: string) => `Comme la liste (${sort})`,
     sorts: { state: 'État', tag: 'Tag', name: 'Nom', created: 'Date de création' },
     sectionUp: 'Monter',
     sectionDown: 'Descendre',

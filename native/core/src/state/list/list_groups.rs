@@ -111,6 +111,8 @@ pub struct ListOptions<'a> {
     pub runs: Option<&'a RunStatuses>,
     pub by_tag: bool,
     pub sort: ListSort,
+    /// by section id, those sorted their own way
+    pub section_sorts: Option<&'a HashMap<String, ListSort>>,
     /// by run id
     pub faces: Option<&'a HashMap<String, RunFace>>,
     pub saved_tags: &'a [SavedTag],
@@ -154,12 +156,13 @@ pub fn list_groups<'a>(all: impl IntoIterator<Item = &'a Session>, seen: &Seen, 
 
     let group = |key: String, kind: GroupKind, section: Option<&'a str>, label: Option<&'a str>, sessions: Vec<&'a Session>| {
         let own_name = fold_tag(label.unwrap_or_default());
+        let sort = section.and_then(|id| options.section_sorts?.get(id)).copied().unwrap_or(options.sort);
         let mut entries: Vec<Entry> = sessions
             .into_iter()
             .map(|session| {
                 let rank = list_rank(session, seen, options.runs);
                 let rank = options.kept.iter().find(|kept| rank == IDLE_RANK && kept.id == session.id).map_or(rank, |kept| kept.rank);
-                let key = match options.sort {
+                let key = match sort {
                     ListSort::Tag => match tags_of(session, options).iter().find(|tag| fold_tag(tag) != own_name) {
                         Some(tag) => (tag_ranks.get(&fold_tag(tag)).copied().unwrap_or(options.saved_tags.len()), text_key(tag, true)),
                         None => (options.saved_tags.len() + 1, String::new()),
@@ -173,7 +176,7 @@ pub fn list_groups<'a>(all: impl IntoIterator<Item = &'a Session>, seen: &Seen, 
             .collect();
         entries.sort_by(|a, b| {
             let by_state = || a.rank.cmp(&b.rank).then_with(|| by_latest(a.session, b.session));
-            let order = match options.sort {
+            let order = match sort {
                 ListSort::State => by_state(),
                 ListSort::Tag => a.key.cmp(&b.key).then_with(by_state),
                 ListSort::Name => a.key.cmp(&b.key).then_with(|| by_latest(a.session, b.session)),

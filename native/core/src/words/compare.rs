@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5619] = [
+pub static KEYS: [&str; 5621] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1463,6 +1463,8 @@ pub static KEYS: [&str; 5619] = [
     "session.list.shows.pulls",
     "session.list.shows.time",
     "session.list.sortBy",
+    "session.list.sortedBy",
+    "session.list.sortAsList",
     "session.list.sorts.state",
     "session.list.sorts.tag",
     "session.list.sorts.name",
@@ -7120,6 +7122,8 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.list.shows.pulls" => json!(words.session.list.shows.pulls),
         "session.list.shows.time" => json!(words.session.list.shows.time),
         "session.list.sortBy" => json!(words.session.list.sort_by),
+        "session.list.sortedBy" => Value::from((words.session.list.sorted_by)(string(&args[0]))),
+        "session.list.sortAsList" => Value::from((words.session.list.sort_as_list)(string(&args[0]))),
         "session.list.sorts.state" => json!(words.session.list.sorts.state),
         "session.list.sorts.tag" => json!(words.session.list.sorts.tag),
         "session.list.sorts.name" => json!(words.session.list.sorts.name),

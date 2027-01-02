@@ -78,6 +78,12 @@ describe('the list in groups', () => {
     assert.equal(order('name', ['a']), 'abdc');
   });
 
+  it('sorts a section its own way, the others like the list', () => {
+    const all = ['a', 'b', 'c', 'd', 'e'].map((id, createdAt) => session(id, { name: id, createdAt }));
+    const sections = { sections: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], placed: { a: 'one', b: 'one', c: 'two', d: 'two' } };
+    assert.deepEqual(keys(listGroups(all, { a: 1, b: 1, c: 1, d: 1, e: 1 }, { sections, sort: 'created', sectionSorts: { one: 'name' } })), [['section:', ['e']], ['section:one', ['a', 'b']], ['section:two', ['d', 'c']]]);
+  });
+
   it('sorts by tag in the order of the saved tags, then the other tags by name, then no tag', () => {
     const all = [session('a', { tags: ['CV'] }), session('b'), session('c', { tags: ['zed'] }), session('d', { tags: ['global', 'CV'] }), session('e', { tags: ['api'] })];
     const savedTags = ['Global', 'CV'].map((name) => ({ name, hint: '' }));
