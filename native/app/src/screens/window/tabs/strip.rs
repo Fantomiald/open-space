@@ -7,7 +7,7 @@ use snowkite_core::protocol::RailPage;
 use snowkite_core::state::layout::docking::mod_of_slot;
 use snowkite_core::words::t;
 
-use super::{MAX_PAGE, bar, closed_button, cross_button, fading_name, landing, tab_ground};
+use super::{MAX_PAGE, bar, closed_button, cross_button, landing, running_name, tab_ground};
 use crate::icons::tools::{mod_mark, origin_of};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::rail::page_icon;
@@ -76,7 +76,7 @@ fn sessions_tab(app: &Snowkite, cx: &Cx<Snowkite>) -> El {
     let (name, count) = (t().common.header.sessions_tab, app.state.desk.shown().len());
     let icon = icons::sized(icons::sessions(), sizes::ICON_SM).color(if shown { c.text } else { c.text_muted }).group_color(c.text);
     let body = row().key("page-tab-sessions").h_full().px(10.0).gap(7.0).items_center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
-    let body = body.child(icon).child(fading_name("page-tab-sessions-words", name, shown, false, theme, cx));
+    let body = body.child(icon).child(running_name("page-tab-sessions-words", name, shown, false, false, theme, cx));
     let body = body.children((count > 1).then(|| text(count.to_string()).font(sizes::CAPTION).color(c.text_muted)));
     let press = |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.show_sessions());
     tab_ground(theme, shown).child(headless::Button::new(body).label(name).on_press(press).build().role("tab").a11y_selected(shown))
@@ -105,7 +105,7 @@ fn page_tab(app: &Snowkite, tab: &str, name: &str, shown: bool, cx: &mut Cx<Snow
     let [pressed, closed, keys, wheel, pointed] = [(); 5].map(|()| tab.to_owned());
     let body = row().key(format!("{key}-name")).w_full().h_full().min_w(0.0).pl(10.0).pr(if shown || lit { 27.0 } else { 10.0 }).gap(7.0).items_center();
     let body = body.radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
-    let body = body.child(mark(app, tab, shown)).child(fading_name(&format!("{key}-words"), name, shown, false, theme, cx));
+    let body = body.child(mark(app, tab, shown)).child(running_name(&format!("{key}-words"), name, shown, lit, false, theme, cx));
     let button = headless::Button::new(body).label(name.to_owned()).on_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.show_page_tab(&pressed)));
     let button = button.build().role("tab").a11y_selected(shown).chain_on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
         let closes = event.key == Key::Delete && event.mods == rune::Mods::default();

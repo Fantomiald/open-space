@@ -223,6 +223,64 @@ fn a_double_click_keeps_a_temporary_tab_and_does_not_enlarge_its_window() {
     assert_eq!(desk.rt.state.state.desk.ui().zoomed, None);
 }
 
+fn press_twice(desk: &mut Desk, id: &str) {
+    for _ in 0..2 {
+        let (x, y) = desk.at(&tab(id));
+        desk.rt.pointer_move(x, y);
+        desk.rt.pointer_down(x, y);
+        desk.rt.pointer_up(x, y);
+        desk.rt.frame(1.0 / 60.0);
+    }
+    desk.draw();
+}
+
+#[test]
+fn a_double_click_renames_a_tab_shown_or_not() {
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    for id in ["s2", "s1"] {
+        press_twice(&mut desk, id);
+        assert_eq!(desk.opened(), Some(id));
+        assert!(desk.focused(&format!("open-tab-{id}-rename")), "{id} is not being renamed");
+        desk.key(Key::Text(format!("Plan {id}")), Mods::NONE);
+        desk.sent();
+        desk.key(Key::Enter, Mods::NONE);
+        let sent = desk.sent();
+        let names: Vec<_> = sent.iter().filter(|message| message["t"] == "rename").map(|message| &message["name"]).collect();
+        assert_eq!(names, [&json!(format!("Plan {id}"))]);
+    }
+}
+
+#[test]
+fn a_double_click_on_a_temporary_tab_does_not_rename_it() {
+    let mut desk = Desk::open(WIDE, &["s1"]);
+    desk.press("s2");
+    press_twice(&mut desk, "s2");
+    assert!(desk.previews().is_empty() && !desk.there("open-tab-s2-rename"));
+}
+
+#[test]
+fn a_long_name_runs_to_its_end_under_the_pointer() {
+    let long = with(session(2), json!({ "title": "Refaire la page des réglages et tout ce qui va avec" }));
+    let mut desk = Desk::with(WIDE, &[session(1), long], &preferences(json!({})));
+    desk.tabs(&["s2", "s1"]);
+    let phase = |desk: &Desk| desk.rt.elements().into_iter().find(|element| element.key.as_deref() == Some("open-tab-s2-words-words")).expect("its name").loop_phase;
+    let wait = |desk: &mut Desk| {
+        for _ in 0..120 {
+            desk.rt.frame(1.0 / 60.0);
+        }
+    };
+    wait(&mut desk);
+    let still = phase(&desk);
+    wait(&mut desk);
+    assert_eq!(phase(&desk), still, "it rests");
+    let width = desk.rect("open-tab-s2")[2];
+    let (x, y) = desk.at(&tab("s2"));
+    desk.rt.pointer_move(x, y);
+    wait(&mut desk);
+    assert!(phase(&desk).is_some_and(|at| at > 0.0 && at < 1.0), "it runs");
+    assert_eq!(desk.rect("open-tab-s2")[2], width, "its tab keeps its width");
+}
+
 #[test]
 fn a_tab_closed_goes_on_and_opens_again_from_the_closed_ones() {
     let mut desk = Desk::open(WIDE, &["s1", "s2"]);
