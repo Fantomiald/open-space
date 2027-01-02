@@ -877,6 +877,7 @@ pub static EN: Dictionary = Dictionary {
                 next: "Next",
                 loading: "Loading…",
                 unreadable: "This file cannot be read.",
+                no_video: "This video won’t play here.",
                 close: "Close",
                 original: "Open the original",
                 on_claude: "Open on claude.ai",

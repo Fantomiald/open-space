@@ -170,6 +170,11 @@ impl Fetch {
         true
     }
 
+    /// What came of it; nothing until then.
+    pub fn bytes(&self) -> Arc<[u8]> {
+        if let Self::Here(bytes) = self { bytes.clone() } else { Arc::from(&[][..]) }
+    }
+
     pub fn failed(&self) -> bool {
         matches!(self, Self::Failed)
     }

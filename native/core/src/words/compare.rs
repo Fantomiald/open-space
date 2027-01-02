@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5621] = [
+pub static KEYS: [&str; 5622] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -748,6 +748,7 @@ pub static KEYS: [&str; 5621] = [
     "session.feed.viewer.next",
     "session.feed.viewer.loading",
     "session.feed.viewer.unreadable",
+    "session.feed.viewer.noVideo",
     "session.feed.viewer.close",
     "session.feed.viewer.original",
     "session.feed.viewer.onClaude",
@@ -6407,6 +6408,7 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.feed.viewer.next" => json!(words.session.feed.viewer.next),
         "session.feed.viewer.loading" => json!(words.session.feed.viewer.loading),
         "session.feed.viewer.unreadable" => json!(words.session.feed.viewer.unreadable),
+        "session.feed.viewer.noVideo" => json!(words.session.feed.viewer.no_video),
         "session.feed.viewer.close" => json!(words.session.feed.viewer.close),
         "session.feed.viewer.original" => json!(words.session.feed.viewer.original),
         "session.feed.viewer.onClaude" => json!(words.session.feed.viewer.on_claude),

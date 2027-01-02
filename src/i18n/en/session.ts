@@ -246,7 +246,7 @@ export const session: Dictionary['session'] = {
       tests: (passed: number, failed: number) => (failed ? `${failed} of ${passed + failed} failed` : `${passed} ${passed > 1 ? 'tests' : 'test'} passed`),
       fixed: 'failed before', more: (count: number) => `${count} more lines`,
     },
-    viewer: { overlay: 'Overlay', overlaySlide: (left: string, right: string) => `${left} on the left, ${right} on the right`, previous: 'Previous', next: 'Next', loading: 'Loading…', unreadable: 'This file cannot be read.', close: 'Close', original: 'Open the original', onClaude: 'Open on claude.ai' },
+    viewer: { overlay: 'Overlay', overlaySlide: (left: string, right: string) => `${left} on the left, ${right} on the right`, previous: 'Previous', next: 'Next', loading: 'Loading…', unreadable: 'This file cannot be read.', noVideo: 'This video won’t play here.', close: 'Close', original: 'Open the original', onClaude: 'Open on claude.ai' },
     artifact: { open: (title: string) => `View “${title}” large`, enlarge: 'View large', onClaude: 'Open on claude.ai' },
     compacted: (auto: boolean, before: number, after: number, idle = false) => `Conversation ${idle ? 'compacted during the break' : auto ? 'compacted automatically' : 'compacted'}: ${tokenCount(before, 'en-US')} → ${tokenCount(after, 'en-US')} tokens`,
     compacting: { auto: 'Auto-compacting…', manual: 'Compacting the conversation…' },

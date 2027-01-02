@@ -311,6 +311,8 @@ async fn shows_a_published_page_in_a_sandbox() {
         let body = answer.text();
         assert!(body.starts_with("<!doctype html>") && body.contains("<script>alert(1)</script><script>addEventListener('keydown'"), "{body}");
         assert!(body.contains("'open-space:escape'") && body.ends_with("</script>"), "wrapped like claude.ai does, Escape passed on to Snowkite: {body}");
+        let (storage, own) = (body.find("'localStorage'").unwrap(), body.find("alert(1)").unwrap());
+        assert!(storage < own, "what its sandbox refuses is there before its scripts: {body}");
     })
     .await;
 }

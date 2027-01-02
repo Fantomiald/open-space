@@ -34,6 +34,8 @@ const SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src
 const PAGE_CSP = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms; default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https:; frame-ancestors 'self'; base-uri 'none'";
 const SKELETON = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
   + '<style>:root{color-scheme:light}body{margin:0;font:14px system-ui,-apple-system,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>';
+/** before every page: what its sandbox refuses it, kept in memory */
+const STORAGE = `<script>${readFileSync(path.join(import.meta.dirname, '../server/src/web/http/page_storage.js'), 'utf8')}</script>`;
 const ESCAPE = "<script>addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
 
 test('the page is served under every address that is no file, with what keeps it to itself', LIMIT, async (t) => {
@@ -110,13 +112,18 @@ test('a file sent from the page is kept once under its own name, and served back
     ['a.pdf', 'application/pdf', { 'cache-control': KEPT, 'accept-ranges': 'bytes' }],
     ['a.mp4', 'video/mp4', { 'cache-control': KEPT, 'accept-ranges': 'bytes' }],
     ['a.md', TEXT, { 'content-security-policy': 'sandbox' }],
-    ['a.html', 'application/octet-stream', { 'cache-control': KEPT, 'accept-ranges': 'bytes', 'content-disposition': "attachment; filename*=UTF-8''a.html" }],
   ] as const) {
     const { id } = await upload(name, `the content of ${name}`);
     const answer = await read(id);
     assert.deepEqual(head(answer), { status: 200, 'content-type': type, ...NOSNIFF, ...more }, name);
     assert.equal(answer.text, `the content of ${name}`);
   }
+  // a page is shown in its sandbox, and downloaded as it is
+  const sent = await upload('a.html', PAGE);
+  const shown = await read(sent.id);
+  assert.deepEqual(head(shown), { status: 200, 'content-type': HTML, 'cache-control': KEPT, 'content-security-policy': PAGE_CSP, 'referrer-policy': 'no-referrer', ...NOSNIFF });
+  assert.equal(shown.text, `${SKELETON}${STORAGE}${PAGE}${ESCAPE}`);
+  assert.equal((await read(sent.id, '?download')).text, PAGE);
   assert.deepEqual(head(await read(kept.id, '?download')), { status: 200, 'content-type': 'application/octet-stream', 'cache-control': KEPT, 'accept-ranges': 'bytes', 'content-disposition': "attachment; filename*=UTF-8''my%20notes.txt", ...NOSNIFF });
 
   // a name is one file name, whatever it says
@@ -178,8 +185,8 @@ test('what a session sent is shown when it is safe to, downloaded otherwise, and
 
   const page = await get(named(PAGE, 'html'));
   assert.deepEqual(head(page), { status: 200, 'content-type': HTML, 'cache-control': KEPT, 'content-security-policy': PAGE_CSP, 'referrer-policy': 'no-referrer', ...NOSNIFF });
-  assert.equal(page.text, `${SKELETON}${PAGE}${ESCAPE}`);
-  assert.equal((await get(named('<!DOCTYPE html><p>whole', 'html'))).text, `<!DOCTYPE html><p>whole${ESCAPE}`);
+  assert.equal(page.text, `${SKELETON}${STORAGE}${PAGE}${ESCAPE}`);
+  assert.equal((await get(named('<!DOCTYPE html><p>whole', 'html'))).text, `<!DOCTYPE html>${STORAGE}<p>whole${ESCAPE}`);
 
   // asked under a name of its own, any file is downloaded as it is, the name made safe
   const saved = await get(`${named(PAGE, 'html')}?name=${encodeURIComponent('my "report"/é.html')}`);
@@ -222,10 +229,10 @@ test('a published page loads its own files without a cookie', LIMIT, async (t) =
   for (const rest of ['', 'index.html']) {
     const answer = await get(rest);
     assert.deepEqual(head(answer), asPage);
-    assert.equal(answer.text, `${SKELETON}${renamed}${ESCAPE}`);
+    assert.equal(answer.text, `${SKELETON}${STORAGE}${renamed}${ESCAPE}`);
   }
   // only the page itself has its assets renamed
-  assert.equal((await get('other%20page.html')).text, `${SKELETON}<a href="/_blob/one">${ESCAPE}`);
+  assert.equal((await get('other%20page.html')).text, `${SKELETON}${STORAGE}<a href="/_blob/one">${ESCAPE}`);
   const style = await get('css/a.css');
   assert.deepEqual([head(style), style.text], [{ status: 200, 'content-type': 'text/css; charset=utf-8', 'cache-control': KEPT, ...NOSNIFF }, 'p{}']);
   const asset = await get('_blob/one');

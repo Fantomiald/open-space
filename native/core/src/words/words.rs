@@ -1887,6 +1887,7 @@ pub struct SessionFeedViewer {
     pub next: &'static str,
     pub loading: &'static str,
     pub unreadable: &'static str,
+    pub no_video: &'static str,
     pub close: &'static str,
     pub original: &'static str,
     pub on_claude: &'static str,

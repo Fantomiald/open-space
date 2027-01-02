@@ -145,7 +145,7 @@ export interface ResultCheck { command: string; label?: string; status: CheckSta
 /** A result card (the show_result tool): `labels` name its files, in their order; none when only its checks show the work. */
 export interface ResultInfo { title: string; labels: string[]; checks: ResultCheck[] }
 
-export interface SentFile { title: string; stored: string | null; image: boolean; page?: true; video?: true; size: number }
+export interface SentFile { title: string; stored: string | null; image: boolean; page?: true; video?: true; /** the page with the files it loads, served under /pages/ */ bundle?: string; size: number }
 
 export interface ClaudeInfo { found: boolean; version?: string; path?: string }
 

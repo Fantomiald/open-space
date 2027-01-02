@@ -6,7 +6,7 @@ use snowkite_core::words::t;
 
 use super::{card, strip};
 use crate::Snowkite;
-use crate::screens::shared::media::testing::{PNG, Server, click, draw, pictures_here, until, window};
+use crate::screens::shared::media::testing::{PNG, Server, TALL, click, draw, pictures_here, until, window};
 
 std::thread_local! {
     static CARDS: std::cell::RefCell<Vec<(Vec<SentFile>, ResultInfo, ResultVersion)>> = const { std::cell::RefCell::new(vec![]) };
@@ -81,6 +81,16 @@ fn two_pictures_share_the_card_and_five_scroll_on_one_line() {
     for words in ["Before", "After", "Second", "1.png"] {
         assert!(seen.contains(&(t().session.feed.artifact.open)(words)), "{words}: {seen}");
     }
+}
+
+#[test]
+fn two_pictures_of_other_shapes_have_one_height_and_their_own_widths() {
+    let server = Server::start(&[("/attachments/1.png", PNG), ("/attachments/2.png", TALL)]);
+    let mut rt = shown(Some(&server), vec![(files(&FIVE[..2]), result("Two", &["Computer", "Phone"], json!([])), LAST)]);
+    until(&mut rt, "the pictures", |app| pictures_here(app) == 2);
+    let (wide, tall) = (rect(&rt, "card-0-item-0"), rect(&rt, "card-0-item-1"));
+    assert!((wide[3] - tall[3]).abs() < 1.0 && wide[1] == tall[1], "{wide:?} {tall:?}");
+    assert!(wide[2] > tall[2] * 2.0, "{wide:?} {tall:?}");
 }
 
 #[test]

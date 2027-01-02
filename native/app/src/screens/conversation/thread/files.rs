@@ -1,30 +1,26 @@
 //! The files of a conversation: those a session sent, those the user sent with a message, and the pages published on
 //! claude.ai (`SentFileView`, `UploadedFileView`, `ArtifactCard` of `src/command/Feed.tsx`).
 
-use rune::{Color, Cursor, El, Shadow, SurfaceFit, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, Image, Shadow, SurfaceFit, TextStyle, Tx, col, el, row, text};
 use snowkite_core::help::format;
 use snowkite_core::help::links::is_safe_url;
 use snowkite_core::net::files::{attachment, download, uploaded};
 use snowkite_core::protocol::{SentFile, UploadedFile};
 use snowkite_core::state::list::labels::locale;
+use snowkite_core::state::thread::feed::page_copy;
 use snowkite_core::state::workspace::files::{Preview, preview_of};
 use snowkite_core::words::t;
 
 use crate::desktop::files::save_as;
+use crate::desktop::preview::DOCUMENTS;
 use crate::kit::{digits, icon_button, ring};
 use crate::screens::pages;
-use crate::screens::shared::media::{self, Kind, Original, Source, Viewed};
+use crate::screens::shared::media::{self, Kind, Original, Source, Viewed, extension};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
-/// A text file bigger than this is only offered for download: the viewer would choke on it.
-const MAX_READ_BYTES: u64 = 5_000_000;
-/// The endings read as text (`TEXT_EXTENSIONS`, shared/protocol.ts).
-const TEXT: [&str; 10] = ["md", "markdown", "txt", "log", "csv", "tsv", "json", "yaml", "yml", "toml"];
-
-fn extension(name: &str) -> String {
-    name.rsplit_once('.').map(|(_, end)| end.to_lowercase()).unwrap_or_default()
-}
+/// The proportions of the frame of a file.
+const FRAME: f32 = 1.6;
 
 fn edge(color: Color) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: true }
@@ -132,8 +128,16 @@ fn image(app: &Snowkite, key: &str, path: &str, name: &str, caption: &str, among
     ring(frame, &app.look.theme)
 }
 
-/// A card with a frame to open in large over a line with its name and its buttons.
-fn framed(app: &Snowkite, key: &str, mark: El, help: &str, title: El, after: Vec<El>, large: Option<Viewed>) -> El {
+/// The small picture of a file in its frame: from its top and as wide as it for a page, which is tall, or whole.
+fn small(thumb: &Image) -> El {
+    let [width, height] = thumb.size().unwrap_or([16, 10]).map(|side| side.max(1) as f32);
+    let shown = el().absolute(0.0, 0.0).w_full();
+    if width < height { shown.aspect_ratio(width / height).pixels_fit(thumb.pixels(), SurfaceFit::Stretch) } else { shown.h_full().pixels_fit(thumb.pixels(), SurfaceFit::Fit) }
+}
+
+/// A card with a frame to open in large over a line with its name and its buttons. `thumb`: what the frame shows, under
+/// the `mark` when it has one.
+fn framed(app: &Snowkite, key: &str, (thumb, mark): (Option<Image>, Option<El>), help: &str, title: El, after: Vec<El>, large: Option<Viewed>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let frame = large.map(|large| {
@@ -146,15 +150,17 @@ fn framed(app: &Snowkite, key: &str, mark: El, help: &str, title: El, after: Vec
             .focusable(true)
             .cursor(Cursor::ZoomIn)
             .w_full()
-            .aspect_ratio(1.6)
+            .aspect_ratio(FRAME)
             .items_center()
             .justify_center()
             .radius(sizes::RADIUS_SM)
+            .clip_rounded(sizes::RADIUS_SM)
             .fill(c.canvas)
             .hover_border(c.accent)
             .border(1.0, c.tint_1)
             .on_press(move |app: &mut Snowkite, tx: &mut Tx| media::open(app, large.clone(), tx))
-            .child(mark);
+            .children(thumb.as_ref().map(small))
+            .children(mark);
         ring(open, theme)
     });
     let bar = row().w_full().min_h(28.0).pl(6.0).gap(sizes::SPACE_2).items_center().child(title).children(after);
@@ -182,19 +188,21 @@ fn save_button(app: &Snowkite, key: &str, address: String, title: &str) -> El {
         .build(&app.look.theme)
 }
 
-/// The mark in the frame of a page: what it holds shows once it is open.
-// ponytail: the page shows a live copy, scaled down. A web view of the system in a list that scrolls would be drawn over
-// everything, menus included, and cost a process each.
-fn page_mark(app: &Snowkite) -> El {
-    icons::sized(icons::pages(), 28.0).color(app.look.theme.colors.text_faint)
+/// What the frame of a file shows: its small picture, its icon until there is one.
+fn front(app: &Snowkite, path: &str, name: &str, kind: Kind, size: u64) -> (Option<Image>, Option<El>) {
+    let thumb = media::thumb(app, path, name, kind, size);
+    let icon = if kind == Kind::Page { icons::pages() } else { icons::file_text() };
+    let mark = thumb.is_none().then(|| icons::sized(icon, 28.0).color(app.look.theme.colors.text_faint));
+    (thumb, mark)
 }
 
-/// A video: nothing of Rune's reads a frame of it here, so its frame has the mark alone.
+/// A video: one of its first frames under the mark.
 fn video(app: &Snowkite, key: &str, path: String, address: String, name: El, (title, caption): (&str, &str), size: u64) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().session.feed.files;
     let mark = row().size(48.0, 48.0).radius(24.0).items_center().justify_center().fill(c.overlay_strong).child(icons::sized(icons::play(), sizes::ICON_LG).color(c.text));
+    let thumb = media::thumb(app, &path, title, Kind::Video, size);
     let viewed = Viewed {
         source: Source::Server(path),
         name: title.to_owned(),
@@ -204,12 +212,22 @@ fn video(app: &Snowkite, key: &str, path: String, address: String, name: El, (ti
         back: format!("{key}-open"),
     };
     let weight = digits(text(format::size(locale(), size)).font(sizes::SMALL).color(c.text_muted));
-    framed(app, key, mark, words.play, title_of(name, theme), vec![weight, save_button(app, key, address, title)], Some(viewed))
+    framed(app, key, (thumb, Some(mark)), words.play, title_of(name, theme), vec![weight, save_button(app, key, address, title)], Some(viewed))
 }
 
-/// The kind of text a file is read as, when it is one and not too big.
-fn readable(extension: &str, size: u64) -> Option<Kind> {
-    (TEXT.contains(&extension) && size <= MAX_READ_BYTES).then_some(if matches!(extension, "md" | "markdown") { Kind::Markdown } else { Kind::Text })
+/// A PDF or a document: its first page, its name and its size. Where no such picture is made, a card that opens it.
+fn document(app: &Snowkite, key: &str, viewed: Viewed, address: String, name: El, size: u64) -> El {
+    let theme = &app.look.theme;
+    let title = viewed.name.clone();
+    if !DOCUMENTS {
+        return card(app, key, name, &title, Some(size), icons::file_text(), Press::Open(viewed));
+    }
+    let Source::Server(path) = &viewed.source else { return el() };
+    let front = front(app, path, &title, viewed.kind, size);
+    let weight = digits(text(format::size(locale(), size)).font(sizes::SMALL).color(theme.colors.text_muted));
+    let after = vec![weight, save_button(app, key, address, &title)];
+    let large = Viewed { back: format!("{key}-open"), ..viewed };
+    framed(app, key, front, t().session.feed.files.open, title_of(name, theme), after, Some(large))
 }
 
 /// A file a session sent. `name`: its name as drawn, with what a search marks in it.
@@ -235,8 +253,10 @@ pub(super) fn sent(app: &Snowkite, key: &str, session: &str, file: &SentFile, ca
         return video(app, key, path, address, name, (title, caption), file.size);
     }
     if file.page {
-        let large = Viewed { back: format!("{key}-open"), ..viewed(Kind::Page) };
-        return framed(app, key, page_mark(app), t().session.feed.artifact.enlarge, title_of(name, theme), vec![save_button(app, key, address, title)], Some(large));
+        let copy = page_copy(file.bundle.as_deref(), Some(stored), session).unwrap_or_else(|| path.clone());
+        let front = front(app, &copy, title, Kind::Page, file.size);
+        let large = Viewed { back: format!("{key}-open"), source: Source::Server(copy), ..viewed(Kind::Page) };
+        return framed(app, key, front, t().session.feed.artifact.enlarge, title_of(name, theme), vec![save_button(app, key, address, title)], Some(large));
     }
     if file.image {
         return image(app, key, &path, title, caption, false);
@@ -244,9 +264,11 @@ pub(super) fn sent(app: &Snowkite, key: &str, session: &str, file: &SentFile, ca
     if kind == Some(Preview::Audio) {
         return media::audio_player(app, key, &path, &address, title, file.size);
     }
-    match readable(&extension(stored), file.size) {
+    match media::reading(title, file.size).or_else(|| media::reading(stored, file.size)) {
+        // a page sent as a mere file stays one, still read
+        Some(Kind::Picture | Kind::Video) | None => card(app, key, name, title, Some(file.size), icons::file(), Press::Save(address, title.to_owned())),
+        Some(kind @ (Kind::Pdf | Kind::Document)) => document(app, key, viewed(kind), address, name, file.size),
         Some(kind) => card(app, key, name, title, Some(file.size), icons::file_text(), Press::Open(viewed(kind))),
-        None => card(app, key, name, title, Some(file.size), icons::file(), Press::Save(address, title.to_owned())),
     }
 }
 
@@ -265,8 +287,7 @@ pub fn given(app: &Snowkite, key: &str, session: &str, file: &UploadedFile, name
         Some(Preview::Video) => return col().w(224.0).child(video(app, key, path, address, name, (title, ""), file.size)),
         Some(Preview::Audio) => return media::audio_player(app, key, &path, &address, title, file.size),
         Some(Preview::Image) => return image(app, key, &path, title, "", false),
-        Some(Preview::Pdf) => Some(Kind::Pdf),
-        None => readable(&extension(title), file.size),
+        Some(Preview::Pdf) | None => media::reading(title, file.size),
     };
     let Some(kind) = kind else { return card(app, key, name, title, Some(file.size), icons::file(), Press::Save(address, title.to_owned())) };
     let viewed = Viewed {
@@ -274,9 +295,12 @@ pub fn given(app: &Snowkite, key: &str, session: &str, file: &UploadedFile, name
         name: title.to_owned(),
         kind,
         caption: title.to_owned(),
-        original: Original::Download { path: address, title: title.to_owned() },
+        original: Original::Download { path: address.clone(), title: title.to_owned() },
         back: key.to_owned(),
     };
+    if matches!(kind, Kind::Pdf | Kind::Document) {
+        return col().w(224.0).child(document(app, key, viewed, address, name, file.size));
+    }
     card(app, key, name, title, Some(file.size), icons::file_text(), Press::Open(viewed))
 }
 
@@ -297,6 +321,7 @@ pub fn published(app: &Snowkite, key: &str, session: &str, copy: Option<String>,
     let theme = &app.look.theme;
     let words = &t().session.feed;
     let (session, link, there) = (session.to_owned(), url.to_owned(), url.to_owned());
+    let front = copy.as_deref().map_or((None, None), |path| front(app, path, title, Kind::Page, 0));
     let large = copy.map(|path| Viewed {
         source: Source::Server(path),
         name: title.to_owned(),
@@ -317,5 +342,5 @@ pub fn published(app: &Snowkite, key: &str, session: &str, copy: Option<String>,
         .on_press(move |app: &mut Snowkite, tx: &mut Tx| pages::open_link(app, &session, &link, tx))
         .child(title_of(name, theme));
     let open = icon_button(format!("{key}-there"), words.artifact.on_claude, icons::external_link()).on_press(move |_: &mut Snowkite, tx: &mut Tx| go(&there, tx)).build(theme);
-    framed(app, key, page_mark(app), words.artifact.enlarge, ring(title, theme), vec![open], large)
+    framed(app, key, front, words.artifact.enlarge, ring(title, theme), vec![open], large)
 }

@@ -249,7 +249,7 @@ export const session = {
       tests: (passed: number, failed: number) => (failed ? `${failed} ${failed > 1 ? 'échecs' : 'échec'} sur ${passed + failed}` : `${passed} ${passed > 1 ? 'tests réussis' : 'test réussi'}`),
       fixed: 'échouait avant', more: (count: number) => `${count} lignes de plus`,
     },
-    viewer: { overlay: 'Superposer', overlaySlide: (left: string, right: string) => `${left} à gauche, ${right} à droite`, previous: 'Précédent', next: 'Suivant', loading: 'Chargement…', unreadable: 'Impossible de lire ce fichier.', close: 'Fermer', original: 'Ouvrir l’original', onClaude: 'Ouvrir sur claude.ai' },
+    viewer: { overlay: 'Superposer', overlaySlide: (left: string, right: string) => `${left} à gauche, ${right} à droite`, previous: 'Précédent', next: 'Suivant', loading: 'Chargement…', unreadable: 'Impossible de lire ce fichier.', noVideo: 'Cette vidéo ne se lit pas ici.', close: 'Fermer', original: 'Ouvrir l’original', onClaude: 'Ouvrir sur claude.ai' },
     /** a page a session published on claude.ai (its Artifact tool) */
     artifact: { open: (title: string) => `Voir « ${title} » en grand`, enlarge: 'Voir en grand', onClaude: 'Ouvrir sur claude.ai' },
     compacted: (auto: boolean, before: number, after: number, idle = false) => `Conversation ${idle ? 'compactée pendant la pause' : auto ? 'compactée automatiquement' : 'compactée'}: ${tokenCount(before, 'fr-FR')} → ${tokenCount(after, 'fr-FR')} jetons`,
