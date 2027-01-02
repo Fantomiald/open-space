@@ -163,6 +163,8 @@ pub struct PullRequestLink {
     pub changes_at: Option<String>,
     /// it conflicts with its base; none: not known
     pub conflicts: Option<bool>,
+    /// merged elsewhere first, its code is in main or master now
+    pub shipped: Option<bool>,
     pub watched: bool,
     pub checked_at: f64,
 }

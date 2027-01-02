@@ -568,8 +568,10 @@ export const settings = {
     removeAction: 'Retirer l’action',
     kinds: { repo: 'Dépôt', text: 'Texte', pr: 'Pull request', run: 'État de la session' },
     actions: { add: 'Ajouter le tag', remove: 'Retirer le tag', section: 'Ranger dans la section' },
-    prStates: { open: 'Ouverte', draft: 'Brouillon', approved: 'Approuvée', changes: 'Changements demandés', merged: 'Mergée', closed: 'Fermée', none: 'Aucune PR' },
+    prStates: { open: 'Ouverte', draft: 'Brouillon', approved: 'Approuvée', changes: 'Changements demandés', merged: 'Mergée', shipped: 'En prod', closed: 'Fermée', none: 'Aucune PR' },
     prTargets: { any: 'n’importe quelle branche', main: 'main ou master', staging: 'staging' },
+    otherBranch: 'Une autre branche…',
+    branchName: 'Nom de la branche',
     runStates: { working: 'Au travail', waiting: 'T’attend', idle: 'En veille' },
     fields: { title: 'Titre', branch: 'Branche', message: '1er message' },
     in: 'Dans',
@@ -593,7 +595,7 @@ export const settings = {
     sentence: {
       if: 'Si', or: 'ou', and: 'et', contains: 'contient', repoIs: 'le dépôt est', noPr: 'aucune PR liée', pr: 'PR', to: 'vers', runIs: 'la session est', section: 'section', removes: 'retire', nothing: 'rien',
       fields: { title: 'le titre', branch: 'la branche', message: 'le 1er message' },
-      prStates: { open: 'ouverte', draft: 'en brouillon', approved: 'approuvée', changes: 'avec changements demandés', merged: 'mergée', closed: 'fermée' },
+      prStates: { open: 'ouverte', draft: 'en brouillon', approved: 'approuvée', changes: 'avec changements demandés', merged: 'mergée', shipped: 'en prod', closed: 'fermée' },
       runStates: { working: 'au travail', waiting: 'qui t’attend', idle: 'en veille' },
     },
     preview: {

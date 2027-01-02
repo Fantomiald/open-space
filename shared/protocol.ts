@@ -1066,6 +1066,8 @@ export interface PullRequestLink {
   changesAt?: string;
   /** it conflicts with its base; absent: not known */
   conflicts?: boolean;
+  /** merged elsewhere first, its code is in main or master now */
+  shipped?: boolean;
   /** the server polls it and wakes the session when its checks fail or changes are requested (the rest only updates it) */
   watched: boolean;
   /** epoch ms of the last read from the forge */

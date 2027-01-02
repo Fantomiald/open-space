@@ -11,8 +11,8 @@ use super::js;
 use super::list_sections::section_name;
 use super::tags::{MAX_TAG, fold_tag, has_tag, strings, with_tags, without_tag};
 use crate::protocol::{
-    CodeRepo, Manual, PullRequestLink, RuleAction, RuleActionKind, RuleCondition, RulePrState, RulePrTarget, RuleRunState, RuleTextField, SessionState, StatusGroup, TagRule,
-    TagRules,
+    CodeRepo, Manual, PullRequestLink, PullRequestState, RuleAction, RuleActionKind, RuleCondition, RulePrState, RulePrTarget, RuleRunState, RuleTextField, SessionState,
+    StatusGroup, TagRule, TagRules,
 };
 
 /// What the rules are told of a session.
@@ -60,8 +60,8 @@ pub struct SeenFolder {
     pub repos: Vec<SeenRepo>,
 }
 
-pub const RULE_PR_STATES: [RulePrState; 7] =
-    [RulePrState::Open, RulePrState::Draft, RulePrState::Approved, RulePrState::Changes, RulePrState::Merged, RulePrState::Closed, RulePrState::None];
+pub const RULE_PR_STATES: [RulePrState; 8] =
+    [RulePrState::Open, RulePrState::Draft, RulePrState::Approved, RulePrState::Changes, RulePrState::Merged, RulePrState::Shipped, RulePrState::Closed, RulePrState::None];
 pub const RULE_PR_TARGETS: [RulePrTarget; 3] = [RulePrTarget::Any, RulePrTarget::Main, RulePrTarget::Staging];
 pub const RULE_RUN_STATES: [RuleRunState; 3] = [RuleRunState::Working, RuleRunState::Waiting, RuleRunState::Idle];
 pub const RULE_TEXT_FIELDS: [RuleTextField; 3] = [RuleTextField::Title, RuleTextField::Branch, RuleTextField::Message];
@@ -72,11 +72,12 @@ pub const MAX_RULE_CONDITIONS: usize = 8;
 pub const MAX_RULE_ACTIONS: usize = 8;
 pub const MAX_RULE_REPOS: usize = 30;
 pub const MAX_RULE_TEXT: usize = 80;
+pub const MAX_BRANCH: usize = 200;
 const MAX_REPO_PATH: usize = 500;
 
 pub const STATUS_MAIN: &str = "To MEP";
 pub const STATUS_STAGING: &str = "To staging";
-pub const STATUS_MERGED: &str = "Done";
+pub const STATUS_SHIPPED: &str = "Done";
 pub const STATUS_NONE: &str = "In progress";
 
 pub fn rule_id() -> String {
@@ -86,6 +87,12 @@ pub fn rule_id() -> String {
 /// The word of `list` that `value` is.
 fn known<'a, T: From<&'a str> + PartialEq>(list: &[T], value: &'a Value) -> Option<T> {
     value.as_str().map(T::from).filter(|word| list.contains(word))
+}
+
+/// One of the targets offered, or a branch by its name.
+fn parse_target(raw: &Value) -> RulePrTarget {
+    let name = js::head(js::trim(raw.as_str().unwrap_or_default()), MAX_BRANCH);
+    if name.is_empty() { RulePrTarget::Any } else { RulePrTarget::from(name.as_str()) }
 }
 
 fn parse_condition(raw: &Value) -> Option<RuleCondition> {
@@ -109,10 +116,7 @@ fn parse_condition(raw: &Value) -> Option<RuleCondition> {
             }
             (!text.is_empty()).then_some(RuleCondition::Text { text, fields })
         }
-        "pr" => Some(RuleCondition::Pr {
-            state: known(&RULE_PR_STATES, &raw["state"]).unwrap_or(RulePrState::Open),
-            target: known(&RULE_PR_TARGETS, &raw["target"]).unwrap_or(RulePrTarget::Any),
-        }),
+        "pr" => Some(RuleCondition::Pr { state: known(&RULE_PR_STATES, &raw["state"]).unwrap_or(RulePrState::Open), target: parse_target(&raw["target"]) }),
         "run" => Some(RuleCondition::Run { state: known(&RULE_RUN_STATES, &raw["state"]).unwrap_or(RuleRunState::Working) }),
         _ => None,
     }
@@ -168,7 +172,7 @@ pub fn status_rows(with_sections: bool) -> Vec<TagRule> {
     vec![
         row(RulePrState::Open, RulePrTarget::Main, STATUS_MAIN),
         row(RulePrState::Open, RulePrTarget::Staging, STATUS_STAGING),
-        row(RulePrState::Merged, RulePrTarget::Any, STATUS_MERGED),
+        row(RulePrState::Shipped, RulePrTarget::Any, STATUS_SHIPPED),
         row(RulePrState::None, RulePrTarget::Any, STATUS_NONE),
     ]
 }
@@ -215,14 +219,42 @@ pub fn run_state_of(subject: &RuleSubject) -> RuleRunState {
     }
 }
 
+fn is_production(branch: &str) -> bool {
+    matches!(branch, "main" | "master")
+}
+
+/// Merged, and its code is in main or master; a forge that does not say the base is taken at its word.
+fn is_shipped(request: &PullRequestLink) -> bool {
+    request.state == PullRequestState::Merged && (request.shipped == Some(true) || request.base.as_deref().is_none_or(is_production))
+}
+
+/// The pull request that says where the work stands: the least advanced one, the latest of those at the same point. A closed
+/// one counts only when they all are.
+fn deciding(subject: &RuleSubject) -> Option<&PullRequestLink> {
+    subject.pull_requests.as_ref()?.iter().rev().min_by_key(|request| match request.state {
+        PullRequestState::Closed => 3,
+        PullRequestState::Merged if is_shipped(request) => 2,
+        PullRequestState::Merged => 1,
+        _ => 0,
+    })
+}
+
 fn pr_matches(state: &RulePrState, target: &RulePrTarget, subject: &RuleSubject) -> bool {
-    let latest = subject.pull_requests.as_ref().and_then(|requests| requests.last());
+    let latest = deciding(subject);
     if *state == RulePrState::None {
         return subject.repo.is_some() && latest.is_none();
     }
     let Some(latest) = latest else { return false };
+    if *state == RulePrState::Shipped {
+        return is_shipped(latest);
+    }
     let base = latest.base.as_deref().unwrap_or_default();
-    if (*target == RulePrTarget::Main && base != "main" && base != "master") || (*target == RulePrTarget::Staging && base != "staging") {
+    let aimed = match target {
+        RulePrTarget::Any => true,
+        RulePrTarget::Main => is_production(base),
+        branch => base == branch.as_str(),
+    };
+    if !aimed {
         return false;
     }
     let open = matches!(latest.state.as_str(), "open" | "draft");
@@ -466,10 +498,50 @@ mod tests {
         assert_eq!(outcome(&status(false), &staging, &["To MEP"]), json!({ "tags": ["To staging"] }));
         let merged = request("merged", "approved", "main");
         assert_eq!(outcome(&status(true), &merged, &["To MEP"])["tags"], json!(["Done"]));
+        let waiting = request("merged", "approved", "staging");
+        assert_eq!(outcome(&status(true), &waiting, &["To staging"]), json!({ "tags": ["To staging"] }), "not in production yet");
         assert_eq!(outcome(&status(true), &subject(json!({})), &[])["tags"], json!(["In progress"]));
         assert_eq!(outcome(&status(true), &subject(json!({ "repo": null })), &[]), json!({ "tags": [] }), "a chat without code gets no status");
         let closed = request("closed", "none", "main");
         assert_eq!(outcome(&status(true), &closed, &["To MEP"]), json!({ "tags": ["To MEP"] }), "no row holds: nothing changes");
+    }
+
+    /// tell a merge on another branch from one that reached production, and aim at a branch by its name
+    #[test]
+    fn tells_merged_from_shipped() {
+        let holds = |state: &str, target: &str, requests: Value| {
+            let given = rules(
+                json!({ "rules": [{ "id": "a", "on": true, "when": [{ "kind": "pr", "state": state, "target": target }], "actions": [{ "kind": "add", "value": "Yes" }] }] }),
+            );
+            outcome(&given, &subject(json!({ "pullRequests": requests })), &[])["tags"] == json!(["Yes"])
+        };
+        let pr = |state: &str, base: &str, shipped: bool| json!({ "state": state, "review": "none", "base": base, "shipped": shipped });
+        assert!(holds("merged", "any", json!([pr("merged", "dev", false)])) && holds("merged", "dev", json!([pr("merged", "dev", false)])));
+        assert!(!holds("merged", "develop", json!([pr("merged", "dev", false)])));
+        assert!(!holds("shipped", "any", json!([pr("merged", "dev", false)])));
+        assert!(holds("shipped", "any", json!([pr("merged", "dev", true)])) && holds("merged", "any", json!([pr("merged", "dev", true)])));
+        assert!(holds("shipped", "any", json!([pr("merged", "master", false)])));
+        assert!(holds("shipped", "any", json!([{ "state": "merged", "review": "none" }])), "the forge does not say the base");
+    }
+
+    /// follow the least advanced of several pull requests, whatever the order they were linked in
+    #[test]
+    fn follows_the_least_advanced_pull_request() {
+        let row =
+            |state: &str, name: &str| json!({ "id": name, "on": true, "when": [{ "kind": "pr", "state": state, "target": "any" }], "actions": [{ "kind": "add", "value": name }] });
+        let given = rules(json!({ "rules": [], "status": { "on": true, "repos": [], "rows": [row("shipped", "Done"), row("merged", "Merged"), row("open", "Open")] } }));
+        let pr = |state: &str, shipped: bool| json!({ "state": state, "review": "none", "base": "dev", "shipped": shipped });
+        let says = |requests: [Value; 2]| {
+            let [a, b] = requests;
+            let tags = |list: Value| outcome(&given, &subject(json!({ "pullRequests": list })), &[])["tags"].clone();
+            let said = tags(json!([a, b]));
+            assert_eq!(said, tags(json!([b, a])));
+            said
+        };
+        assert_eq!(says([pr("open", false), pr("merged", false)]), json!(["Open"]));
+        assert_eq!(says([pr("merged", true), pr("merged", false)]), json!(["Merged"]));
+        assert_eq!(says([pr("merged", true), pr("merged", true)]), json!(["Done"]));
+        assert_eq!(says([pr("closed", false), pr("merged", true)]), json!(["Done"]), "one given up does not hold the rest back");
     }
 
     /// never put back a tag taken off by hand, nor take off one added by hand, and go on with the others

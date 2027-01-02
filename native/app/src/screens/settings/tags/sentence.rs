@@ -50,9 +50,10 @@ fn condition(condition: &RuleCondition, pieces: &mut Vec<Piece>) {
         RuleCondition::Pr { state, target } => {
             pieces.push(word(words.pr));
             pieces.push(Plain(words.pr_states.get(state.as_str()).unwrap_or_default().to_owned()));
-            if target.as_str() != "any" {
+            if *state != RulePrState::Shipped && target.as_str() != "any" {
                 pieces.push(word(words.to));
-                pieces.push(Plain(t().settings.rules.pr_targets.get(target.as_str()).unwrap_or_default().to_owned()));
+                let name = if target.as_str().is_empty() { "…" } else { t().settings.rules.pr_targets.get(target.as_str()).unwrap_or(target.as_str()) };
+                pieces.push(Plain(name.to_owned()));
             }
         }
         RuleCondition::Run { state } => {

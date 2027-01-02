@@ -7801,6 +7801,8 @@ pub struct SettingsRules {
     pub actions: SettingsRulesActions,
     pub pr_states: SettingsRulesPrStates,
     pub pr_targets: SettingsRulesPrTargets,
+    pub other_branch: &'static str,
+    pub branch_name: &'static str,
     pub run_states: SettingsRulesRunStates,
     pub fields: SettingsRulesFields,
     pub r#in: &'static str,
@@ -7963,6 +7965,7 @@ pub struct SettingsRulesPrStates {
     pub approved: &'static str,
     pub changes: &'static str,
     pub merged: &'static str,
+    pub shipped: &'static str,
     pub closed: &'static str,
     pub none: &'static str,
 }
@@ -7976,6 +7979,7 @@ impl SettingsRulesPrStates {
             "approved" => Some(self.approved),
             "changes" => Some(self.changes),
             "merged" => Some(self.merged),
+            "shipped" => Some(self.shipped),
             "closed" => Some(self.closed),
             "none" => Some(self.none),
             _ => None,
@@ -8079,6 +8083,7 @@ pub struct SettingsRulesSentencePrStates {
     pub approved: &'static str,
     pub changes: &'static str,
     pub merged: &'static str,
+    pub shipped: &'static str,
     pub closed: &'static str,
 }
 
@@ -8091,6 +8096,7 @@ impl SettingsRulesSentencePrStates {
             "approved" => Some(self.approved),
             "changes" => Some(self.changes),
             "merged" => Some(self.merged),
+            "shipped" => Some(self.shipped),
             "closed" => Some(self.closed),
             _ => None,
         }

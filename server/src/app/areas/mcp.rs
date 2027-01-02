@@ -19,7 +19,7 @@ use tokio::time::sleep;
 use super::branches::show_news;
 use super::{Area, Asker};
 use crate::app::hub::{Hub, Page};
-use crate::automation::watch::tag_rules::uses_pull_requests;
+use crate::automation::watch::tag_rules::{uses_pull_requests, uses_shipped};
 use crate::base::environment::{Environment, build_claude_environment};
 use crate::base::now_ms;
 use crate::files::guard::paths::resolve_allowed_directory;
@@ -401,6 +401,10 @@ impl PullRequestsDeps for Links {
 
     fn follows_all(&self) -> bool {
         uses_pull_requests(self.hub.settings.borrow().preferences.tag_rules.as_ref())
+    }
+
+    fn follows_shipped(&self) -> bool {
+        uses_shipped(self.hub.settings.borrow().preferences.tag_rules.as_ref())
     }
 
     fn driven(&self, session_id: &str, url: &str) -> bool {

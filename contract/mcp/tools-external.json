@@ -2958,7 +2958,7 @@
   },
   {
    "name": "save_tag_rule",
-   "description": "Makes a rule of Settings > Tags and sections, or replaces one (its id, a PR status row too). when: every condition must hold; actions: every action is done. Conditions: { kind: \"repo\", repos: [\"~/work\", \"~/Code/*\", \"/abs/path\"] } (the git repository of the first file the session reads or changes: a folder covers what is inside it, a repository covers its worktrees); { kind: \"text\", text: \"PROJ-\", fields: [\"title\", \"branch\", \"message\"] } (message: its first one); { kind: \"pr\", state: one of open, draft, approved, changes, merged, closed, none, target: one of any, main, staging } (its latest linked pull request; open includes drafts; main means main or master); { kind: \"run\", state: one of working, waiting, idle }. Actions: { kind: \"add\" | \"remove\", value: tag } or { kind: \"section\", value: section name, made when missing }. A new tag is added to the user's tags. The rules run when a session touches its first file, links a pull request or its state changes, is renamed or changes state, and right away on the open sessions.",
+   "description": "Makes a rule of Settings > Tags and sections, or replaces one (its id, a PR status row too). when: every condition must hold; actions: every action is done. Conditions: { kind: \"repo\", repos: [\"~/work\", \"~/Code/*\", \"/abs/path\"] } (the git repository of the first file the session reads or changes: a folder covers what is inside it, a repository covers its worktrees); { kind: \"text\", text: \"PROJ-\", fields: [\"title\", \"branch\", \"message\"] } (message: its first one); { kind: \"pr\", state: one of open, draft, approved, changes, merged, shipped, closed, none, target: any, main, staging or another branch by its name } (of its linked pull requests, the least advanced one decides, a closed one aside; open includes drafts; main means main or master; shipped: merged and its code is in main or master, whatever the branch it was merged into first, target is then ignored); { kind: \"run\", state: one of working, waiting, idle }. Actions: { kind: \"add\" | \"remove\", value: tag } or { kind: \"section\", value: section name, made when missing }. A new tag is added to the user's tags. The rules run when a session touches its first file, links a pull request or its state changes, is renamed or changes state, and right away on the open sessions.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3044,7 +3044,7 @@
   },
   {
    "name": "set_status_rules",
-   "description": "Makes, changes or deletes the PR status group of Settings > Tags and sections. Made with 4 rows: PR open to main or master: To MEP; to staging: To staging; merged: Done; no PR: In progress. One row at a time: the first that holds wins and replaces the tags and section of the others. Change a row with save_tag_rule.",
+   "description": "Makes, changes or deletes the PR status group of Settings > Tags and sections. Made with 4 rows: PR open to main or master: To MEP; to staging: To staging; shipped (its code is in main or master): Done; no PR: In progress. One row at a time: the first that holds wins and replaces the tags and section of the others. Change a row with save_tag_rule.",
    "inputSchema": {
     "type": "object",
     "properties": {

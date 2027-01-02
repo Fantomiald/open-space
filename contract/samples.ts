@@ -673,7 +673,7 @@ const fullSession: Full<SessionInfo> = {
   git: { dirty: 1, unpushed: 2, noUpstream: true, branch: 'os/alpha' },
   pullRequests: [{
     forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12', title: 'Fix the button', state: 'open', base: 'main', head: 'fix/button',
-    checks: 'failure', review: 'changes_requested', conflicts: true, headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
+    checks: 'failure', review: 'changes_requested', conflicts: true, shipped: true, headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
   }],
   repo: { root: cwd, main: cwd, branch: 'main' }, firstMessage: 'Fix the button.', manual: { tags: true, section: true, added: ['Pro'], removed: ['Old'] }, autoTag: 'Shop', resting: true,
   queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true, keptImages: [`${'a'.repeat(64)}.png`], keptFiles: [`${'d'.repeat(16)}/prices.csv`], sender: { id: otherId, name: 'Tom' }, held: true, steering: true }],

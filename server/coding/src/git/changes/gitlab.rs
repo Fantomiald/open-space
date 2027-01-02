@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use fancy_regex::Regex;
 use shared::types::{ChecksState, ForgeAccount, PullRequestState, ReviewState};
 
-use super::forges::{ForgeTarget, Forges, PullRequestRead, short};
+use super::forges::{ForgeTarget, Forges, PRODUCTION, PullRequestRead, short};
 use crate::base::json::{Value, as_array, as_number, as_string};
 use crate::base::text;
 use crate::i18n::st;
@@ -99,6 +99,17 @@ impl Forges {
         // refused to who may not see them: the rest is worth showing
         let approvals = self.ask(target, &["api", "--hostname", &target.host, &approvals]).await.unwrap_or_default();
         from_gitlab(&raw, &approvals).ok_or_else(|| (st().forges.unreadable)("glab"))
+    }
+
+    pub(super) async fn shipped_gitlab(&self, target: &ForgeTarget, repo: &str, number: f64) -> Result<bool, String> {
+        let project = project_path(repo);
+        let path = format!("{project}/merge_requests/{}", text::number(number));
+        let raw = self.ask(target, &["api", "--hostname", &target.host, &path]).await?;
+        let commit = ["merge_commit_sha", "squash_commit_sha", "sha"].into_iter().map(|key| as_string(&raw[key], "")).find(|commit| !commit.is_empty());
+        let Some(commit) = commit else { return Ok(false) };
+        let path = format!("{project}/repository/commits/{commit}/refs?type=branch&per_page=100");
+        let branches = self.ask(target, &["api", "--hostname", &target.host, &path]).await?;
+        Ok(as_array(&branches).iter().any(|branch| PRODUCTION.contains(&as_string(&branch["name"], ""))))
     }
 
     /// Opens a merge request in `repo` from a branch of `from` (the same project, or a fork) and gives its address.

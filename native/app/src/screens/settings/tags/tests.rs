@@ -302,6 +302,26 @@ fn a_rule_is_moved_turned_off_changed_and_removed() {
 }
 
 #[test]
+fn a_rule_aims_at_a_branch_by_its_name_and_production_at_none() {
+    let mut desk = Desk::new(two_rules(), json!([]));
+    desk.click("rule-one-edit");
+    desk.picks("rule-when-0", "pr");
+    desk.picks("rule-pr-0", "merged");
+    desk.picks("rule-target-0", "__new");
+    desk.click("rule-save");
+    assert!(desk.shows("rule-save") && desk.asked().is_empty(), "the branch is still to be named");
+    desk.writes("rule-branch-0", "dev");
+    desk.click("rule-save");
+    assert_eq!(desk.saved()["tagRules"]["rules"][0]["when"], json!([{ "kind": "pr", "state": "merged", "target": "dev" }]));
+    desk.click("rule-one-edit");
+    assert!(desk.shows("rule-branch-0"), "found again as it was written");
+    desk.picks("rule-pr-0", "shipped");
+    assert!(!desk.shows("rule-target-0-trigger") && !desk.shows("rule-branch-0"));
+    desk.click("rule-save");
+    assert_eq!(desk.saved()["tagRules"]["rules"][0]["when"][0]["state"], json!("shipped"));
+}
+
+#[test]
 fn escape_leaves_the_text_first_then_the_rule_as_it_was() {
     let mut desk = Desk::new(two_rules(), json!([]));
     desk.click("rule-one");
