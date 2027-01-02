@@ -21,9 +21,11 @@ export interface TabsState {
   folded: string[];
   /** when each was last shown: gone to, or left */
   visited: Record<string, number>;
+  /** the pages carried among the sessions: the tab each is before */
+  pages: Record<string, string>;
 }
 
-export const NO_TABS: TabsState = { on: false, groups: [], previews: [], closed: [], after: {}, folded: [], visited: {} };
+export const NO_TABS: TabsState = { on: false, groups: [], previews: [], closed: [], after: {}, folded: [], visited: {}, pages: {} };
 
 const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((each): each is string => typeof each === 'string') : []);
 
@@ -37,7 +39,8 @@ export function parseTabs(raw: unknown): TabsState {
     .filter((group) => group.length > 0);
   const visited = given.visited && typeof given.visited === 'object' ? Object.entries(given.visited).filter((entry): entry is [string, number] => typeof entry[1] === 'number') : [];
   const after = given.after && typeof given.after === 'object' ? Object.entries(given.after).filter((entry): entry is [string, string | null] => entry[1] === null || typeof entry[1] === 'string') : [];
-  return tidy({ on: given.on === true, groups, previews: strings(given.previews), closed: strings(given.closed), after: Object.fromEntries(after), folded: strings(given.folded), visited: Object.fromEntries(visited) });
+  const pages = given.pages && typeof given.pages === 'object' ? Object.entries(given.pages).filter((entry): entry is [string, string] => typeof entry[1] === 'string') : [];
+  return tidy({ on: given.on === true, groups, previews: strings(given.previews), closed: strings(given.closed), after: Object.fromEntries(after), folded: strings(given.folded), visited: Object.fromEntries(visited), pages: Object.fromEntries(pages) });
 }
 
 /** Drops the empty groups and what is remembered of the tabs gone; a window keeps one preview at most. */

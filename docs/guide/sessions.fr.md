@@ -103,7 +103,7 @@ En onglets :
 - Un clic dans la liste ouvre un onglet provisoire, en italique : le prochain prend sa place. Un double-clic, un message ou une réponse le garde.
 - Fermer un onglet n'arrête pas sa session. L'horloge de la barre rouvre les derniers fermés.
 - Les onglets suivent les sections de la liste. Un clic sur le nom d'une section la replie. Ceux qui n'ont pas la place sont derrière **+N**.
-- Le clic droit déplace un onglet, l'envoie dans une autre fenêtre ou en ferme plusieurs. On peut aussi le glisser. Ctrl/Cmd+clic l'ouvre dans une nouvelle fenêtre.
+- Le clic droit déplace un onglet, l'envoie dans une autre fenêtre ou en ferme plusieurs. On peut aussi le glisser, même celui d'une page comme Pipelines, à poser entre deux sessions. Ctrl/Cmd+clic l'ouvre dans une nouvelle fenêtre.
 - Au clavier : les flèches vont d'un onglet à l'autre, Entrée ouvre, Suppr ferme (fn+⌫ sur un Mac).
 
 Le même endroit des réglages peut fermer les onglets calmes au bout d'un jour ou d'une semaine : ceux d'une session au repos, qui n'attend rien de toi et n'a pas de message non envoyé.

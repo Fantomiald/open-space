@@ -7,7 +7,7 @@ use snowkite_core::protocol::RailPage;
 use snowkite_core::state::layout::docking::mod_of_slot;
 use snowkite_core::words::t;
 
-use super::{MAX_PAGE, bar, closed_button, cross_button, landing, running_name, tab_ground};
+use super::{MAX_PAGE, PAGES, bar, carriable, closed_button, cross_button, drop_line, landing, menu, past_all, running_name, tab_ground, with_drop};
 use crate::icons::tools::{mod_mark, origin_of};
 use crate::screens::menus::{Item, MenuItems, context_menu};
 use crate::screens::rail::page_icon;
@@ -20,8 +20,7 @@ pub const STRIP: f32 = 40.0;
 
 /// Whether the tabs of the sessions are at the top of the window: one window shows them all.
 pub fn in_strip(app: &Snowkite) -> bool {
-    let (desk, ui) = (&app.state.desk, app.state.desk.ui());
-    desk.tabbed() && desk.shown().len() <= 1 && ui.columns.iter().flatten().all(|id| mod_of_slot(id).is_none())
+    app.state.desk.tabbed() && app.state.desk.one_bar()
 }
 
 /// Whether the window of a session has the bar of its tabs, in the place of its name.
@@ -62,11 +61,15 @@ pub fn strip(app: &Snowkite, left: f32, cx: &mut Cx<Snowkite>) -> Option<El> {
     let line = row().key("tab-strip").absolute(0.0, 0.0).w_full().h(STRIP).pl(left).pr(sizes::GAP).gap(2.0).items_center().window_drag();
     if let Some(id) = app.state.opened().filter(|_| sessions) {
         let adding = asking(app).is_some() && !desk.ui().sessions_covered();
-        return Some(line.child(bar(app, id, adding, cx)).children(landing(app, id)));
+        return Some(line.child(bar(app, id, adding, cx)).children(landing(app, id, left)));
     }
     let around = (!desk.shown().is_empty()).then(|| sessions_tab(app, cx));
     let tabs = row().shrink().min_w(0.0).gap(2.0).items_center().role("tablist").label(t().focus.open_tabs.pages).children(around).children(page_tabs(app, cx));
-    Some(line.child(tabs).children(closed_button(app, "none").filter(|_| desk.shown().is_empty())))
+    let tabs = tabs.children(past_all(app, PAGES).then(|| drop_line(&app.look.theme)));
+    let line = line.on_layout(|app: &mut Snowkite, [_, _, width, _]: [f32; 4]| {
+        app.tab_bar.rooms.insert(PAGES.to_owned(), f64::from(width));
+    });
+    Some(line.child(tabs).children(closed_button(app, "none").filter(|_| desk.shown().is_empty())).children(landing(app, PAGES, 0.0)))
 }
 
 /// The sessions side by side, as one tab beside those of the pages.
@@ -84,9 +87,8 @@ fn sessions_tab(app: &Snowkite, cx: &Cx<Snowkite>) -> El {
 }
 
 /// The tab of each page open.
-pub(super) fn page_tabs(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Vec<El> {
-    let shown = app.state.desk.ui().page_shown();
-    pages(app).into_iter().map(|(tab, name)| page_tab(app, &tab, &name, shown.as_ref() == Some(&tab), cx)).collect()
+fn page_tabs(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Vec<El> {
+    pages(app).iter().map(|(tab, name)| page_tab(app, tab, name, cx)).collect()
 }
 
 fn mark(app: &Snowkite, tab: &str, shown: bool) -> El {
@@ -98,7 +100,8 @@ fn mark(app: &Snowkite, tab: &str, shown: bool) -> El {
     }
 }
 
-fn page_tab(app: &Snowkite, tab: &str, name: &str, shown: bool, cx: &mut Cx<Snowkite>) -> El {
+pub(super) fn page_tab(app: &Snowkite, tab: &str, name: &str, cx: &mut Cx<Snowkite>) -> El {
+    let shown = app.state.desk.ui().page_shown().as_deref() == Some(tab);
     let theme = &app.look.theme;
     let c = &theme.colors;
     let key = format!("page-tab-{tab}");
@@ -115,8 +118,10 @@ fn page_tab(app: &Snowkite, tab: &str, name: &str, shown: bool, cx: &mut Cx<Snow
         }
         closes
     });
+    let button = carriable(button, tab);
     let cross = cross_button(&key, name, shown || lit, theme, move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.close_page_tab(&closed)));
     let whole = tab_ground(theme, shown).key(key.clone()).min_w(36.0).max_w(MAX_PAGE).shrink().child(button).child(cross);
+    let whole = with_drop(app, whole, tab);
     let whole = whole.on_middle_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.close_page_tab(&wheel)));
     let whole = whole.on_hover_change(move |app: &mut Snowkite, on, _| app.tab_bar.light(&pointed, on));
     let (menu, title) = (tab.to_owned(), name.to_owned());
@@ -127,7 +132,8 @@ fn page_menu(app: &Snowkite, tab: &str, name: &str) -> MenuItems {
     let words = &t().focus.open_tabs;
     let others: Vec<String> = pages(app).into_iter().map(|(other, _)| other).filter(|other| other != tab).collect();
     let closed = tab.to_owned();
-    let menu = MenuItems::new(name);
+    let bar = app.state.opened().filter(|_| in_strip(app));
+    let menu = menu::steps(app, tab, bar).into_iter().fold(MenuItems::new(name), MenuItems::item);
     let menu =
         menu.item(Item::new(words.close).key("page-tab-close").icon(icons::close()).on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.close_page_tab(&closed))));
     if others.is_empty() {
@@ -143,5 +149,10 @@ pub(super) fn pages_width(app: &Snowkite) -> f64 {
     if !in_strip(app) {
         return 0.0;
     }
-    pages(app).iter().map(|(_, name)| (name.encode_utf16().count() as f64 * 7.0 + 58.0).min(f64::from(MAX_PAGE)) + 2.0).sum()
+    pages(app).iter().map(|(_, name)| page_width(name)).sum()
+}
+
+/// How wide the tab of a page is, with the gap after it.
+pub(super) fn page_width(name: &str) -> f64 {
+    (name.encode_utf16().count() as f64 * 7.0 + 58.0).min(f64::from(MAX_PAGE)) + 2.0
 }

@@ -13,7 +13,7 @@ use super::super::layout::stack::{self, Columns, FOCUS_TILING as TILING};
 use super::super::layout::windows::{FreeLayout, without_window};
 use super::super::list::queue::{attention_kind, is_working};
 use super::super::list::status::{RunReason as Listed, user_queue};
-use super::super::tabs::{Grouping, TabSection, Tabs, neighbour, tab_sections};
+use super::super::tabs::{Grouping, TabSection, Tabs, carried, landing, neighbour, pages_before, tab_line, tab_sections};
 use super::super::teams::runs::{RunReason, run_progress};
 use super::windows::with_box_of;
 use super::{Change, Click, Desk, SwarmPanel, View};
@@ -80,6 +80,52 @@ impl Desk {
         neighbour(&sections.into_iter().flat_map(|section| section.ids).collect::<Vec<_>>(), id)
     }
 
+    /// Whether one window shows the tabs of all the sessions: those of the pages are on the same line.
+    pub fn one_bar(&self) -> bool {
+        self.open.len() <= 1 && self.ui.columns.iter().flatten().all(|slot| mod_of_slot(slot).is_none())
+    }
+
+    /// The tabs on the line of the window that shows `bar`, in their order; those of the pages alone without it.
+    fn line(&self, store: &Store, bar: Option<&str>) -> Vec<String> {
+        let Some(bar) = bar else { return self.ui.page_tabs.clone() };
+        let sections = sections_of(self, store, self.tabs.group_of(bar).unwrap_or_default());
+        let sessions: Vec<String> = sections.into_iter().flat_map(|section| section.ids).collect();
+        if self.one_bar() { tab_line(&sessions, &self.ui.page_tabs, &self.tabs.pages) } else { sessions }
+    }
+
+    /// Before which tab the one carried lands when let go before `before` (none: last); none where it cannot.
+    fn tab_landing(&self, store: &Store, id: &str, bar: Option<&str>, before: Option<&str>) -> Option<Option<String>> {
+        let as_asked = Some(before.map(str::to_owned));
+        if self.ui.page_tabs.iter().any(|page| page == id) {
+            return as_asked.filter(|_| bar.is_none() || self.one_bar());
+        }
+        let group = self.tabs.group_of(bar?)?;
+        if !group.iter().any(|tab| tab == id) {
+            return as_asked;
+        }
+        let sections = sections_of(self, store, group);
+        let section = |tab: &str| sections.iter().find(|section| section.ids.iter().any(|each| each == tab)).map(|section| section.key.clone());
+        landing(&self.line(store, bar), id, before, section)
+    }
+
+    /// The tab of the group of `into` that `id` goes before, to be where the `line` has it. The group mixes the sections:
+    /// the last tab of one is told by the tab before it.
+    fn next_in_group(&self, store: &Store, line: &[String], id: &str, into: &str) -> Option<String> {
+        let group = self.tabs.group_of(into)?;
+        let at = line.iter().position(|tab| tab == id)?;
+        let in_group = |tab: &&String| group.contains(tab);
+        let next = line[at + 1..].iter().find(in_group);
+        if !group.iter().any(|tab| tab == id) {
+            return next.cloned();
+        }
+        let sections = sections_of(self, store, group);
+        let together = |tab: &&String| sections.iter().any(|section| section.ids.contains(tab) && section.ids.iter().any(|each| each == id));
+        next.filter(together).cloned().or_else(|| {
+            let last = line[..at].iter().rfind(in_group)?;
+            group.iter().filter(|tab| *tab != id).skip_while(|tab| *tab != last).nth(1).cloned()
+        })
+    }
+
     /// The windows once a tab has one of its own, on the right, the next one taking its place where it was; none when
     /// there is no room.
     fn standing_apart(&self, store: &Store, id: &str) -> Option<(Columns, Option<String>)> {
@@ -114,6 +160,7 @@ impl Desk {
 
 impl Click<'_> {
     pub(super) fn set_tabs(&mut self, tabs: Tabs) {
+        let tabs = tabs.pages_kept(&self.desk.tabs, |group| self.in_order(group));
         if self.desk.tabs != tabs {
             self.desk.tabs = tabs;
             self.changed(Change::Tabs);
@@ -267,6 +314,36 @@ impl Click<'_> {
         let columns = stack::replace_in(&columns, &target, id);
         self.arrange(columns, Some(with_box_of(&free, &target, id)));
         self.focus(id);
+    }
+
+    /// A tab carried by hand in its bar, before `before` (none: last): a session keeps to its section, a page goes
+    /// anywhere. `bar`: a session of the window it goes to; none where there are only pages.
+    pub fn carry_tab(&mut self, id: &str, bar: Option<&str>, before: Option<&str>) {
+        let Some(before) = self.desk.tab_landing(self.store, id, bar, before) else { return };
+        let before = before.as_deref();
+        let pages = self.desk.ui.page_tabs.clone();
+        let line = carried(&self.desk.line(self.store, bar), id, before);
+        if pages.iter().any(|page| page == id) {
+            let mut tabs = self.desk.tabs.clone();
+            if self.desk.one_bar() && bar.is_some() {
+                tabs.pages = pages_before(&line, &pages);
+            } else if let Some(session) = before.and_then(|before| tabs.pages.get(before)).cloned() {
+                tabs.pages.insert(id.to_owned(), session);
+            } else {
+                tabs.pages.remove(id);
+            }
+            self.set_tabs(tabs);
+            self.desk.ui.page_tabs = line.into_iter().filter(|tab| pages.contains(tab)).collect();
+            self.changed(Change::Pages);
+            return;
+        }
+        let Some(into) = bar else { return };
+        let next = self.desk.next_in_group(self.store, &line, id, into);
+        self.move_tab(id, into, next.as_deref());
+        if self.desk.one_bar() {
+            let tabs = Tabs { pages: pages_before(&line, &pages), ..self.desk.tabs.clone() };
+            self.set_tabs(tabs);
+        }
     }
 
     /// The sections folded in the bar.
@@ -455,6 +532,29 @@ impl State {
     /// A window's tabs by section of the session list, as the bar shows them.
     pub fn tab_sections(&self, group: &[String]) -> Vec<TabSection> {
         sections_of(&self.desk, &self.store, group)
+    }
+
+    /// The tabs on the line of the window that shows `bar`, in their order; those of the pages alone without it.
+    pub fn tab_line(&self, bar: Option<&str>) -> Vec<String> {
+        self.desk.line(&self.store, bar)
+    }
+
+    /// Whether the tab carried can be let go before `before` (none: last).
+    pub fn tab_lands(&self, id: &str, bar: Option<&str>, before: Option<&str>) -> bool {
+        self.desk.tab_landing(&self.store, id, bar, before).is_some()
+    }
+
+    /// Where a tab goes one place to the left, and one to the right: before which tab (none: last).
+    pub fn tab_steps(&self, id: &str, bar: Option<&str>) -> (Option<Option<String>>, Option<Option<String>>) {
+        let line = self.tab_line(bar);
+        let Some(at) = line.iter().position(|tab| tab == id) else { return (None, None) };
+        let lands = |before: &Option<String>| {
+            let landed = self.desk.tab_landing(&self.store, id, bar, before.as_deref());
+            landed.is_some_and(|landed| carried(&line, id, landed.as_deref()) != line)
+        };
+        let left = at.checked_sub(1).map(|left| Some(line[left].clone())).filter(lands);
+        let right = (at + 1 < line.len()).then(|| line.get(at + 2).cloned()).filter(lands);
+        (left, right)
     }
 
     /// Whether something is typed and not sent in the field of this draft, or a file waits there.

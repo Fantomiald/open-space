@@ -9,7 +9,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 });
 const launched = new Map<string, string>();
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => launched.get(key) ?? null, setItem: (key: string, value: string) => launched.set(key, value) } });
-const { hasWindowRoom, isCalm, putAway, useSessions } = await import('./sessions.ts');
+const { hasWindowRoom, isCalm, lineOf, putAway, tabSteps, useSessions } = await import('./sessions.ts');
 const { NO_TABS } = await import('./tabs.ts');
 const { answersBegun, useOpenedTools } = await import('./left-off.ts');
 const { places } = await import('./thread-place.ts');
@@ -129,6 +129,25 @@ describe('the sessions open as tabs', () => {
     get().moveTab('a', 'b', 'c');
     assert.deepEqual(get().tabs.groups, [['a', 'c', 'b']]);
     assert.deepEqual(shown(), [['a'], 'a']);
+  });
+
+  it('a page is carried among the sessions, and stays there', () => {
+    for (const id of ['a', 'b', 'c']) get().openTab(id, true);
+    get().showPageTab('tools');
+    get().showPageTab('mods');
+    get().showSessions();
+    const line = () => lineOf(get(), 'a').join(' ');
+    assert.equal(line(), 'a b c tools mods');
+    get().carryTab('mods', 'a', 'b');
+    assert.equal(line(), 'a mods b c tools');
+    get().carryTab('a', 'a', null);
+    assert.equal(line(), 'mods b c tools a');
+    assert.deepEqual(tabSteps(get(), 'mods', 'a'), { left: undefined, right: 'c' });
+    get().carryTab('b', 'a', 'mods');
+    assert.equal(line(), 'b mods c tools a');
+    get().closeOpen('c');
+    assert.equal(line(), 'b mods tools a');
+    useSessions.setState({ pageTabs: [] });
   });
 
   it('goes back to the view a session had', () => {

@@ -103,7 +103,7 @@ In tabs:
 - A click in the list opens a preview tab, in italics: the next one takes its place. A double-click, a message or an answer keeps it.
 - Closing a tab does not stop its session. The clock in the bar reopens the last ones closed.
 - Tabs follow the sections of the list. A click on a section's name folds it. Those with no room are behind **+N**.
-- A right click moves a tab, sends it to another window or closes several. You can also drag it. Ctrl/Cmd+click opens it in a new window.
+- A right click moves a tab, sends it to another window or closes several. You can also drag it, even the tab of a page such as Pipelines, to put between two sessions. Ctrl/Cmd+click opens it in a new window.
 - From the keyboard: the arrows go from tab to tab, Enter opens, Delete closes (fn+⌫ on a Mac).
 
 The same settings can close quiet tabs after a day or a week: those of a session at rest that needs nothing from you and has no unsent message.

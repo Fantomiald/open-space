@@ -57,6 +57,7 @@ import { language as initialLanguage, setLanguage, t } from '../i18n/index.ts';
 import { appendLive, type Earlier, mergeLog, releaseLogs } from './log.ts';
 import { addTo, fitColumns, FOCUS_TILING, maxColumns, moveIn, nextFocus, removeFrom, replaceIn, type Columns, type DropSlot } from './stack.ts';
 import { modOfTab, pageTabAfter, pageTabOf, parsePageTabs, withPageTab } from './page-tabs.ts';
+import { carried, landing, pagesBefore, pagesKept, tabLine } from './tab-line.ts';
 import { apart, fixed, gathered, groupOf, inTabOf, keepTabs, leftNow, movedTab, neighbour, NO_TABS, oneTabPerRun, parseTabs, quietTabs, recentTabs, reopened, setAside, settled, shownIn, tabFor, tabSections, withoutTabs, standIns, visitedNow, withTab, type TabsState } from './tabs.ts';
 import { canArrange } from '../lib/drag.ts';
 import { isTyping } from '../lib/typing.ts';
@@ -447,6 +448,8 @@ export interface CommandPostState {
   closeTabs: (sessionIds: readonly string[]) => void;
   /** a tab carried to the window of `into`, before the tab `before` (null: last) */
   moveTab: (sessionId: string, into: string, before: string | null) => void;
+  /** a tab carried by hand in its bar, before `before` (null: last): a session keeps to its section, a page goes anywhere. `bar`: a session of the window it goes to; null where there are only pages */
+  carryTab: (tab: string, bar: string | null, before: string | null) => void;
   /** takes a window away: in tabs, its own join the window before it */
   closeWindow: (sessionId: string) => void;
   /** the sessions go from windows to tabs, or back, as the settings say */
@@ -663,6 +666,47 @@ export function tabsInOrder(s: Pick<CommandPostState, 'preferences' | 'sessions'
   return tabSections(group, s.sessions, {
     sections: listSections, byTag: sectionsByTag ?? true, grouped: tabsBySection ?? true, tagsOfRun: (runId) => s.teams.runs.find((run) => run.id === runId)?.tags,
   });
+}
+
+type LineState = Pick<CommandPostState, 'preferences' | 'sessions' | 'teams' | 'tabs' | 'pageTabs' | 'openIds' | 'columns'>;
+
+/** The tabs on the line of the window that shows `bar`, in their order; those of the pages alone without it. */
+export function lineOf(s: LineState, bar: string | null): readonly string[] {
+  if (bar === null) return s.pageTabs;
+  const sessions = tabsInOrder(s, groupOf(s.tabs, bar) ?? []).flatMap(({ ids }) => ids);
+  return tabsOnTop(s) ? tabLine(sessions, s.pageTabs, s.tabs.pages) : sessions;
+}
+
+/** Before which tab the one carried lands when let go before `before` (null: last); undefined where it cannot. */
+export function tabLanding(s: LineState, tab: string, bar: string | null, before: string | null): string | null | undefined {
+  if (s.pageTabs.includes(tab)) return bar === null || tabsOnTop(s) ? before : undefined;
+  const group = bar === null ? undefined : groupOf(s.tabs, bar);
+  if (!group) return undefined;
+  if (!group.includes(tab)) return before;
+  const sections = tabsInOrder(s, group);
+  return landing(lineOf(s, bar), tab, before, (id) => sections.find(({ ids }) => ids.includes(id))?.key ?? null);
+}
+
+/** Where a tab goes one place to the left, and one to the right: before which tab (null: last). */
+export function tabSteps(s: LineState, tab: string, bar: string | null): { left?: string | null; right?: string | null } {
+  const line = lineOf(s, bar), at = line.indexOf(tab);
+  const lands = (before: string | null) => {
+    const landed = tabLanding(s, tab, bar, before);
+    return landed !== undefined && carried(line, tab, landed).some((id, index) => id !== line[index]) ? before : undefined;
+  };
+  return { left: at > 0 ? lands(line[at - 1]) : undefined, right: at >= 0 && at < line.length - 1 ? lands(line[at + 2] ?? null) : undefined };
+}
+
+/** The tab of the group of `into` that `tab` goes before, to be where the line has it. The group mixes the sections: the last tab of one is told by the tab before it. */
+function nextInGroup(s: LineState, line: readonly string[], tab: string, into: string): string | null {
+  const group = groupOf(s.tabs, into) ?? [], at = line.indexOf(tab);
+  const next = line.slice(at + 1).find((id) => group.includes(id));
+  if (!group.includes(tab)) return next ?? null;
+  const own = tabsInOrder(s, group).find(({ ids }) => ids.includes(tab))?.ids ?? [];
+  if (next && own.includes(next)) return next;
+  const last = line.slice(0, at).findLast((id) => group.includes(id));
+  const rest = group.filter((id) => id !== tab);
+  return last ? rest[rest.indexOf(last) + 1] ?? null : null;
 }
 
 /** The tabs once the windows went from showing `before` to what they show now. */
@@ -1717,8 +1761,9 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     s.focus(sessionId);
   },
 
-  setTabs: (tabs) => {
-    if (tabs === get().tabs) return;
+  setTabs: (next) => {
+    const s = get(), tabs = pagesKept(next, s.tabs, (group) => tabsInOrder(s, group).flatMap(({ ids }) => ids));
+    if (tabs === s.tabs) return;
     set({ tabs });
     writePreference('tabs', tabs);
   },
@@ -1762,6 +1807,22 @@ export const useSessions = create<CommandPostState>(deferring((set, get) => ({
     set({ zoomedId: null });
     s.arrange(replaceIn(left.columns, target, sessionId), withBoxOf(left.free, target, sessionId));
     s.focus(sessionId);
+  },
+
+  carryTab: (tab, bar, asked) => {
+    const s = get(), before = tabLanding(s, tab, bar, asked);
+    if (before === undefined) return;
+    const line = carried(lineOf(s, bar), tab, before);
+    if (s.pageTabs.includes(tab)) {
+      const { [tab]: _left, ...others } = s.tabs.pages;
+      const beside = before === null ? undefined : s.tabs.pages[before];
+      s.setTabs({ ...s.tabs, pages: bar !== null ? pagesBefore(line, s.pageTabs) : beside ? { ...others, [tab]: beside } : others });
+      set({ pageTabs: line.filter((id) => s.pageTabs.includes(id)) });
+      return;
+    }
+    if (bar === null) return;
+    s.moveTab(tab, bar, nextInGroup(s, line, tab, bar));
+    if (tabsOnTop(get())) get().setTabs({ ...get().tabs, pages: pagesBefore(line, s.pageTabs) });
   },
 
   applyLayout: () => {

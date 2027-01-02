@@ -11,6 +11,9 @@ use serde_json::Value;
 use crate::protocol::{ListSections, Session};
 use crate::rules::list_sections::{Listed, placement_of};
 
+mod line;
+pub use self::line::{carried, landing, pages_before, tab_line};
+
 /// Far more than are ever open: what closes or changes layout all at once must be found again.
 const MAX_CLOSED: usize = 200;
 const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
@@ -33,6 +36,9 @@ pub struct Tabs {
     pub folded: Vec<String>,
     /// when each was last shown: gone to, or left
     pub visited: BTreeMap<String, f64>,
+    /// the pages carried among the sessions: the tab each is before
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pages: BTreeMap<String, String>,
 }
 
 /// A window's tabs of one section of the session list; those of none first, without a name.
@@ -80,6 +86,7 @@ impl Tabs {
         let mut known = HashSet::new();
         let groups = raw["groups"].as_array().into_iter().flatten().map(|group| strings(group).into_iter().filter(|id| known.insert(id.clone())).collect());
         let visited = raw["visited"].as_object().into_iter().flatten().filter_map(|(id, at)| Some((id.clone(), at.as_f64()?)));
+        let pages = raw["pages"].as_object().into_iter().flatten().filter_map(|(page, session)| Some((page.clone(), session.as_str()?.to_owned())));
         let after = raw["after"].as_object().into_iter().flatten().filter_map(|(id, before)| match before {
             Value::Null => Some((id.clone(), None)),
             Value::String(before) => Some((id.clone(), Some(before.clone()))),
@@ -93,6 +100,7 @@ impl Tabs {
             after: after.collect(),
             folded: strings(&raw["folded"]),
             visited: visited.collect(),
+            pages: pages.collect(),
         }
         .tidy()
     }

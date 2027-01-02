@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-const saved = { on: true, groups: [['a', 'b'], ['c']], previews: ['b'], closed: ['d'], after: { d: 'a' }, folded: ['pro'], visited: { a: 1, b: 2 } };
+const saved = { on: true, groups: [['a', 'b'], ['c']], previews: ['b'], closed: ['d'], after: { d: 'a' }, folded: ['pro'], visited: { a: 1, b: 2 }, pages: {} };
 const stored = new Map([['poste:tabs', JSON.stringify(saved)]]);
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,

@@ -48,6 +48,8 @@ const TAB: f32 = sizes::HEIGHT;
 const RADIUS: f32 = sizes::RADIUS_MD;
 /// The widest the tab of a page is.
 const MAX_PAGE: f32 = 190.0;
+/// The bar that has the pages only, among those of the sessions shown.
+const PAGES: &str = "pages";
 /// How wide the list of the tabs is.
 const LIST: f32 = 300.0;
 /// How long after the press that showed a tab another one renames it, in milliseconds.
@@ -80,14 +82,14 @@ pub struct TabBar {
 /// Where the tab carried would land.
 #[derive(Clone, PartialEq)]
 struct Spot {
-    /// the session of the bar under the pointer
+    /// the bar under the pointer, by the session its window shows
     bar: String,
     /// beside this tab; none: after them all
     tab: Option<String>,
     after: bool,
 }
 
-/// A tab carried: its session.
+/// A tab carried: its session, or its page.
 struct Carried(String);
 
 impl TabBar {
@@ -113,12 +115,12 @@ impl Place for TabBar {
             }
             Change::Desk(desk::Change::Shown) => {
                 let shown = app.state.desk.shown();
-                app.tab_bar.rooms.retain(|id, _| shown.contains(id));
+                app.tab_bar.rooms.retain(|id, _| id == PAGES || shown.contains(id));
             }
             Change::Desk(desk::Change::Tabs) => {
                 // a tab gone is no longer renamed, nor a place to land
-                let tabs = app.state.desk.tabs();
-                app.tab_bar.places.borrow_mut().retain(|id, _| tabs.group_of(id).is_some());
+                let (tabs, pages) = (app.state.desk.tabs(), &app.state.desk.ui().page_tabs);
+                app.tab_bar.places.borrow_mut().retain(|id, _| tabs.group_of(id).is_some() || pages.contains(id));
                 app.tab_bar.rename = app.tab_bar.rename.take().filter(|named| tabs.group_of(&named.0).is_some());
             }
             _ => {}
@@ -165,7 +167,8 @@ fn key_of(id: &str) -> String {
 /// The keyboard goes on from a tab, the one shown by default: the bar is another one once another session shows.
 fn focus_tab(app: &Snowkite, id: Option<&str>, tx: &mut Tx) {
     if let Some(id) = id.or(app.state.opened()) {
-        tx.focus_when_shown(key_of(id), tx.by_keys());
+        let page = app.state.desk.ui().page_tabs.iter().any(|page| page == id);
+        tx.focus_when_shown(if page { format!("page-tab-{id}-name") } else { key_of(id) }, tx.by_keys());
     }
 }
 
@@ -226,8 +229,11 @@ fn seats(app: &Snowkite) -> Vec<Seat> {
         return desk.shown().iter().cloned().map(Seat::Session).collect();
     }
     let adding = asking(app).is_some() && !desk.ui().sessions_covered();
-    let order = app.state.opened().map(|bar| Plan::of(app, bar, adding, app.tab_bar.room(bar)).order).unwrap_or_default();
-    order.into_iter().map(Seat::Session).chain(strip::pages(app).into_iter().map(|(page, _)| Seat::Page(page))).collect()
+    let pages = strip::pages(app);
+    let seat = |tab: String| if pages.iter().any(|(page, _)| *page == tab) { Seat::Page(tab) } else { Seat::Session(tab) };
+    let line = app.state.opened().map(|bar| line_in_sight(app, bar, &Plan::of(app, bar, adding, app.tab_bar.room(bar)).order)).unwrap_or_default();
+    let rest: Vec<String> = pages.iter().map(|(page, _)| page).filter(|page| !line.contains(page)).cloned().collect();
+    line.into_iter().chain(rest).map(seat).collect()
 }
 
 fn sit(app: &mut Snowkite, seat: &Seat, tx: &mut Tx) {
@@ -375,19 +381,41 @@ fn name_field(id: &str, edit: &TextEdit, theme: &Theme) -> El {
     col().w_full().h(TAB).justify_center().child(field.build(theme))
 }
 
-/// Whether the tab carried can land beside this one: in its own window it keeps to its section, as the list has it.
-fn lands(app: &Snowkite, bar: &str, carried: &str, on: Option<&str>) -> bool {
-    let Some(on) = on else { return true };
-    let group = app.state.desk.tabs().group_of(bar).unwrap_or_default();
-    let of = |id: &str| app.state.tab_sections(group).into_iter().position(|section| section.ids.iter().any(|each| each == id));
-    !group.iter().any(|id| id == carried) || of(carried) == of(on)
+/// The tabs drawn in the bar of `bar`, those of the pages among them: `order`, the sessions there is room for.
+fn line_in_sight(app: &Snowkite, bar: &str, order: &[String]) -> Vec<String> {
+    let pages = strip::pages(app);
+    let drawn = |tab: &String| order.contains(tab) || pages.iter().any(|(page, _)| page == tab);
+    app.state.tab_line(shows(bar)).into_iter().filter(drawn).collect()
+}
+
+/// The session whose window has this bar; none for the one of the pages.
+fn shows(bar: &str) -> Option<&str> {
+    Some(bar).filter(|bar| *bar != PAGES)
+}
+
+/// Before which tab what is let go at this spot goes; none: last.
+fn before_at(app: &Snowkite, spot: &Spot) -> Option<String> {
+    let tab = spot.tab.as_ref()?;
+    if !spot.after {
+        return Some(tab.clone());
+    }
+    app.state.tab_line(shows(&spot.bar)).into_iter().skip_while(|each| each != tab).nth(1)
+}
+
+/// Whether the tab carried can land there. In its own window a session keeps to its section: beside none of another.
+fn lands(app: &Snowkite, carried: &str, spot: &Spot) -> bool {
+    let sections = app.state.tab_sections(app.state.desk.tabs().group_of(&spot.bar).unwrap_or_default());
+    let of = |id: &str| sections.iter().position(|section| section.ids.iter().any(|each| each == id));
+    let strays = of(carried).zip(spot.tab.as_deref().and_then(of)).is_some_and(|(own, other)| own != other);
+    !strays && app.state.tab_lands(carried, shows(&spot.bar), before_at(app, spot).as_deref())
 }
 
 /// Where a tab carried over a bar would land: beside the tab under the pointer, or the nearest one from a gap; last past
 /// them all.
 fn spot_at(app: &Snowkite, bar: &str, x: f32) -> Spot {
     let places = app.tab_bar.places.borrow();
-    let order = Plan::of(app, bar, false, app.tab_bar.room(bar)).order;
+    let order = if bar == PAGES { vec![] } else { Plan::of(app, bar, false, app.tab_bar.room(bar)).order };
+    let order = line_in_sight(app, bar, &order);
     let tabs: Vec<_> = order.iter().filter_map(|id| Some((id, *places.get(id)?))).collect();
     let away = |(left, right): (f32, f32)| (left - x).max(x - right).max(0.0);
     let nearest = tabs.iter().filter(|_| tabs.iter().any(|(_, (_, right))| x <= *right)).min_by(|(_, a), (_, b)| away(*a).total_cmp(&away(*b)));
@@ -397,23 +425,51 @@ fn spot_at(app: &Snowkite, bar: &str, x: f32) -> Spot {
 
 fn carry_over(app: &mut Snowkite, bar: &str, hover: &PayloadHover) {
     let spot = hover.point().map(|at| spot_at(app, bar, at.window_x));
-    let spot = spot.filter(|spot| hover.downcast_ref::<Carried>().is_some_and(|Carried(id)| lands(app, bar, id, spot.tab.as_deref())));
+    let spot = spot.filter(|spot| hover.downcast_ref::<Carried>().is_some_and(|Carried(id)| lands(app, id, spot)));
     if spot.is_some() || app.tab_bar.over.as_ref().is_some_and(|over| over.bar == bar) {
         app.tab_bar.over = spot;
     }
 }
 
 fn let_go(app: &mut Snowkite, bar: &str, carried: &str, x: f32, tx: &mut Tx) {
-    let Spot { tab, after, .. } = spot_at(app, bar, x);
-    if !lands(app, bar, carried, tab.as_deref()) {
+    let spot = spot_at(app, bar, x);
+    if !lands(app, carried, &spot) {
         return;
     }
-    let group = app.state.desk.tabs().group_of(bar).unwrap_or_default();
-    let before = match &tab {
-        Some(tab) if after => group.iter().skip_while(|id| *id != tab).nth(1).cloned(),
-        _ => tab,
-    };
-    app.act(tx, |desk| desk.move_tab(carried, bar, before.as_deref()));
+    let before = before_at(app, &spot);
+    app.act(tx, |desk| desk.carry_tab(carried, shows(bar), before.as_deref()));
+}
+
+/// Whether what is carried would land after every tab of this bar.
+fn past_all(app: &Snowkite, bar: &str) -> bool {
+    app.tab_bar.over.as_ref().is_some_and(|over| over.bar == bar && over.tab.is_none())
+}
+
+/// The button of a tab, which the pointer carries.
+fn carriable(button: El, id: &str) -> El {
+    let start = id.to_owned();
+    button
+        .drag_payload(Carried(id.to_owned()))
+        .on_payload_drag_start(move |app: &mut Snowkite, _, _: &mut Tx| app.tab_bar.carried = Some(start.clone()))
+        .on_payload_drag_end(|app: &mut Snowkite, _: PayloadDragOutcome, _: &mut Tx| (app.tab_bar.carried, app.tab_bar.over) = (None, None))
+}
+
+/// A tab as the one carried sees it: where it is, pale when it is the one, with the line of the drop beside it.
+fn with_drop(app: &Snowkite, whole: El, id: &str) -> El {
+    let laid = id.to_owned();
+    let whole = whole.on_layout_tx(move |app: &mut Snowkite, [left, _, width, _]: [f32; 4], tx: &mut Tx| {
+        app.tab_bar.places.borrow_mut().insert(laid.clone(), (left, left + width));
+        tx.live_only();
+    });
+    let whole = if app.tab_bar.carried.as_deref() == Some(id) { whole.opacity(0.35) } else { whole };
+    let Some(over) = app.tab_bar.over.as_ref().filter(|over| over.tab.as_deref() == Some(id)) else { return whole };
+    let line = drop_line(&app.look.theme);
+    whole.child(if over.after { line.pin(None, Some(3.0), Some(-2.0), None) } else { line.pin(Some(-2.0), Some(3.0), None, None) })
+}
+
+/// The pages of this part of a line, with their names.
+fn among<'a>(line: &'a [String], pages: &'a [(String, String)]) -> impl Iterator<Item = &'a (String, String)> {
+    line.iter().filter_map(|tab| pages.iter().find(|(page, _)| page == tab))
 }
 
 /// The bar of the window that shows `session`, in the place of its title. `adding`: a new session is being asked for in
@@ -443,9 +499,11 @@ pub fn bar(app: &Snowkite, session: &str, adding: bool, cx: &mut Cx<Snowkite>) -
                 app.tab_bar.rooms.insert(sized.clone(), f64::from(width));
             }
         });
+    let line = line_in_sight(app, session, &plan.order);
+    let pages = strip::pages(app);
     let mut gap: f32 = 0.0;
     for section in &plan.sections {
-        let Some(tray) = tray(app, &plan, section, cx) else { continue };
+        let Some(tray) = tray(app, &plan, section, &line, &pages, cx) else { continue };
         bar = bar.child(tray.ml(gap));
         gap = 2.0;
     }
@@ -453,9 +511,10 @@ pub fn bar(app: &Snowkite, session: &str, adding: bool, cx: &mut Cx<Snowkite>) -
         bar = bar.child(more(session, &plan, theme));
     }
     if strip::in_strip(app) {
-        bar = bar.children(strip::page_tabs(app, cx));
+        let last = line.iter().rposition(|tab| plan.order.contains(tab)).map_or(0, |at| at + 1);
+        bar = bar.children(among(&line[last..], &pages).map(|(tab, name)| strip::page_tab(app, tab, name, cx)).collect::<Vec<_>>());
     }
-    if app.tab_bar.over.as_ref().is_some_and(|over| over.bar == session && over.tab.is_none()) {
+    if past_all(app, session) {
         bar = bar.child(drop_line(theme));
     }
     if adding {
@@ -469,11 +528,11 @@ pub fn bar(app: &Snowkite, session: &str, adding: bool, cx: &mut Cx<Snowkite>) -
 }
 
 /// Over a window while a tab is carried: where its bar takes it. It is drawn last, over what takes the files dropped
-/// anywhere in the window.
-pub fn landing(app: &Snowkite, session: &str) -> Option<El> {
+/// anywhere in the window. `left`: what the bar leaves before it.
+pub fn landing(app: &Snowkite, session: &str, left: f32) -> Option<El> {
     app.tab_bar.carried.as_ref().filter(|_| app.state.desk.tabbed())?;
     let (hovered, dropped) = (session.to_owned(), session.to_owned());
-    let place = el().key(format!("tab-landing-{session}")).absolute(0.0, 0.0).w(app.tab_bar.room(session) as f32 + 8.0).h(HEIGHT + 20.0).a11y_hidden();
+    let place = el().key(format!("tab-landing-{session}")).absolute(0.0, 0.0).w(left + app.tab_bar.room(session) as f32 + 8.0).h(HEIGHT + 20.0).a11y_hidden();
     let place = place.accepts_payload(|_: &Snowkite, payload: &DragPayload| payload.downcast_ref::<Carried>().is_some());
     let place = place.on_payload_hover(move |app: &mut Snowkite, hover: &PayloadHover, _: &mut Tx| carry_over(app, &hovered, hover));
     Some(place.on_payload_drop(move |app: &mut Snowkite, payload: &DragPayload, at, tx: &mut Tx| {
@@ -533,7 +592,7 @@ fn running_name(key: &str, words: &str, shown: bool, lit: bool, slanted: bool, t
 }
 
 /// The tabs of a section, and its name, which folds them.
-fn tray(app: &Snowkite, plan: &Plan, section: &Section, cx: &mut Cx<Snowkite>) -> Option<El> {
+fn tray(app: &Snowkite, plan: &Plan, section: &Section, line: &[String], pages: &[(String, String)], cx: &mut Cx<Snowkite>) -> Option<El> {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().focus.open_tabs;
@@ -541,7 +600,14 @@ fn tray(app: &Snowkite, plan: &Plan, section: &Section, cx: &mut Cx<Snowkite>) -
     if inside.is_empty() && !section.folded {
         return None;
     }
-    let mut tray = tray_ground().key(format!("tab-tray-{}", section.key)).shrink().min_w(plan.least(section) as f32);
+    let own = |tab: &String| pages.iter().any(|(page, _)| page == tab);
+    let led = |id: &str| {
+        let at = line.iter().position(|tab| tab == id).unwrap_or_default();
+        let first = line[..at].iter().rposition(|tab| !own(tab)).map_or(0, |last| last + 1);
+        among(&line[first..at], pages)
+    };
+    let of_pages: f64 = inside.iter().flat_map(|face| led(&face.id)).map(|(_, name)| strip::page_width(name)).sum();
+    let mut tray = tray_ground().key(format!("tab-tray-{}", section.key)).shrink().min_w((plan.least(section) + of_pages) as f32);
     if let Some(called) = &section.name {
         let away: Vec<&Face> = section.tabs.iter().filter(|tab| !plan.order.contains(&tab.id)).collect();
         let chevron = if section.folded { icons::chevron_right() } else { icons::chevron_down() };
@@ -578,10 +644,15 @@ fn tray(app: &Snowkite, plan: &Plan, section: &Section, cx: &mut Cx<Snowkite>) -
         .role("tablist")
         .label(section.name.clone().unwrap_or_else(|| words.label.to_owned()))
         .shrink_by(40_000.0)
-        .min_w(plan.least_tabs(section) as f32)
+        .min_w((plan.least_tabs(section) + of_pages) as f32)
         .gap(2.0)
         .items_center();
-    Some(tray.child(list.children(inside.into_iter().map(|face| tab(app, plan, face, cx)).collect::<Vec<_>>())))
+    let mut tabs = vec![];
+    for face in inside {
+        tabs.extend(led(&face.id).map(|(page, name)| strip::page_tab(app, page, name, cx)));
+        tabs.push(tab(app, plan, face, cx));
+    }
+    Some(tray.child(list.children(tabs)))
 }
 
 /// What a tab says to who does not see it: its name, its state, its computer, what is left in it.
@@ -601,23 +672,14 @@ fn tab(app: &Snowkite, plan: &Plan, face: &Face, cx: &mut Cx<Snowkite>) -> El {
     let words = &t().focus.open_tabs;
     let id = &face.id;
     let shown = plan.current.as_ref() == Some(id);
-    let laid = id.clone();
-    let mut ground = tab_ground(theme, shown)
+    let ground = tab_ground(theme, shown)
         .min_w(plan.needed(face) as f32)
         .max_w(plan::MAX_TAB as f32)
         // the one shown gives way last, and the names of the sections after every tab
-        .shrink_by(if shown { 1000.0 } else { 40_000.0 })
-        .on_layout_tx(move |app: &mut Snowkite, [left, _, width, _]: [f32; 4], tx: &mut Tx| {
-            app.tab_bar.places.borrow_mut().insert(laid.clone(), (left, left + width));
-            tx.live_only();
-        });
+        .shrink_by(if shown { 1000.0 } else { 40_000.0 });
     if let Some(named) = app.tab_bar.rename.as_ref().filter(|named| named.0 == *id) {
         return ground.key(format!("open-tab-{id}")).child(name_field(id, &named.1, theme));
     }
-    if app.tab_bar.carried.as_ref() == Some(id) {
-        ground = ground.opacity(0.35);
-    }
-
     let lit = app.tab_bar.lit.as_ref() == Some(id);
     let (parts, preview) = said(app, face, cx.unix_ms());
     let label: Vec<String> = parts.into_iter().chain(preview).collect();
@@ -629,7 +691,7 @@ fn tab(app: &Snowkite, plan: &Plan, face: &Face, cx: &mut Cx<Snowkite>) -> El {
         let pencil = icons::sized(icons::pencil(), sizes::ICON_XS).color(c.text_muted);
         body = body.child(el().key(format!("open-tab-{id}-draft")).ml(4.0).role("img").label(words.draft).child(pencil));
     }
-    let [pressed, twice, keys, start] = [(); 4].map(|()| id.clone());
+    let [pressed, twice, keys] = [(); 3].map(|()| id.clone());
     let button = headless::Button::new(body).label(label.join(", ")).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if tx.mods().cmd || tx.mods().ctrl {
             app.act(tx, |desk| desk.toggle_open(&pressed));
@@ -637,32 +699,23 @@ fn tab(app: &Snowkite, plan: &Plan, face: &Face, cx: &mut Cx<Snowkite>) -> El {
             press(app, &pressed, tx);
         }
     });
-    let button = button
-        .build()
-        .role("tab")
-        .a11y_selected(shown)
-        .shortcut_hint("Delete")
-        .on_double_press(move |app: &mut Snowkite, tx: &mut Tx| press_twice(app, &twice, tx))
-        .chain_on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
-            let closes = event.key == Key::Delete && event.mods == rune::Mods::default();
-            if closes {
-                close_one(app, &keys, tx);
-            }
-            closes
-        })
-        .drag_payload(Carried(id.clone()))
-        .on_payload_drag_start(move |app: &mut Snowkite, _, _: &mut Tx| app.tab_bar.carried = Some(start.clone()))
-        .on_payload_drag_end(|app: &mut Snowkite, _: PayloadDragOutcome, _: &mut Tx| (app.tab_bar.carried, app.tab_bar.over) = (None, None));
+    let button =
+        button.build().role("tab").a11y_selected(shown).shortcut_hint("Delete").on_double_press(move |app: &mut Snowkite, tx: &mut Tx| press_twice(app, &twice, tx)).chain_on_key(
+            move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
+                let closes = event.key == Key::Delete && event.mods == rune::Mods::default();
+                if closes {
+                    close_one(app, &keys, tx);
+                }
+                closes
+            },
+        );
 
     let wheel = id.clone();
-    let mut whole = ground
-        .child(button)
+    let whole = ground
+        .child(carriable(button, id))
         .child(cross(id, &face.name, shown || lit, theme))
         .on_middle_press(move |app: &mut Snowkite, tx: &mut Tx| close_tabs(app, std::slice::from_ref(&wheel), tx));
-    if let Some(over) = app.tab_bar.over.as_ref().filter(|over| over.tab.as_ref() == Some(id)) {
-        let line = drop_line(theme);
-        whole = whole.child(if over.after { line.pin(None, Some(3.0), Some(-2.0), None) } else { line.pin(Some(-2.0), Some(3.0), None, None) });
-    }
+    let whole = with_drop(app, whole, id);
     let pointed = id.clone();
     let whole = whole.on_hover_change(move |app: &mut Snowkite, on, _| app.tab_bar.light(&pointed, on));
     let menu = id.clone();

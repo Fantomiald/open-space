@@ -17,13 +17,22 @@ fn calm(app: &Snowkite, shown: &str) -> Vec<String> {
     group.iter().filter(|id| *id != shown && app.state.is_calm(id)).cloned().collect()
 }
 
-/// Moves a tab in its window, before the tab `before` (none: last).
-fn mover(id: &str, into: &str, before: Option<String>) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
-    let (id, into) = (id.to_owned(), into.to_owned());
+/// Moves a tab to the bar of `into`, before the tab `before` (none: last).
+fn mover(id: &str, into: Option<&str>, before: Option<String>) -> impl Fn(&mut Snowkite, &mut Tx) + 'static {
+    let (id, into) = (id.to_owned(), into.map(str::to_owned));
     move |app, tx| {
-        app.act(tx, |desk| desk.move_tab(&id, &into, before.as_deref()));
+        app.act(tx, |desk| desk.carry_tab(&id, into.as_deref(), before.as_deref()));
         focus_tab(app, Some(&id), tx);
     }
+}
+
+/// What moves a tab one place along its bar.
+pub(super) fn steps(app: &Snowkite, id: &str, bar: Option<&str>) -> Vec<Item> {
+    let words = &t().focus.open_tabs;
+    let (left, right) = app.state.tab_steps(id, bar);
+    let left = left.map(|before| Item::new(words.move_left).key("tab-left").icon(icons::back()).on_select(mover(id, bar, before)));
+    let right = right.map(|before| Item::new(words.move_right).key("tab-right").icon(icons::send()).on_select(mover(id, bar, before)));
+    left.into_iter().chain(right).collect()
 }
 
 pub fn of(app: &Snowkite, id: &str) -> MenuItems {
@@ -61,16 +70,7 @@ fn in_window(app: &Snowkite, id: &str, group: &[String]) -> Vec<Item> {
         let kept = own();
         items.push(Item::new(words.keep).key("tab-keep").icon(icons::check()).on_select(move |app: &mut Snowkite, tx| app.act(tx, |desk| desk.keep_tab(&kept))));
     }
-    let beside = app.state.tab_sections(group).into_iter().map(|section| section.ids).find(|ids| ids.iter().any(|tab| tab == id)).unwrap_or_default();
-    if let Some(at) = beside.iter().position(|tab| tab == id) {
-        if let Some(before) = at.checked_sub(1).and_then(|at| beside.get(at)) {
-            items.push(Item::new(words.move_left).key("tab-left").icon(icons::back()).on_select(mover(id, id, Some(before.clone()))));
-        }
-        if let Some(after) = beside.get(at + 1) {
-            let before = group.iter().skip_while(|tab| *tab != after).nth(1).cloned();
-            items.push(Item::new(words.move_right).key("tab-right").icon(icons::send()).on_select(mover(id, id, before)));
-        }
-    }
+    items.extend(steps(app, id, Some(id)));
     if group.len() > 1 {
         let apart = own();
         let mut item = Item::new(words.other_window).key("tab-window").icon(icons::columns()).on_select(move |app: &mut Snowkite, tx| {
@@ -84,7 +84,7 @@ fn in_window(app: &Snowkite, id: &str, group: &[String]) -> Vec<Item> {
     }
     let windows = app.state.desk.shown().iter().enumerate().filter(|(_, other)| !group.contains(other)).filter_map(|(at, other)| {
         let name = face(app, find(app, other)?, None).name;
-        Some(Item::new((words.window_of)((at + 1) as f64, &name)).key(format!("tab-to-{other}")).icon(icons::columns()).on_select(mover(id, other, None)))
+        Some(Item::new((words.window_of)((at + 1) as f64, &name)).key(format!("tab-to-{other}")).icon(icons::columns()).on_select(mover(id, Some(other), None)))
     });
     let windows: Vec<Item> = windows.collect();
     if !windows.is_empty() {

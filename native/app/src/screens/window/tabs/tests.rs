@@ -125,7 +125,11 @@ impl Desk {
 
     /// Carries a tab `by` its middle to this point, and lets it go there.
     fn carry(&mut self, id: &str, (x, y): (f32, f32)) {
-        let from = self.at(&tab(id));
+        self.carry_from(&tab(id), (x, y));
+    }
+
+    fn carry_from(&mut self, key: &str, (x, y): (f32, f32)) {
+        let from = self.at(key);
         self.rt.pointer_move(from.0, from.1);
         self.rt.pointer_down(from.0, from.1);
         self.rt.frame(1.0 / 60.0);
@@ -732,6 +736,36 @@ fn a_page_opens_a_tab_beside_the_sessions_and_closing_it_gives_them_back() {
     desk.press("page-tab-tools-close");
     assert_eq!(desk.rt.state.state.desk.ui().page_tabs, ["pipelines"]);
     assert!(!desk.rt.state.state.desk.ui().sessions_covered());
+}
+
+#[test]
+fn a_page_is_carried_among_the_sessions_and_a_session_past_it() {
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    desk.press("rail-pipelines");
+    desk.press("rail-tools");
+    let line = |desk: &Desk| desk.rt.state.state.tab_line(Some("s1")).join(" ");
+    let [x, y, _, h] = desk.rect("open-tab-s2");
+    desk.carry_from("page-tab-tools-name", (x + 4.0, y + h / 2.0));
+    assert_eq!(line(&desk), "s1 tools s2 pipelines");
+    assert!(desk.rect("open-tab-s1")[0] < desk.rect("page-tab-tools")[0] && desk.rect("page-tab-tools")[0] < desk.rect("open-tab-s2")[0]);
+    assert_eq!(desk.rt.state.state.desk.ui().page_shown().as_deref(), Some("tools"), "carried, the page shown stays");
+
+    let [x, y, w, h] = desk.rect("page-tab-pipelines");
+    desk.carry("s1", (x + w + 60.0, y + h / 2.0));
+    assert_eq!(line(&desk), "tools s2 pipelines s1");
+    desk.secondary("page-tab-tools");
+    desk.press("tab-right");
+    assert_eq!(line(&desk), "s2 tools pipelines s1");
+}
+
+#[test]
+fn without_sessions_the_pages_are_carried_too() {
+    let mut desk = Desk::twelve(WIDE);
+    desk.press("rail-pipelines");
+    desk.press("rail-tools");
+    let [x, y, _, h] = desk.rect("page-tab-pipelines");
+    desk.carry_from("page-tab-tools-name", (x + 4.0, y + h / 2.0));
+    assert_eq!(desk.rt.state.state.desk.ui().page_tabs, ["tools", "pipelines"]);
 }
 
 #[test]

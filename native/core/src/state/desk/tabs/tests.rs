@@ -279,6 +279,26 @@ fn a_tab_carried_to_the_other_window_is_shown_there() {
     assert_eq!(shown(&state), showing(&["a"], Some("a")));
 }
 
+/// a page is carried among the sessions, and stays there
+#[test]
+fn a_page_is_carried_among_the_sessions_and_stays_there() {
+    let mut state = window();
+    open(&mut state, &["a", "b", "c"]);
+    state.act(|desk| desk.show_page_tab("tools"));
+    state.act(|desk| desk.show_page_tab("mods"));
+    let line = |state: &State| state.tab_line(Some("a")).join(" ");
+    assert_eq!(line(&state), "a b c tools mods");
+    state.act(|desk| desk.carry_tab("mods", Some("a"), Some("b")));
+    assert_eq!(line(&state), "a mods b c tools");
+    state.act(|desk| desk.carry_tab("a", Some("a"), None));
+    assert_eq!(line(&state), "mods b c tools a");
+    assert_eq!(state.tab_steps("mods", Some("a")), (None, Some(Some("c".into()))));
+    state.act(|desk| desk.carry_tab("b", Some("a"), Some("mods")));
+    assert_eq!(line(&state), "b mods c tools a");
+    state.act(|desk| desk.close("c"));
+    assert_eq!(line(&state), "b mods tools a", "the session it was before is gone");
+}
+
 /// goes back to the view a session had
 #[test]
 fn a_tab_gone_back_to_has_the_view_it_had() {
