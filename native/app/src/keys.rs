@@ -467,7 +467,7 @@ fn zooms(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx, mac: bool) -> bool {
 /// The keys of the tabs in a browser: Command with w, t and the digits, by their place on the keyboard, and Control+Tab.
 fn tab_key(app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx, mac: bool) -> bool {
     let mods = event.mods;
-    if mods.alt || mods.logo || dialog(app) {
+    if mods.alt || (!mac && mods.logo) || dialog(app) {
         return false;
     }
     if event.key == Key::Tab {

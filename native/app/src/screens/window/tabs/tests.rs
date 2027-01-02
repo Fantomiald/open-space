@@ -758,9 +758,14 @@ fn without_the_buttons_of_the_system_the_rail_goes_up_beside_the_tabs() {
     assert!(list[1] >= strip[1] + strip[3], "the list stays under the tabs");
 }
 
+fn held() -> Mods {
+    let mac = cfg!(target_os = "macos");
+    Mods { cmd: true, logo: mac, ctrl: !mac, ..Mods::NONE }
+}
+
 impl Desk {
     fn command(&mut self, key: char, code: rune::PhysicalKeyCode) {
-        self.rt.key_with(KeyEvent { key: Key::Command(key), mods: Mods::CMD }, code, Some(key));
+        self.rt.key_with(KeyEvent { key: Key::Command(key), mods: held() }, code, Some(key));
         self.draw();
     }
 }
@@ -854,7 +859,7 @@ fn command_shift_t_opens_the_tabs_closed_again_the_last_one_first() {
     let last = desk.closed()[0].to_owned();
     desk.command('w', KeyW);
     let again = |desk: &mut Desk| {
-        desk.rt.key_with(KeyEvent { key: Key::Command('t'), mods: Mods::CMD | Mods::SHIFT }, KeyT, Some('T'));
+        desk.rt.key_with(KeyEvent { key: Key::Command('t'), mods: held() | Mods::SHIFT }, KeyT, Some('T'));
         desk.draw();
         desk.opened().map(str::to_owned)
     };
