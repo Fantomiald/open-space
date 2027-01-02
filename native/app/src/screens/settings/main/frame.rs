@@ -15,6 +15,7 @@ use snowkite_core::words::{server_on_windows, t};
 use super::look::{self, BLOCK_SIDE, NARROW, PHONE};
 use super::{Page, close, go_to, listed, logs, memory, rows, sections};
 use super::{banner, preview, style, wallpaper};
+use crate::desktop::wsl;
 use crate::kit::autosave::Status;
 use crate::kit::frames::{empty, page_head, page_title, side_head};
 use crate::kit::shown::{kbd, save_note};
@@ -477,6 +478,11 @@ fn section_body(page: &mut Page, section: SettingsSection, cx: &mut Cx<Snowkite>
 
 /// What is said of a group and done with it, where its one row would only say its title again.
 fn around(page: &Page, id: &str) -> look::Around {
+    if id == "places"
+        && let Some((note, change)) = wsl::setting(page.app)
+    {
+        return look::Around { note: Some(note), action: Some(change), ..look::Around::default() };
+    }
     let rows = &t().settings.prefs.rows;
     let (note, action) = match id {
         "theme" => (rows.window_style.hint, Some(style::tools(page))),

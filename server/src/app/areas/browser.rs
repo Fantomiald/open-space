@@ -316,12 +316,14 @@ mod tests {
         std::fs::write(PathBuf::from(&app.hub.home).join(".claude.json"), own.to_string()).unwrap();
     }
 
-    /// A program of the test: a script that can be run.
+    /// A script that can be run, written by another process: one this process still holds open for writing cannot be run
+    /// on Linux ("text file busy") while another test forks.
     fn program(file: &Path, script: &str) {
-        use std::os::unix::fs::PermissionsExt;
+        use std::io::Write;
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, script).unwrap();
-        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut writer = std::process::Command::new("/bin/sh").args(["-c", "cat > \"$0\" && chmod 755 \"$0\""]).arg(file).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        writer.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+        assert!(writer.wait().unwrap().success());
     }
 
     /// `node` of that version in the made-up home's nvm, with `npx` beside it or not: its folder.

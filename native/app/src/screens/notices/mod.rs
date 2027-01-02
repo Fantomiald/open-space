@@ -25,6 +25,7 @@ use snowkite_core::words::t;
 
 use crate::desktop::background::unsaved_words;
 use crate::desktop::update as updater;
+use crate::desktop::wsl;
 use crate::kit::over::{floats, surface};
 use crate::kit::shown::progress;
 use crate::kit::{self, Button, Dialog, Tone, icon_button};
@@ -822,13 +823,22 @@ fn joined(names: &[String]) -> String {
     if snowkite_core::words::language() == "fr" || first.len() == 1 { format!("{before} {conjunction} {last}") } else { format!("{before}, {conjunction} {last}") }
 }
 
+pub(crate) fn asks_restart(app: &Snowkite) -> bool {
+    app.notices.restart_warning
+}
+
+fn give_up_restart(app: &mut Snowkite, _: &mut Tx) {
+    app.notices.restart_warning = false;
+    wsl::forget(app);
+}
+
 fn restart(app: &mut Snowkite, tx: &mut Tx) {
     app.notices.restart_warning = false;
     updater::install(app, tx);
     app.notices.restarting = matches!(updater::status(app), Some(updater::Status::Ready(_)));
 }
 
-fn ask_restart(app: &mut Snowkite, tx: &mut Tx) {
+pub(crate) fn ask_restart(app: &mut Snowkite, tx: &mut Tx) {
     if busy_names(app).is_empty() && unsaved_files(app).is_empty() {
         restart(app, tx);
     } else {
@@ -858,7 +868,7 @@ fn restart_warning(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let unsaved = unsaved_words(snowkite_core::words::language(), &unsaved_files(app));
     let busy = (!names.is_empty()).then(|| (words.restart_busy)(names.len() as f64, &joined(&names)));
     let said = [unsaved, busy].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
-    let cancel = Button::new("update-warning-cancel", words.cancel).on_press(|app: &mut Snowkite, _: &mut Tx| app.notices.restart_warning = false).build(theme);
+    let cancel = Button::new("update-warning-cancel", words.cancel).on_press(give_up_restart).build(theme);
     let cancel = if loses { cancel.autofocus() } else { cancel };
     let anyway = Button::new("update-warning-anyway", words.restart_anyway).tone(Tone::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| restart(app, tx)).build(theme);
     let anyway = if loses { anyway } else { anyway.autofocus() };
@@ -866,7 +876,7 @@ fn restart_warning(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
         Dialog::new("update-warning", words.restart_question)
             .child(text(said).font(sizes::READING).color(theme.colors.text_muted).wrap_anywhere())
             .actions([cancel, anyway])
-            .on_close(|app: &mut Snowkite, _: &mut Tx| app.notices.restart_warning = false)
+            .on_close(give_up_restart)
             .build(theme, cx.window_size()),
     )
 }

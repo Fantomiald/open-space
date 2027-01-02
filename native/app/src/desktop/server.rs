@@ -32,8 +32,9 @@ use snowkite_core::rules::app_preferences::AppPreferences;
 use snowkite_core::rules::paths::expand_home_path;
 use snowkite_core::words;
 
-use crate::desktop::{awake, keys, notify, signature, update};
+use crate::desktop::{awake, keys, notify, signature, update, wsl};
 use crate::kit::{Button, Dialog, Tone};
+use crate::screens::notices;
 use crate::theme::{Theme, sizes as type_};
 use crate::{Place, Snowkite};
 
@@ -77,6 +78,7 @@ pub struct Connected {
     pub news: UnboundedReceiver<News>,
     /// none yet when the server is still starting: `Server::link` has it once it listens
     pub link: Option<Link>,
+    pub wsl: wsl::Wsl,
 }
 
 /// Connects to the server of `SNOWKITE_PAIR`; in the app, joins the one already on the port or starts one. It does not
@@ -88,18 +90,40 @@ pub fn connect() -> Result<Connected, String> {
         How::Pair => {
             let link = Link::pair()?;
             let (outbox, news) = link::start(link.clone());
-            Ok(Connected { server: Server::default(), outbox, news, link: Some(link) })
+            Ok(Connected { server: Server::default(), outbox, news, link: Some(link), wsl: wsl::Wsl::default() })
         }
         How::Run(plan) => {
+            let plan = match if wsl::follows_choice() { placed(*plan, wsl::chosen(), wsl::distributions) } else { Ok(*plan) } {
+                Ok(plan) => plan,
+                Err(distributions) => {
+                    let (give, link) = channel();
+                    let (outbox, news) = link::start_when(link);
+                    return Ok(Connected { server: Server::default(), outbox, news, link: None, wsl: wsl::Wsl::first(distributions, give) });
+                }
+            };
             if plan.wsl.is_some() {
                 words::server_is_in_wsl();
             }
-            let (watch, give) = Watch::start(*plan);
+            let (watch, give) = Watch::start(plan);
             let (outbox, news) = link::start_when(give);
             let watch = RUNNING.get_or_init(|| watch).clone();
-            Ok(Connected { server: Server { watch: Some(watch), ..Server::default() }, outbox, news, link: None })
+            Ok(Connected { server: Server { watch: Some(watch), ..Server::default() }, outbox, news, link: None, wsl: wsl::Wsl::default() })
         }
     }
+}
+
+/// The plan for the place chosen. Err: the distributions to choose from, for somebody who never had Snowkite on Windows.
+fn placed(plan: Plan, chosen: Option<Option<String>>, distributions: impl FnOnce() -> Vec<String>) -> Result<Plan, Vec<String>> {
+    match chosen {
+        Some(Some(distribution)) => Ok(in_wsl(plan, distribution.into())),
+        None if !plan.data.join("settings.json").exists() => Some(distributions()).filter(|found| !found.is_empty()).map_or(Ok(plan), Err),
+        _ => Ok(plan),
+    }
+}
+
+/// Whether this app joined or started a server, rather than being given one.
+pub fn runs_its_own() -> bool {
+    RUNNING.get().is_some()
 }
 
 /// Ends the server this app started and waits for it, as the app quits or before it is replaced. A server that was joined
@@ -119,6 +143,11 @@ impl Server {
         Self { watch: Some(watch), ..Self::default() }
     }
 
+    #[cfg(test)]
+    pub(crate) fn break_down(&self) {
+        self.watch.as_ref().unwrap().change(|said| said.broken = true);
+    }
+
     /// How many sessions work, as the server this app started says: none of one that was joined, which goes on.
     pub fn working(&self) -> u64 {
         self.watch.as_ref().map_or(0, |watch| watch.working())
@@ -127,6 +156,10 @@ impl Server {
     /// The user's settings, as the server writes them.
     pub fn settings_file(&self) -> Option<PathBuf> {
         self.watch.as_ref().map(|watch| watch.log.with_file_name("settings.json"))
+    }
+
+    pub fn wsl(&self) -> Option<String> {
+        self.watch.as_ref()?.said().wsl.clone()
     }
 
     /// A folder picked on this computer, as the server names it.
@@ -150,7 +183,7 @@ pub fn folder_there(typed: &str) -> String {
     RUNNING.get().and_then(|watch| watch.folder(typed)).unwrap_or_else(|| typed.to_owned())
 }
 
-fn cover(key: &'static str, title: &str, details: &str, theme: &Theme) -> El {
+pub(crate) fn cover(key: &'static str, title: &str, details: &str, theme: &Theme) -> El {
     let colors = &theme.colors;
     crate::keys::modal_drawn();
     col()
@@ -175,6 +208,10 @@ impl Place for Server {
         let french = words::language() == "fr";
         let theme = &app.look.theme;
         if app.server.broken {
+            // drawn after them, the cover would hide the question that holds the restart back
+            if app.background.is_asking() || notices::asks_restart(app) {
+                return None;
+            }
             let (title, details) = if french { ("Snowkite n’a pas pu démarrer", "Le détail est dans") } else { ("Snowkite could not start", "The details are in") };
             let details = match watch.said().stranger {
                 Some(port) if french => format!(
@@ -187,7 +224,10 @@ impl Place for Server {
                 ),
                 None => format!("{details} {}", watch.log.display()),
             };
-            return Some(cover("server-broken", title, &details, theme));
+            let leave = app.server.wsl().filter(|_| wsl::can_choose()).map(|_| {
+                Button::new("server-windows", wsl::in_windows()).tone(Tone::Primary).on_press(|app: &mut Snowkite, tx: &mut Tx| wsl::choose(app, None, tx)).build(theme).autofocus()
+            });
+            return Some(cover("server-broken", title, &details, theme).children(leave));
         }
         if app.server.installing {
             let (title, details) = if french {
@@ -282,9 +322,6 @@ const NO_KEYS: Cipher = Cipher { seal: |_| None, open: |_| None, storage: || Non
 
 /// Asks the server to stop: Windows has no SIGTERM.
 const SHUTDOWN: &str = r#"{"t":"shutdown"}"#;
-
-/// Names the WSL distribution the server runs in. Unset: on Windows itself.
-const WSL: &str = "SNOWKITE_WSL";
 
 /// Where docs/guide/server.md installs it: for a build that has no version.
 const SERVER_IN_WSL: &str = "~/snowkite/current/snowkite-server";
@@ -402,9 +439,8 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
         let program = std::path::absolute(entry).map_err(|why| why.to_string())?;
         return Ok(How::Run(Box::new(plan(program, data.join("keys-vault.json"), false))));
     }
-    if let Some(distribution) = var(WSL).filter(|_| cfg!(windows)) {
-        let system = var("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
-        return Ok(How::Run(Box::new(in_wsl(plan(system.join(r"System32\wsl.exe"), PathBuf::new(), false), distribution))));
+    if let Some(distribution) = var(wsl::VARIABLE).filter(|_| cfg!(windows)) {
+        return Ok(How::Run(Box::new(in_wsl(plan(PathBuf::new(), PathBuf::new(), false), distribution))));
     }
     let beside = if cfg!(target_os = "macos") { exe.ancestors().nth(2).map(|contents| contents.join("Resources")) } else { exe.parent().map(|folder| folder.join("resources")) };
     let Some(program) = beside.map(|resources| resources.join(SERVER)).filter(|program| program.is_file()) else { return Ok(How::Pair) };
@@ -422,7 +458,9 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
 /// The vault is a file of WSL; what seals it is the Windows account, as for a server of Windows.
 fn in_wsl(plan: Plan, distribution: OsString) -> Plan {
     let args = ["--cd", "~", "--exec", "/bin/bash", "-lc"].map(OsString::from);
+    let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
     Plan {
+        program: system.join(r"System32\wsl.exe"),
         wsl: Some(Wsl { distribution: distribution.to_string_lossy().into_owned(), version: option_env!("SNOWKITE_VERSION") }),
         cipher: Cipher { seal: keys::seal, open: keys::open, storage: keys::storage },
         args: ["-d".into(), distribution].into_iter().chain(args).collect(),
@@ -630,7 +668,7 @@ impl Watch {
                 self.note(&format!("the server {version} could not be downloaded in WSL: the one before runs until the next launch"));
             }
             if installed.is_none() && !self.stopping.load(Ordering::SeqCst) {
-                return Err(format!("the server {version} could not be installed in WSL: {WSL} must name a distribution of `wsl -l`, with curl and access to GitHub"));
+                return Err(format!("the server {version} could not be installed in WSL: {} must be a distribution of `wsl -l`, with curl and access to GitHub", wsl.distribution));
             }
         }
         let path = if plan.login_path { login_path() } else { None };
@@ -670,7 +708,7 @@ impl Watch {
             let status = status.map_or_else(|why| why.to_string(), |status| status.to_string());
             if started.elapsed() < plan.steady {
                 if plan.wsl.as_ref().is_some_and(|wsl| wsl.version.is_none()) {
-                    self.note(&format!("in WSL, {WSL} must name a distribution of `wsl -l`, with the server at {SERVER_IN_WSL}"));
+                    self.note(&format!("in WSL, the distribution must be one of `wsl -l`, with the server at {SERVER_IN_WSL}"));
                 }
                 return Err(format!("the server stopped as soon as it started ({status}): it is not started again"));
             }
@@ -719,7 +757,8 @@ impl Watch {
         let sealed = || read("secret.sealed").ok().and_then(|text| BASE64.decode(text).ok()).and_then(|bytes| (plan.cipher.open)(&bytes));
         let in_file = read("secret").map_err(unreadable).and_then(|secret| own(&secret));
         let links = match (in_file, sealed().and_then(|secret| own(&secret).ok())) {
-            (Err(why), None) => return Err(why),
+            // it may be the one of the other place, WSL or Windows, that is closing
+            (Err(why), None) => return if self.left(plan.port, plan.closing) { Ok(false) } else { Err(why) },
             (in_file, sealed) => in_file.ok().into_iter().chain(sealed).collect::<Vec<_>>(),
         };
         let until = Instant::now() + plan.closing;
@@ -1743,7 +1782,7 @@ mod tests {
         let folder = Folder::new("wsl-missing");
         let (watch, _give) = Watch::start(there(&folder, None));
         until("the word that it is broken", || watch.broken().then_some(()));
-        assert!(log_there(&folder).contains("SNOWKITE_WSL must name a distribution"), "{}", log_there(&folder));
+        assert!(log_there(&folder).contains("must be one of `wsl -l`"), "{}", log_there(&folder));
     }
 
     #[cfg(target_os = "linux")]
@@ -1863,10 +1902,41 @@ mod tests {
         assert_eq!(install(), None, "nothing to fall back on");
     }
 
+    #[test]
+    fn a_port_let_go_by_a_server_whose_secret_is_not_here_is_taken() {
+        let folder = Folder::new("wsl-left");
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let mut plan = plan(&folder);
+        plan.port = port;
+        plan.env.iter_mut().filter(|(name, _)| *name == "PORT").for_each(|(_, value)| *value = port.to_string().into());
+        let (watch, give) = Watch::start(plan);
+        until("the server that holds the port to be seen", || taken.accept().ok());
+        drop(taken);
+        let _window = Connection::to(give);
+        assert!(watch.pid().is_some() && !watch.broken());
+        watch.stop();
+    }
+
+    #[test]
+    fn the_place_is_asked_once_and_never_to_who_already_has_snowkite_on_windows() {
+        let folder = Folder::new("wsl-place");
+        let two = || vec!["Ubuntu".to_owned(), "Debian".to_owned()];
+        let place = |chosen: Option<Option<&str>>, found: Vec<String>| {
+            placed(plan(&folder), chosen.map(|one| one.map(str::to_owned)), || found).map(|plan| plan.wsl.map(|wsl| wsl.distribution))
+        };
+        assert_eq!(place(None, two()), Err(two()));
+        assert_eq!(place(None, vec![]), Ok(None), "no WSL here: nothing to ask");
+        assert_eq!(place(Some(Some("Debian")), two()), Ok(Some("Debian".to_owned())));
+        assert_eq!(place(Some(None), two()), Ok(None));
+        std::fs::write(folder.0.join("office/settings.json"), "{}").unwrap();
+        assert_eq!(place(None, two()), Ok(None), "sessions are on Windows already");
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_wsl_distribution_named_by_the_variable_runs_the_server() {
-        let given = |name: &str| (name == WSL).then(|| OsString::from("Ubuntu"));
+        let given = |name: &str| (name == wsl::VARIABLE).then(|| OsString::from("Ubuntu"));
         let Ok(How::Run(plan)) = how(given, Path::new(r"C:\nowhere\snowkite-rune.exe"), Path::new(r"C:\Users\ada")) else { panic!("run") };
         assert!(plan.wsl.as_ref().is_some_and(|wsl| wsl.distribution == "Ubuntu") && plan.program.ends_with(r"System32\wsl.exe"));
     }
