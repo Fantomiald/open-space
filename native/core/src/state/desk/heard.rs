@@ -481,6 +481,8 @@ impl Click<'_> {
         } else {
             self.show(id);
         }
+        // it comes up among the others there
+        self.open_swarm_panel(None);
     }
 
     fn session_changed(&mut self, id: &str, before: Option<Glance>) {

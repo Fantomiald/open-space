@@ -16,6 +16,7 @@ pub const KEY: &str = "tours";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TourPage {
+    Swarm,
     Automata,
     Pipelines,
     Tools,
@@ -24,11 +25,12 @@ pub enum TourPage {
 }
 
 impl TourPage {
-    pub const ALL: [Self; 5] = [Self::Automata, Self::Pipelines, Self::Tools, Self::Mods, Self::Dashboards];
+    pub const ALL: [Self; 6] = [Self::Swarm, Self::Automata, Self::Pipelines, Self::Tools, Self::Mods, Self::Dashboards];
 
     /// As the rail names it.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Swarm => "swarm",
             Self::Automata => "automata",
             Self::Pipelines => "pipelines",
             Self::Tools => "tools",
@@ -50,6 +52,7 @@ impl TourPage {
             };
         }
         match self {
+            Self::Swarm => said!(words.swarm),
             Self::Automata => said!(words.automata),
             Self::Pipelines => said!(words.pipelines),
             Self::Tools => said!(words.tools),
@@ -395,7 +398,7 @@ mod tests {
 
     #[test]
     fn each_tour_has_its_steps() {
-        assert_eq!(TourPage::ALL.map(|page| page.words().2.len()), [4, 5, 4, 4, 4]);
+        assert_eq!(TourPage::ALL.map(|page| page.words().2.len()), [4, 4, 5, 4, 4, 4]);
         assert!(TourPage::ALL.into_iter().all(|page| TourPage::named(page.as_str()) == Some(page)));
     }
 }

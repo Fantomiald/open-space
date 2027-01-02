@@ -10,17 +10,17 @@ export const showcase = {
     /** the button in the settings' About that opens it again */
     reopen: 'Voir les nouveautés',
     releases: {
-      '3.5': {
-        title: 'Dis ce que tu veux, c’est monté',
+      '3.6': {
+        title: 'Tous tes agents, en direct',
         items: {
-          describe: { title: 'Décris-le, un agent le construit', text: 'Un pipeline, un automate, un tableau de bord ou un agent: dis ce que tu veux en une phrase, il est monté pour toi. Ou pars d’un modèle prêt à lancer.' },
-          tours: { title: 'Une visite sur chaque page', text: 'Une courte visite en images montre à quoi servent les pipelines, les automates, les outils, les mods et les tableaux de bord. Le « ? » la rouvre.' },
-          runs: { title: 'Tes lancements en direct', text: 'Une page pour tous tes pipelines lancés: qui travaille, ce qui a échoué, et ton feu vert en un clic.' },
-          agents: { title: 'Ton agent par défaut, partout', text: 'Codex, Gemini ou un autre: les automates, les pipelines et les titres prennent l’agent que tu as choisi.' },
-          answers: { title: 'Réponds depuis la liste', text: 'Autorise, refuse ou choisis une réponse sans ouvrir la session.' },
+          swarm: { title: 'La page Swarm', text: 'Tes pipelines, tes sessions et leurs sous-agents travaillent sous tes yeux, autour du logo. Un clic ouvre la conversation, et tu réponds pendant que les autres continuent.' },
+          keys: { title: 'Les onglets au clavier', text: '⌘T pour une nouvelle demande, ⌘W pour fermer, ⌘⇧T pour rouvrir, ⌘1 à ⌘9 pour passer de l’un à l’autre. Ctrl à la place de ⌘ sous Windows et Linux.' },
+          rename: { title: 'Renomme un onglet', text: 'Un double clic sur l’onglet suffit. Un nom trop long défile jusqu’au bout sous la souris.' },
+          point: { title: 'Montre un élément du simulateur', text: 'Clique sur un bouton ou un texte de l’écran: ton agent sait duquel tu parles, comme dans le navigateur.' },
+          icons: { title: 'Des icônes plus claires', text: 'Celles du rail ont toutes le même poids, et chaque panneau latéral a la sienne.' },
         },
       },
     },
-    actions: { automata: 'Ouvrir les automates', mods: 'Voir mes mods', tools: 'Brancher mes outils', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', sessionTabs: 'Passer aux onglets', dashboards: 'Ouvrir les tableaux de bord', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un appareil', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions', notch: 'Ouvrir le réglage', memory: 'Ouvrir la mémoire' },
+    actions: { swarm: 'Ouvrir Swarm', automata: 'Ouvrir les automates', mods: 'Voir mes mods', tools: 'Brancher mes outils', settings: 'Ouvrir le réglage', liveSessions: 'Ouvrir le réglage', sessionTabs: 'Passer aux onglets', dashboards: 'Ouvrir les tableaux de bord', keys: 'Ouvrir les clés', accounts: 'Ouvrir les comptes', devices: 'Lier un appareil', shortcuts: 'Ouvrir les raccourcis', look: 'Choisir un thème', pipelines: 'Ouvrir les pipelines', connections: 'Ouvrir les connexions', notch: 'Ouvrir le réglage', memory: 'Ouvrir la mémoire' },
   },
 };

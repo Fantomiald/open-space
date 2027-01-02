@@ -17,7 +17,7 @@ import { MODIFIER } from '../lib/platform.ts';
 import { openTerminal } from '../state/terminals.ts';
 import { settingEntries } from '../state/settings-index.ts';
 import {
-  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, FileIcon, KeyboardIcon, McpIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, RailIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon, DashboardIcon } from './Icons.tsx';
+  CheckIcon, AutomatonIcon, BellIcon, BranchIcon, ChartIcon, CostIcon, EnterIcon, FileIcon, KeyboardIcon, ToolsIcon, ModsIcon, NotesIcon, PipelineIcon, PlusIcon, RailIcon, SearchIcon, SettingsIcon, SoundIcon, TerminalIcon, TidyIcon, WeekIcon, DashboardIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { runOwnCommand } from './ownCommands.ts';
 import { toggleRailPage, useRailPages } from './RailPages.tsx';
@@ -57,7 +57,7 @@ const ACTION_NEEDS: Partial<Record<ActionId, (scope: DeviceScope | null) => bool
 };
 
 const ACTION_ICONS: Record<ActionId, () => ReactNode> = {
-  newSession: PlusIcon, openFile: FileIcon, searchFiles: SearchIcon, tools: McpIcon, mods: ModsIcon, pipelines: PipelineIcon, dashboards: DashboardIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
+  newSession: PlusIcon, openFile: FileIcon, searchFiles: SearchIcon, tools: ToolsIcon, mods: ModsIcon, pipelines: PipelineIcon, dashboards: DashboardIcon, usage: ChartIcon, rewind: WeekIcon, settings: SettingsIcon, board: NotesIcon, tidyWindows: TidyIcon,
   recap: CheckIcon, automata: AutomatonIcon, newAutomaton: PlusIcon, shortcuts: KeyboardIcon, terminal: TerminalIcon, branches: BranchIcon, sound: () => <SoundIcon muted={false} />, notifications: () => <BellIcon muted={false} />,
 };
 

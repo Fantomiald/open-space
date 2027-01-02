@@ -159,6 +159,7 @@ pub struct Page {
 pub fn rail_pages(app: &Snowkite) -> Vec<Page> {
     let (store, words) = (&app.state.store, &t().common.header);
     let all = [
+        (RailPage::Swarm, t().swarm.title, true),
         (RailPage::Pipelines, words.teams_tab, true),
         (RailPage::Automata, words.automata_tab, true),
         (RailPage::Tools, words.tools, can(store, "addTool", None)),
@@ -224,8 +225,9 @@ pub fn page_icon(page: &RailPage) -> El {
     match page {
         RailPage::Pipelines => icons::pipeline(),
         RailPage::Automata => icons::automaton(),
-        RailPage::Tools => icons::mcp(),
+        RailPage::Tools => icons::tools(),
         RailPage::Mods => icons::mods(),
+        RailPage::Swarm => icons::swarm(),
         _ => icons::dashboard(),
     }
 }
@@ -241,6 +243,7 @@ fn open(app: &mut Snowkite, page: &RailPage, tx: &mut Tx) {
         RailPage::Automata => desk.open_automata(true, None, None, false),
         RailPage::Tools => desk.open_addons(Some(AddonsPage::Tools)),
         RailPage::Mods => desk.open_addons(Some(AddonsPage::Mods)),
+        RailPage::Swarm => desk.set_view(View::Swarm),
         _ => desk.set_view(View::Dashboards),
     });
 }
@@ -253,6 +256,7 @@ fn is_open(app: &Snowkite, page: &RailPage) -> bool {
         RailPage::Automata => ui.automata_open,
         RailPage::Tools => ui.addons == Some(AddonsPage::Tools),
         RailPage::Mods => ui.addons == Some(AddonsPage::Mods),
+        RailPage::Swarm => ui.view == View::Swarm,
         _ => ui.view == View::Dashboards,
     }
 }

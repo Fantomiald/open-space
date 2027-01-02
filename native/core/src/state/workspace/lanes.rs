@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use super::Change;
 use crate::protocol::{AccountsBrowser, BrowserState, Event, Logged, Message, PageElement, SubagentInfo};
 use crate::rules::machines::machine_of;
+use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::Effects;
 use crate::state::layout::pip::went_to_page;
 use crate::state::layout::{Point, Size};
@@ -176,8 +177,8 @@ impl Browsers {
         self.running.get(&browser_id(session, lane))
     }
 
-    pub fn take_pointed(&mut self) -> Option<Pointed> {
-        self.pointed.take()
+    pub fn take_pointed(&mut self, in_simulator: bool) -> Option<Pointed> {
+        self.pointed.take_if(|told| (told.lane == SIMULATOR_LANE) == in_simulator)
     }
 
     /// The lanes of a session's running browsers, its own first.

@@ -101,6 +101,7 @@ Every screen and dialog of the page (`src/command`), and what the window draws f
 | Rail mods | RailMods.tsx | screens/rail/mods.rs | same |
 | Rail shortcuts | RailShortcuts.tsx | screens/rail/shortcuts.rs | same |
 | Dashboards | Dashboards.tsx | screens/mods/dashboards/ | same ("Put here" is never shown by the page) |
+| Swarm | none | screens/swarm/ | the window alone has it: the page leaves it out of its rail |
 | Usage | UsagePanel.tsx, BarChart.tsx | screens/usage/ | same |
 | Notes board | BoardDialog.tsx | screens/board/{sheet,notes}.rs | same |
 | Home ("Today"), once the recap | RecapPage.tsx | screens/board/recap.rs | same |

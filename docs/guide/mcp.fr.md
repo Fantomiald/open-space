@@ -69,7 +69,7 @@ La clé est gardée dans `mcp-key` sous `OFFICE_DIR`.
 | `save_tag_rule` | Session, externe | Crée une règle ou en remplace une (`id`, une ligne du Statut de PR aussi): `when` (toutes doivent coller: `repo`, `text`, `pr`, `run`) et `actions` (`add`, `remove` un tag, `section`), `on`, `position`. Un nouveau tag rejoint tes tags. |
 | `delete_tag_rule` | Session, externe | Supprime une règle ou une ligne du Statut de PR. Les tags et sections posés restent. |
 | `move_tag_rule` | Session, externe | Déplace une règle (ou une ligne dans son groupe) à `position`: la règle la plus haute gagne la section. |
-| `set_status_rules` | Session, externe | Crée le groupe Statut de PR (ouverte vers main ou master: To MEP, vers staging: To staging, mergée: Done, aucune PR: In progress), ou le change: `on`, `repos`, `sections` (ranger aussi dans une section du même nom), `reset`, `delete`. |
+| `set_status_rules` | Session, externe | Crée le groupe Statut de PR (ouverte vers main ou master: To MEP, vers staging: To staging, en prod (son code est dans main ou master): Done, aucune PR: In progress), ou le change: `on`, `repos`, `sections` (ranger aussi dans une section du même nom), `reset`, `delete`. |
 | `rename_tag` | Session, externe | Renomme un tag partout: sessions, lancements de pipeline, tes tags habituels et les sections rangées par tag. |
 | `tune_session` | Session, externe | Change le `model`, l'`effort` ou le `permissionMode` d'une session. Depuis une session, seulement une qu'elle a lancée avec `create_session`, et le mode de permission ne fait que baisser. |
 | `duplicate_session` | Session, externe | Copie la conversation d'une session dans une nouvelle session. Depuis une session, seulement une qu'elle a lancée avec `create_session`. |

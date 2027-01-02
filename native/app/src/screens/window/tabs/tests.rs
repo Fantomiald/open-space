@@ -223,6 +223,64 @@ fn a_double_click_keeps_a_temporary_tab_and_does_not_enlarge_its_window() {
     assert_eq!(desk.rt.state.state.desk.ui().zoomed, None);
 }
 
+fn press_twice(desk: &mut Desk, id: &str) {
+    for _ in 0..2 {
+        let (x, y) = desk.at(&tab(id));
+        desk.rt.pointer_move(x, y);
+        desk.rt.pointer_down(x, y);
+        desk.rt.pointer_up(x, y);
+        desk.rt.frame(1.0 / 60.0);
+    }
+    desk.draw();
+}
+
+#[test]
+fn a_double_click_renames_a_tab_shown_or_not() {
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    for id in ["s2", "s1"] {
+        press_twice(&mut desk, id);
+        assert_eq!(desk.opened(), Some(id));
+        assert!(desk.focused(&format!("open-tab-{id}-rename")), "{id} is not being renamed");
+        desk.key(Key::Text(format!("Plan {id}")), Mods::NONE);
+        desk.sent();
+        desk.key(Key::Enter, Mods::NONE);
+        let sent = desk.sent();
+        let names: Vec<_> = sent.iter().filter(|message| message["t"] == "rename").map(|message| &message["name"]).collect();
+        assert_eq!(names, [&json!(format!("Plan {id}"))]);
+    }
+}
+
+#[test]
+fn a_double_click_on_a_temporary_tab_does_not_rename_it() {
+    let mut desk = Desk::open(WIDE, &["s1"]);
+    desk.press("s2");
+    press_twice(&mut desk, "s2");
+    assert!(desk.previews().is_empty() && !desk.there("open-tab-s2-rename"));
+}
+
+#[test]
+fn a_long_name_runs_to_its_end_under_the_pointer() {
+    let long = with(session(2), json!({ "title": "Refaire la page des réglages et tout ce qui va avec" }));
+    let mut desk = Desk::with(WIDE, &[session(1), long], &preferences(json!({})));
+    desk.tabs(&["s2", "s1"]);
+    let phase = |desk: &Desk| desk.rt.elements().into_iter().find(|element| element.key.as_deref() == Some("open-tab-s2-words-words")).expect("its name").loop_phase;
+    let wait = |desk: &mut Desk| {
+        for _ in 0..120 {
+            desk.rt.frame(1.0 / 60.0);
+        }
+    };
+    wait(&mut desk);
+    let still = phase(&desk);
+    wait(&mut desk);
+    assert_eq!(phase(&desk), still, "it rests");
+    let width = desk.rect("open-tab-s2")[2];
+    let (x, y) = desk.at(&tab("s2"));
+    desk.rt.pointer_move(x, y);
+    wait(&mut desk);
+    assert!(phase(&desk).is_some_and(|at| at > 0.0 && at < 1.0), "it runs");
+    assert_eq!(desk.rect("open-tab-s2")[2], width, "its tab keeps its width");
+}
+
 #[test]
 fn a_tab_closed_goes_on_and_opens_again_from_the_closed_ones() {
     let mut desk = Desk::open(WIDE, &["s1", "s2"]);
@@ -345,6 +403,28 @@ fn its_menu_moves_it_sets_it_apart_and_closes_the_others() {
     assert_eq!(desk.groups(), [vec!["s2", "s5"], vec!["s3", "s1"]]);
     act(&mut desk, "s2", "tab-close-others");
     assert_eq!(desk.groups(), [vec!["s2"], vec!["s3", "s1"]]);
+}
+
+#[test]
+fn closing_offers_this_tab_all_but_it_or_the_quiet_ones_and_a_lone_tab_just_closes() {
+    let words = &t().focus.open_tabs;
+    let closes = |desk: &mut Desk, id: &str| {
+        let mut found = vec![];
+        desk.rt.update(|app, _| {
+            for entry in super::menu::of(app, id).entries {
+                let crate::screens::menus::Entry::Item(item) = entry else { continue };
+                if item.key.as_deref().is_some_and(|key| key.starts_with("tab-close")) {
+                    found.push(item.label.to_string());
+                    found.extend(item.children.iter().flatten().map(|each| each.label.to_string()));
+                }
+            }
+        });
+        found
+    };
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    assert_eq!(closes(&mut desk, "s1"), [words.close_menu, words.close_this, words.close_others, words.close_calm]);
+    let mut desk = Desk::open(WIDE, &["s1"]);
+    assert_eq!(closes(&mut desk, "s1"), [words.close]);
 }
 
 #[test]
@@ -698,4 +778,130 @@ fn without_the_buttons_of_the_system_the_rail_goes_up_beside_the_tabs() {
     let inset = desk.there("title-bar");
     assert_eq!(rail[1], if inset { STRIP } else { 8.0 }, "{inset}");
     assert!(list[1] >= strip[1] + strip[3], "the list stays under the tabs");
+}
+
+fn held() -> Mods {
+    let mac = cfg!(target_os = "macos");
+    Mods { cmd: true, logo: mac, ctrl: !mac, ..Mods::NONE }
+}
+
+impl Desk {
+    fn command(&mut self, key: char, code: rune::PhysicalKeyCode) {
+        self.rt.key_with(KeyEvent { key: Key::Command(key), mods: held() }, code, Some(key));
+        self.draw();
+    }
+}
+
+#[test]
+fn command_and_a_digit_go_to_the_tab_at_that_place_on_any_keyboard() {
+    use rune::PhysicalKeyCode::{Digit1, Digit2, Digit3, Digit7, Digit9};
+    let mut desk = Desk::open(WIDE, &["s1", "s2", "s3", "s5"]);
+    for (key, code, shown) in [('&', Digit1, "s1"), ('é', Digit2, "s2"), ('3', Digit3, "s3"), ('ç', Digit9, "s5"), ('è', Digit7, "s5")] {
+        desk.command(key, code);
+        assert_eq!(desk.opened(), Some(shown), "{key}");
+    }
+}
+
+#[test]
+fn command_and_a_digit_go_to_the_pages_after_the_sessions() {
+    use rune::PhysicalKeyCode::{Digit1, Digit3, KeyW};
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    desk.rt.update(|app, tx| app.act(tx, |desk| desk.open_teams(true, None)));
+    desk.draw();
+    desk.command('&', Digit1);
+    assert!(!desk.rt.state.state.desk.ui().sessions_covered());
+    assert_eq!(desk.opened(), Some("s1"));
+    desk.command('"', Digit3);
+    assert!(desk.rt.state.state.desk.ui().teams_open);
+    desk.command('w', KeyW);
+    assert!(!desk.rt.state.state.desk.ui().teams_open && desk.rt.state.state.desk.ui().page_tabs.is_empty());
+    assert_eq!(desk.opened(), Some("s1"), "its tab stays");
+}
+
+#[test]
+fn command_w_closes_the_tab_shown_then_leaves_the_window_to_the_system() {
+    use rune::PhysicalKeyCode::KeyW;
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    desk.command('w', KeyW);
+    assert_eq!(desk.opened(), Some("s1"));
+    assert!(!desk.there("open-tab-s2"));
+    desk.command('w', KeyW);
+    assert_eq!(desk.opened(), None);
+    let mut taken = true;
+    desk.rt.update(|app, tx| taken = super::close_current(app, tx));
+    assert!(!taken, "the window closes, as before");
+}
+
+#[test]
+fn command_t_asks_for_a_session_while_typing_and_command_w_takes_it_back() {
+    use rune::PhysicalKeyCode::{KeyT, KeyW};
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    desk.rt.update(|_, tx| tx.focus_in("s-s2", "message", true));
+    desk.draw();
+    desk.command('t', KeyT);
+    assert!(desk.rt.state.state.desk.ui().launcher_open);
+    desk.command('w', KeyW);
+    assert!(!desk.rt.state.state.desk.ui().launcher_open);
+    assert_eq!(desk.opened(), Some("s2"));
+}
+
+#[test]
+fn the_digits_and_command_w_work_on_windows_side_by_side_too() {
+    use rune::PhysicalKeyCode::{Digit1, Digit2, KeyW};
+    let mut desk = Desk::with(WIDE, &[session(1), session(2)], &json!({ "sessionLayout": "windows" }));
+    desk.rt.update(|app, tx| {
+        app.show("s1", tx);
+        app.show_beside("s2", tx);
+    });
+    desk.draw();
+    let [left, right] = desk.rt.state.state.desk.shown() else { panic!("two windows") };
+    let (left, right) = (left.clone(), right.clone());
+    desk.command('&', Digit1);
+    assert_eq!(desk.opened(), Some(left.as_str()));
+    desk.command('é', Digit2);
+    assert_eq!(desk.opened(), Some(right.as_str()));
+    desk.command('w', KeyW);
+    assert_eq!(desk.opened(), Some(left.as_str()));
+}
+
+#[test]
+fn a_shortcut_of_the_user_comes_before_the_keys_of_the_tabs() {
+    use rune::PhysicalKeyCode::KeyT;
+    let mut desk = Desk::with(WIDE, &[session(1)], &preferences(json!({ "shortcuts": { "search": "Mod+t" } })));
+    desk.command('t', KeyT);
+    let ui = desk.rt.state.state.desk.ui();
+    assert!(ui.palette.is_some() && !ui.launcher_open);
+}
+
+#[test]
+fn command_shift_t_opens_the_tabs_closed_again_the_last_one_first() {
+    use rune::PhysicalKeyCode::{KeyT, KeyW};
+    let mut desk = Desk::open(WIDE, &["s1", "s2", "s3"]);
+    desk.command('w', KeyW);
+    let last = desk.closed()[0].to_owned();
+    desk.command('w', KeyW);
+    let again = |desk: &mut Desk| {
+        desk.rt.key_with(KeyEvent { key: Key::Command('t'), mods: held() | Mods::SHIFT }, KeyT, Some('T'));
+        desk.draw();
+        desk.opened().map(str::to_owned)
+    };
+    assert_eq!(again(&mut desk).as_deref(), Some("s2"));
+    assert_eq!(again(&mut desk), Some(last));
+    assert!(desk.closed().is_empty() && !desk.rt.state.state.desk.ui().launcher_open);
+}
+
+#[test]
+fn control_tab_goes_round_the_tabs_even_while_typing() {
+    let mut desk = Desk::open(WIDE, &["s1", "s2", "s3"]);
+    desk.rt.update(|_, tx| tx.focus_in("s-s3", "message", true));
+    desk.draw();
+    let mut turn = |mods: Mods| {
+        desk.rt.key(KeyEvent { key: Key::Tab, mods });
+        desk.draw();
+        desk.opened().map(str::to_owned)
+    };
+    assert_eq!(turn(Mods::CTRL).as_deref(), Some("s1"));
+    assert_eq!(turn(Mods::CTRL).as_deref(), Some("s2"));
+    assert_eq!(turn(Mods::CTRL | Mods::SHIFT).as_deref(), Some("s1"));
+    assert_eq!(turn(Mods::CTRL | Mods::SHIFT).as_deref(), Some("s3"));
 }

@@ -260,7 +260,7 @@ fn shown<'a>(app: &'a Snowkite, id: &str, window: Option<&str>) -> Option<Shown<
         split: app.room.width(id) >= ROOMY,
         width: app.room.width(id),
         detached,
-        several: !detached && app.state.desk.shown().len() > 1,
+        several: !detached && app.state.desk.ui().swarm_panel().is_none() && app.state.desk.shown().len() > 1,
         active: detached || app.state.desk.focused() == Some(from),
     })
 }

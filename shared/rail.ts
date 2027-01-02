@@ -1,5 +1,5 @@
 /** The pages of the rail that can be hidden. Sessions, the search and the settings always stay. */
-export const RAIL_PAGES = ['pipelines', 'automata', 'tools', 'mods', 'dashboards'] as const;
+export const RAIL_PAGES = ['swarm', 'pipelines', 'automata', 'tools', 'mods', 'dashboards'] as const;
 export type RailPage = (typeof RAIL_PAGES)[number];
 
 export const parseRailHidden = (raw: unknown): RailPage[] | null => (Array.isArray(raw) ? RAIL_PAGES.filter((page) => raw.includes(page)) : null);

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { t } from '../i18n/index.ts';
+import { previewOf } from '../state/files.ts';
+import { codeBlock, csvTable } from '../state/reading.ts';
 import { PROSE_ACTIONS } from './proseActions.ts';
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, DownloadIcon } from './Icons.tsx';
 import { Prose } from './Prose.tsx';
 
 /** What the viewer shows: a picture, a page, a video, or a text file (Markdown rendered, or as it is). */
-export type ViewedKind = 'image' | 'page' | 'pdf' | 'video' | 'markdown' | 'text';
+export type ViewedKind = 'image' | 'page' | 'pdf' | 'video' | 'markdown' | 'text' | 'code' | 'table';
 
 /** Something of the thread to show in large; `link`: where the original is, by default `src` itself. */
 export interface Viewed { src: string; alt: string; kind: ViewedKind; caption?: string; link?: { href: string; label: string; download?: string }; /** what it is shown with, itself included: the arrows go through them */ gallery?: Viewed[] }
@@ -101,11 +103,18 @@ function Shown({ viewed }: { viewed: Viewed }) {
     case 'page': return <iframe src={viewed.src} title={viewed.alt} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms" />;
     // Chromium's own PDF viewer, which a sandboxed frame would refuse
     case 'pdf': return <iframe src={viewed.src} title={viewed.alt} />;
-    // biome-ignore lint/a11y/useMediaCaption: a video Claude made has no captions to give
-    case 'video': return <video src={viewed.src} controls autoPlay playsInline />;
-    case 'markdown': case 'text': return <TextFile src={viewed.src} markdown={viewed.kind === 'markdown'} />;
+    case 'video': return <Film key={viewed.src} viewed={viewed} />;
+    case 'markdown': case 'text': case 'code': case 'table': return <TextFile src={viewed.src} name={viewed.alt} kind={viewed.kind} />;
     case 'image': return <ZoomableImage key={viewed.src} src={viewed.src} alt={viewed.alt} />;
   }
+}
+
+function Film({ viewed }: { viewed: Viewed }) {
+  const [playable, setPlayable] = useState(true);
+  const words = t.session.feed;
+  if (!playable) return <div className="cp-viewer__text"><p className="cp-muted">{previewOf(viewed.alt) === 'audio' ? words.files.unplayable : words.viewer.noVideo}</p></div>;
+  // biome-ignore lint/a11y/useMediaCaption: a video Claude made has no captions to give
+  return <video src={viewed.src} controls autoPlay playsInline onError={() => setPlayable(false)} />;
 }
 
 const MAX_SCALE = 8;
@@ -183,8 +192,8 @@ function zoomedView(current: ImageView, rect: DOMRect | undefined, pointerX: num
 
 type Read = { status: 'loading' } | { status: 'read'; text: string } | { status: 'failed' };
 
-/** A text file a session sent, fetched and shown in a sheet that scrolls; Markdown goes through Prose (escaped). */
-function TextFile({ src, markdown }: { src: string; markdown: boolean }) {
+/** A text file of a conversation, fetched and shown in a sheet that scrolls; Markdown, a code and a table go through Prose (escaped). */
+function TextFile({ src, name, kind }: { src: string; name: string; kind: 'markdown' | 'text' | 'code' | 'table' }) {
   const [read, setRead] = useState<Read>({ status: 'loading' });
   useEffect(() => {
     let current = true;
@@ -195,7 +204,9 @@ function TextFile({ src, markdown }: { src: string; markdown: boolean }) {
   }, [src]);
   const words = t.session.feed.viewer;
   if (read.status !== 'read') return <div className="cp-viewer__text"><p className="cp-muted">{read.status === 'loading' ? words.loading : words.unreadable}</p></div>;
-  return markdown
-    ? <div className="cp-viewer__text" {...PROSE_ACTIONS}><Prose className="cp-viewer__prose" text={read.text} /></div>
+  // too long to be drawn: as it is written
+  const drawn = kind === 'markdown' ? read.text : kind === 'code' ? codeBlock(name, read.text) : kind === 'table' ? csvTable(read.text) : null;
+  return drawn !== null
+    ? <div className="cp-viewer__text" {...PROSE_ACTIONS}><Prose className="cp-viewer__prose" text={drawn} /></div>
     : <pre className="cp-viewer__text" data-plain="true">{read.text}</pre>;
 }

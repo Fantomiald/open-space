@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { CheckStatus, ResultCheck, ResultInfo, SentFile } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
+import { pageCopy } from '../state/feed.ts';
 import { fileUrl } from '../state/machines.ts';
 import { AlertIcon, CheckIcon, ChevronDownIcon, FailedIcon, ImageIcon, MaximizeIcon, PendingIcon, PlayIcon, TerminalIcon } from './Icons.tsx';
 import type { Viewed } from './Viewer.tsx';
@@ -12,12 +13,15 @@ const CHECK_ICONS: Record<CheckStatus, () => ReactNode> = { passed: CheckIcon, f
 export const isVisual = (file: SentFile) => !!file.stored && (file.image || !!file.video || !!file.page);
 
 function viewedOf(sessionId: string, file: SentFile, label: string): Viewed {
-  const src = fileUrl(sessionId, `/attachments/${file.stored}`), download = `${src}?name=${encodeURIComponent(file.title)}`;
+  const stored = fileUrl(sessionId, `/attachments/${file.stored}`), download = `${stored}?name=${encodeURIComponent(file.title)}`;
   const link = { href: download, label: t.session.feed.files.download, download: file.title };
+  const src = (file.page && pageCopy({ bundle: file.bundle ?? null, stored: file.stored }, sessionId)) || stored;
   return { src, alt: file.title, caption: label, kind: file.page ? 'page' : file.video ? 'video' : 'image', ...(file.image ? {} : { link }) };
 }
 
 export function ResultStrip({ files, labels, sessionId, onView }: { files: readonly SentFile[]; labels: readonly string[]; sessionId: string; onView: OnView }) {
+  // their proportions, known as they load: two side by side are of one height
+  const [ratios, setRatios] = useState<Record<number, number>>({});
   const labelOf = (index: number) => labels[index] || files[index].title;
   const shown = files.flatMap((file, index) => (isVisual(file) ? [{ file, label: labelOf(index) }] : []));
   const gallery = shown.map(({ file, label }) => viewedOf(sessionId, file, label));
@@ -26,10 +30,10 @@ export function ResultStrip({ files, labels, sessionId, onView }: { files: reado
       {files.map((file, index) => {
         const at = shown.findIndex((each) => each.file === file);
         return (
-          <li key={`${labelOf(index)}:${file.stored ?? file.title}`} className="cp-result__item">
+          <li key={`${labelOf(index)}:${file.stored ?? file.title}`} className="cp-result__item" style={ratios[at] ? { '--ratio': ratios[at] } as CSSProperties : undefined}>
             {at < 0 ? <span className="cp-result__lost">{t.session.feed.files.missing}</span> : (
               <button type="button" className="cp-result__open" aria-label={t.session.feed.artifact.open(labelOf(index))} onClick={() => onView({ ...gallery[at], gallery })}>
-                <Thumb viewed={gallery[at]} />
+                <Thumb viewed={gallery[at]} onRatio={(ratio) => setRatios((known) => ({ ...known, [at]: ratio }))} />
               </button>
             )}
             <span className="cp-result__label" title={labelOf(index)}>{labelOf(index)}</span>
@@ -40,10 +44,11 @@ export function ResultStrip({ files, labels, sessionId, onView }: { files: reado
   );
 }
 
-function Thumb({ viewed }: { viewed: Viewed }) {
+function Thumb({ viewed, onRatio }: { viewed: Viewed; onRatio: (ratio: number) => void }) {
+  const measure = (width: number, height: number) => { if (width && height) onRatio(width / height); };
   if (viewed.kind === 'page') return <span className="cp-result__page"><iframe src={viewed.src} title={viewed.caption} sandbox="allow-scripts" loading="lazy" tabIndex={-1} /></span>;
-  if (viewed.kind === 'video') return <><video src={`${viewed.src}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} /><span className="cp-video__play" aria-hidden="true"><PlayIcon /></span></>;
-  return <img src={viewed.src} alt="" loading="lazy" />;
+  if (viewed.kind === 'video') return <><video src={`${viewed.src}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} onLoadedMetadata={({ currentTarget: film }) => measure(film.videoWidth, film.videoHeight)} /><span className="cp-video__play" aria-hidden="true"><PlayIcon /></span></>;
+  return <img src={viewed.src} alt="" loading="lazy" onLoad={({ currentTarget: image }) => measure(image.naturalWidth, image.naturalHeight)} />;
 }
 
 function Check({ check }: { check: ResultCheck }) {

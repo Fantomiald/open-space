@@ -98,6 +98,11 @@ fn github() -> (Rc<World>, Rc<Runner>) {
         if command == "git" && args.join(" ") == "remote get-url origin" {
             return if cwd == Some(Path::new("/work/app")) { said("git@github.com:acme/app.git\n") } else { failed(2, "error: No such remote") };
         }
+        if command == "gh" && first == "api" {
+            let status = seen.pr.borrow()["compared"].clone();
+            let there = args.iter().any(|arg| arg == "repos/acme/app/compare/c0ffee...master?per_page=1");
+            return if there { said(json!({ "status": status }).to_string()) } else { failed(1, "gh: Not Found (HTTP 404)") };
+        }
         if command == "gh" && first == "pr" && args.get(2).is_some_and(|number| number == "12") && args.iter().any(|arg| arg.eq_ignore_ascii_case("acme/app")) {
             return if seen.down.get() { failed(1, "error connecting to api.github.com") } else { said(seen.pr.borrow().to_string()) };
         }
@@ -117,6 +122,8 @@ struct Harness {
     /// a pilot drives the pull request alone, and how often it was asked to
     driven: Cell<bool>,
     drives: Cell<u32>,
+    /// a rule waits for the merged ones to be in production
+    shipping: Cell<bool>,
 }
 
 impl PullRequestsDeps for Harness {
@@ -150,6 +157,10 @@ impl PullRequestsDeps for Harness {
     fn drive<'a>(&'a self, _session_id: &'a str, _url: &'a str) -> LocalBoxFuture<'a, Result<(), String>> {
         self.drives.set(self.drives.get() + 1);
         Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn follows_shipped(&self) -> bool {
+        self.shipping.get()
     }
 
     fn shows(&self) -> bool {
@@ -186,6 +197,7 @@ fn harness(runner: &Rc<Runner>) -> (Rc<Harness>, Rc<PullRequests>) {
         shown: RefCell::default(),
         driven: Cell::default(),
         drives: Cell::default(),
+        shipping: Cell::default(),
     });
     let forges = Rc::new(Forges::new(runner.clone()));
     let pull_requests = Rc::new(PullRequests::new(forges, harness.clone()));
@@ -207,6 +219,36 @@ fn link(state: &str, checks: &str, review: &str) -> PullRequestLink {
         "state": state, "checks": checks, "review": review, "watched": true, "checkedAt": 0,
     }))
     .unwrap()
+}
+
+/// follows one merged elsewhere until main or master has it, and only when a rule waits for it
+#[tokio::test]
+async fn follows_a_merged_one_to_production() {
+    local(async {
+        let (world, runner) = github();
+        let (harness, pull_requests) = harness(&runner);
+        for (key, value) in [("state", json!("MERGED")), ("baseRefName", json!("dev")), ("mergeCommit", json!({ "oid": "c0ffee" })), ("compared", json!("diverged"))] {
+            world.set(key, value);
+        }
+        pull_requests.link("s1", url(PR_URL), false).await.unwrap();
+        let compared = || runner.calls.borrow().iter().filter(|call| call.starts_with("gh api")).count();
+        harness.pass(SHIPPED_EVERY_MS);
+        pull_requests.poll().await;
+        assert_eq!(compared(), 0, "no rule waits for it");
+        harness.shipping.set(true);
+        pull_requests.poll().await;
+        assert_eq!((harness.links()[0].shipped, compared()), (None, 2), "main is not there, master does not have it");
+        pull_requests.poll().await;
+        assert_eq!(compared(), 2, "not at every poll");
+        world.set("compared", json!("ahead"));
+        harness.pass(SHIPPED_EVERY_MS);
+        pull_requests.poll().await;
+        assert_eq!((harness.links()[0].shipped, compared()), (Some(true), 4));
+        harness.pass(SHIPPED_EVERY_MS);
+        pull_requests.poll().await;
+        assert_eq!(compared(), 4, "it is there for good");
+    })
+    .await;
 }
 
 /// tells the checks once they finish, a new review, and a merge or a close alone

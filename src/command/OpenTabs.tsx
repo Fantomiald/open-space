@@ -17,10 +17,11 @@ import { ContextMenu, moveInMenu, useContextMenu } from './ContextMenu.tsx';
 import { BackIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, ColumnsIcon, HistoryIcon, PencilIcon, PlusIcon, SendIcon } from './Icons.tsx';
 import { MachineBadge, machineText } from './MachineBadge.tsx';
 import { MenuItems, type MenuItem } from './MenuItems.tsx';
+import { ScrollingName } from './ScrollingName.tsx';
 import { StatusMark } from './SessionFace.tsx';
 import { SessionMenuItems, useLeaving } from './SessionMenu.tsx';
 import { Submenu } from './Submenu.tsx';
-import { PageTabs, TabName, usePageTabs } from './TabStrip.tsx';
+import { PageTabs, usePageTabs } from './TabStrip.tsx';
 import { runLabel } from './TeamSalon.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
@@ -247,6 +248,10 @@ export function OpenTabs({ sessionId, adding = false, onTop = false }: { session
     renameNext = id;
     openTab(id, true);
   };
+  const pressTwice = (tab: Tab, event: MouseEvent) => {
+    if (tab.preview) keepTab(tab.id);
+    else if (!tab.session.team && !event.metaKey && !event.ctrlKey) renameTab(tab.id);
+  };
   const closeFromKeyboard = (id: string) => {
     const next = neighbour(order, id);
     closeTabs([id]);
@@ -301,19 +306,16 @@ export function OpenTabs({ sessionId, adding = false, onTop = false }: { session
       ...(at > 0 ? [{ label: words.moveLeft, icon: <BackIcon />, run: () => { moveTab(id, sessionId, beside[at - 1]); focusTab(id); } }] : []),
       ...(at < beside.length - 1 ? [{ label: words.moveRight, icon: <SendIcon />, run: () => { moveTab(id, sessionId, group[group.indexOf(beside[at + 1]) + 1] ?? null); focusTab(id); } }] : []),
       ...(group.length > 1 ? [{ label: words.otherWindow, icon: <ColumnsIcon />, ...(hasWindowRoom(useSessions.getState(), id) ? {} : { disabled: true, title: words.noWindowRoom }), run: () => { toggleOpen(id); focusTab(id); } }] : []),
-      { label: words.close, icon: <CloseIcon />, run: () => closeFromKeyboard(id) },
     ];
   };
   const windowsFor = (id: string): MenuItem[] => openIds.flatMap((other, at) => (group.includes(other) || !sessions[other] ? [] : [{
     label: words.windowOf(at + 1, faceOf(other).name), icon: <ColumnsIcon />, run: () => { moveTab(id, other, null); focusTab(id); },
   }]));
-  const othersOf = (id: string): MenuItem[] => {
-    const quiet = calm.filter((other) => other !== id);
-    return [
-      ...(group.length > 1 ? [{ label: words.closeOthers, icon: <CloseIcon />, run: () => closeTabs(group.filter((other) => other !== id)) }] : []),
-      ...(quiet.length ? [{ label: words.closeCalm, icon: <CloseIcon />, run: () => closeTabs(quiet) }] : []),
-    ];
-  };
+  const closesOf = (id: string): MenuItem[] => (group.length === 1 ? [{ label: words.close, icon: <CloseIcon />, run: () => closeFromKeyboard(id) }] : [
+    { label: words.closeThis, run: () => closeFromKeyboard(id) },
+    { label: words.closeOthers, run: () => closeTabs(group.filter((other) => other !== id)) },
+    ...(calm.length ? [{ label: words.closeCalm, run: () => closeTabs(calm) }] : []),
+  ]);
 
   const nameField = (tab: Tab) => (
     <input
@@ -343,11 +345,11 @@ export function OpenTabs({ sessionId, adding = false, onTop = false }: { session
       >
         {renaming === tab.id ? nameField(tab) : <button
           type="button" role="tab" className="cp-open-tab__name" aria-selected={shown} aria-keyshortcuts="Delete" tabIndex={shown || (adding && tab.id === order[0]) ? 0 : -1}
-          onClick={(event) => { if (event.metaKey || event.ctrlKey) toggleOpen(tab.id); else openHidden(tab.id, event); }} onDoubleClick={(event) => { event.stopPropagation(); keepTab(tab.id); }}
+          onClick={(event) => { if (event.metaKey || event.ctrlKey) toggleOpen(tab.id); else if (!shown || event.detail < 2) openHidden(tab.id, event); }} onDoubleClick={(event) => { event.stopPropagation(); pressTwice(tab, event); }}
           onKeyDown={(event) => { menuKey(event); onKeyDown(tab.id)(event); }}
         >
           {tab.status && <span className="cp-open-tabs__mark"><StatusMark status={tab.status} label={tab.state} /></span>}
-          <TabName>{tab.name}</TabName>
+          <ScrollingName className="cp-open-tab__text">{tab.name}</ScrollingName>
           {tab.machine && <span className="cp-sr-only">{tab.machine}</span>}
           {tab.preview && <span className="cp-sr-only">{words.preview}</span>}
           {tab.draft && <span className="cp-open-tab__draft" role="img" aria-label={words.draft}><PencilIcon /></span>}
@@ -390,8 +392,6 @@ export function OpenTabs({ sessionId, adding = false, onTop = false }: { session
                   {section.tabs.map((tab) => <SessionRow key={tab.id} {...tab} onOpen={(event) => { close(); openHidden(tab.id, event); }} onMenu={(event) => { openAt(tab.id, event); close(); }} />)}
                 </Fragment>
               ))}
-              {calm.length > 0 && <hr className="cp-detail__separator" />}
-              {calm.length > 0 && <MenuItems close={close} items={[{ label: words.closeAllCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }]} />}
             </>
           )}
         </BarMenu>
@@ -412,7 +412,7 @@ export function OpenTabs({ sessionId, adding = false, onTop = false }: { session
         <ContextMenu key={menu.id} menu={menu} label={faceOf(menu.target).name} onClose={closeMenu}>
           <MenuItems items={tabItems(menu.target)} close={closeMenu} />
           {group.includes(menu.target) && windowsFor(menu.target).length > 0 && <Submenu icon={<ColumnsIcon />} label={words.moveTo}><MenuItems items={windowsFor(menu.target)} close={closeMenu} /></Submenu>}
-          {group.includes(menu.target) && othersOf(menu.target).length > 0 && <Submenu icon={<CloseIcon />} label={words.closeMore}><MenuItems items={othersOf(menu.target)} close={closeMenu} /></Submenu>}
+          {group.includes(menu.target) && (group.length > 1 ? <Submenu icon={<CloseIcon />} label={words.closeMenu}><MenuItems items={closesOf(menu.target)} close={closeMenu} /></Submenu> : <MenuItems items={closesOf(menu.target)} close={closeMenu} />)}
           <hr className="cp-list__menu-line" />
           <SessionMenuItems
             inList session={sessions[menu.target]} close={closeMenu} onRename={sessions[menu.target].team ? undefined : () => renameTab(menu.target)}

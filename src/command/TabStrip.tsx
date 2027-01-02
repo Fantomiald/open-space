@@ -1,15 +1,16 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import type { RailPage } from '../../shared/rail.ts';
+import type { ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { modOfTab, pageTabOf } from '../state/page-tabs.ts';
+import type { PageHere } from '../state/rail.ts';
 import { selectSessionsCovered, tabsOnTop, useSessions } from '../state/sessions.ts';
 import { ContextMenu, useContextMenu } from './ContextMenu.tsx';
-import { AutomatonIcon, CloseIcon, DashboardIcon, McpIcon, ModsIcon, PipelineIcon, SessionsIcon } from './Icons.tsx';
+import { AutomatonIcon, CloseIcon, DashboardIcon, ToolsIcon, ModsIcon, PipelineIcon, SessionsIcon } from './Icons.tsx';
 import { MenuItems } from './MenuItems.tsx';
 import { ModMark } from './ModLogo.tsx';
 import { OpenTabs, useTabbed } from './OpenTabs.tsx';
+import { ScrollingName } from './ScrollingName.tsx';
 
-const ICONS: Record<RailPage, ReactNode> = { pipelines: <PipelineIcon />, automata: <AutomatonIcon />, tools: <McpIcon />, mods: <ModsIcon />, dashboards: <DashboardIcon /> };
+const ICONS: Record<PageHere, ReactNode> = { pipelines: <PipelineIcon />, automata: <AutomatonIcon />, tools: <ToolsIcon />, mods: <ModsIcon />, dashboards: <DashboardIcon /> };
 
 /** Whether the tabs of the sessions are at the top of the page; side by side, each window has the bar of its own. */
 export function useTabsOnTop(): boolean {
@@ -17,31 +18,15 @@ export function useTabsOnTop(): boolean {
   return useTabbed() && on;
 }
 
-/** The name of a tab: too long for its room, it fades at its end. */
-export function TabName({ children }: { children: string }) {
-  const name = useRef<HTMLSpanElement>(null);
-  const [cut, setCut] = useState(false);
-  useLayoutEffect(() => {
-    const element = name.current;
-    if (!element) return;
-    const measure = () => setCut(element.scrollWidth > element.clientWidth + 1);
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    measure();
-    return () => observer.disconnect();
-  }, [children]);
-  return <span ref={name} className="cp-open-tab__text" data-cut={cut || undefined}>{children}</span>;
-}
-
 /** The pages opened from the rail that are still there, with their names. */
 export function usePageTabs(): { tab: string; name: string; mark: ReactNode }[] {
   const tabs = useSessions((s) => s.pageTabs);
   const mods = useSessions((s) => s.mods);
   const words = t.common.header;
-  const names: Record<RailPage, string> = { pipelines: words.teamsTab, automata: words.automataTab, tools: words.tools, mods: words.mods, dashboards: words.dashboards };
+  const names: Record<PageHere, string> = { pipelines: words.teamsTab, automata: words.automataTab, tools: words.tools, mods: words.mods, dashboards: words.dashboards };
   return tabs.flatMap((tab) => {
     const id = modOfTab(tab);
-    if (id === null) return [{ tab, name: names[tab as RailPage], mark: ICONS[tab as RailPage] }];
+    if (id === null) return [{ tab, name: names[tab as PageHere], mark: ICONS[tab as PageHere] }];
     const mod = mods?.find((each) => each.id === id);
     return mod ? [{ tab, name: mod.name, mark: <ModMark mod={mod} /> }] : [];
   });
@@ -60,7 +45,7 @@ export function PageTabs() {
       {pages.map(({ tab, name, mark }) => (
         <div key={tab} className="cp-open-tab" data-page={tab} data-shown={tab === shown || undefined} {...triggers(tab)} onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closePageTab(tab); } }}>
           <button type="button" role="tab" className="cp-open-tab__name" aria-selected={tab === shown} aria-keyshortcuts="Delete" onClick={() => showPageTab(tab)} onKeyDown={(event) => { if (event.key === 'Delete') { event.preventDefault(); closePageTab(tab); } }}>
-            {mark}<TabName>{name}</TabName>
+            {mark}<ScrollingName className="cp-open-tab__text">{name}</ScrollingName>
           </button>
           <button type="button" className="cp-open-tab__close" tabIndex={-1} aria-label={words.closeOne(name)} title={words.close} onClick={() => closePageTab(tab)}><CloseIcon /></button>
         </div>
@@ -96,7 +81,7 @@ export function TabStrip() {
           {windows > 0 && (
             <div className="cp-open-tab" data-shown={!covered || undefined} data-whole="true">
               <button type="button" role="tab" className="cp-open-tab__name" aria-selected={!covered} onClick={() => useSessions.getState().showSessions()}>
-                <SessionsIcon /><TabName>{t.common.header.sessionsTab}</TabName>{windows > 1 && <small>{windows}</small>}
+                <SessionsIcon /><ScrollingName className="cp-open-tab__text">{t.common.header.sessionsTab}</ScrollingName>{windows > 1 && <small>{windows}</small>}
               </button>
             </div>
           )}

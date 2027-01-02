@@ -9,7 +9,7 @@ import { matchingNotes } from '../state/memory.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AgentBadge } from './AgentBadge.tsx';
 import { Group, GroupAction } from './Group.tsx';
-import { ClaudeIcon, NotesIcon, PencilIcon } from './Icons.tsx';
+import { ClaudeIcon, MemoryIcon, PencilIcon } from './Icons.tsx';
 import { EmptyCard } from './PrefsRow.tsx';
 import { Prose } from './Prose.tsx';
 import { SearchField } from './SearchField.tsx';
@@ -28,7 +28,7 @@ export function MemoryPanel() {
 
   // asked again on a reconnection: `send` changes
   useEffect(() => { send({ t: 'memory' }); }, [send]);
-  if (!project) return <Group title={words.title} holds="plain"><EmptyCard icon={<NotesIcon />} title={words.emptyTitle} text={words.empty} /></Group>;
+  if (!project) return <Group title={words.title} holds="plain"><EmptyCard icon={<MemoryIcon />} title={words.emptyTitle} text={words.empty} /></Group>;
   const shown = all || query ? found : found.slice(0, SHOWN);
   return (
     <Group title={words.title} count={notes.length} holds="plain">

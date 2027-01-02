@@ -195,6 +195,7 @@ fn every_scene_is_drawn_at_every_width() {
                     super::TourPage::Tools => desk.open_addons(Some(AddonsPage::Tools)),
                     super::TourPage::Mods => desk.open_addons(Some(AddonsPage::Mods)),
                     super::TourPage::Dashboards => desk.set_view(snowkite_core::state::desk::View::Dashboards),
+                    super::TourPage::Swarm => desk.set_view(snowkite_core::state::desk::View::Swarm),
                 });
             });
             desk.frames(4);

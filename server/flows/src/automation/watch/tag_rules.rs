@@ -9,7 +9,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use shared::lists::list_sections::{add_section, place_run, place_session, run_key};
 use shared::lists::tag_rules::{rule_outcome, run_state_of};
 use shared::lists::tags::fold_tag;
-use shared::types::{BranchName, ListSections, RulePullRequest, RuleSubject, SessionInfo, SessionState, TagRules, TeamRun};
+use shared::types::{BranchName, ListSections, RuleCondition, RulePrState, RulePullRequest, RuleSubject, SessionInfo, SessionState, TagRule, TagRules, TeamRun};
 use tokio::task::spawn_local;
 
 pub trait TagRuleDeps {
@@ -31,10 +31,9 @@ pub trait TagRuleDeps {
 }
 
 fn subject_of(info: &SessionInfo) -> RuleSubject {
-    let requests = info
-        .pull_requests
-        .as_ref()
-        .map(|links| links.iter().map(|link| RulePullRequest { state: link.state.clone(), review: link.review.clone(), base: link.base.clone(), head: link.head.clone() }));
+    let requests = info.pull_requests.as_ref().map(|links| {
+        links.iter().map(|link| RulePullRequest { state: link.state.clone(), review: link.review.clone(), base: link.base.clone(), head: link.head.clone(), shipped: link.shipped })
+    });
     RuleSubject {
         name: info.name.clone(),
         title: info.title.clone(),
@@ -88,8 +87,14 @@ fn facts_of(subject: &RuleSubject) -> String {
 pub fn uses_pull_requests(rules: Option<&TagRules>) -> bool {
     rules.is_some_and(|rules| {
         rules.status.as_ref().is_some_and(|status| status.on)
-            || rules.rules.iter().any(|rule| rule.on && rule.when.iter().any(|condition| matches!(condition, shared::types::RuleCondition::Pr { .. })))
+            || rules.rules.iter().any(|rule| rule.on && rule.when.iter().any(|condition| matches!(condition, RuleCondition::Pr { .. })))
     })
+}
+
+/// Whether a rule waits for the merged pull requests to reach main or master.
+pub fn uses_shipped(rules: Option<&TagRules>) -> bool {
+    let waits = |rule: &TagRule| rule.on && rule.when.iter().any(|condition| matches!(condition, RuleCondition::Pr { state: RulePrState::Shipped, .. }));
+    rules.is_some_and(|rules| rules.status.as_ref().is_some_and(|status| status.on && status.rows.iter().any(waits)) || rules.rules.iter().any(waits))
 }
 
 /// The rules, when there is one to apply.

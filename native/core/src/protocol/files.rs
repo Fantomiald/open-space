@@ -114,6 +114,8 @@ pub struct SentFile {
     pub image: bool,
     pub page: bool,
     pub video: bool,
+    /// the page with the files it loads, served under /pages/
+    pub bundle: Option<String>,
     pub size: u64,
 }
 

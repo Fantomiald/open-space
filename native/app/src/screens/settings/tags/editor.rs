@@ -5,7 +5,9 @@ use rune_kit::headless;
 use snowkite_core::protocol::{RuleAction, RuleActionKind, RuleCondition, RulePrState, RulePrTarget, RuleRunState, RuleTextField, TagRule, TagRules};
 use snowkite_core::rules::js;
 use snowkite_core::rules::list_sections::MAX_SECTION_NAME;
-use snowkite_core::rules::tag_rules::{MAX_RULE_TEXT, RULE_ACTION_KINDS, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, RULE_TEXT_FIELDS, Reach, rule_id, rule_reach};
+use snowkite_core::rules::tag_rules::{
+    MAX_BRANCH, MAX_RULE_TEXT, RULE_ACTION_KINDS, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, RULE_TEXT_FIELDS, Reach, rule_id, rule_reach,
+};
 use snowkite_core::rules::tags::MAX_TAG;
 use snowkite_core::words::t;
 
@@ -46,7 +48,11 @@ struct Condition {
 
 impl From<RuleCondition> for Condition {
     fn from(is: RuleCondition) -> Self {
-        let text = if let RuleCondition::Text { text, .. } = &is { TextEdit::new(text.as_str()) } else { TextEdit::default() };
+        let text = match &is {
+            RuleCondition::Text { text, .. } => TextEdit::new(text.as_str()),
+            RuleCondition::Pr { target: RulePrTarget::Other(branch), .. } => TextEdit::new(branch.as_str()),
+            _ => TextEdit::default(),
+        };
         Self { is, text, filter: TextEdit::default(), other: TextEdit::default() }
     }
 }
@@ -57,6 +63,11 @@ pub struct Editing {
     pub actions: Vec<RuleAction>,
     /// the action whose new name is typed
     naming: Option<(usize, TextEdit)>,
+}
+
+/// Whether a state is asked with the branch it goes to.
+fn is_aimed(state: &RulePrState) -> bool {
+    !matches!(state, RulePrState::None | RulePrState::Shipped)
 }
 
 pub fn blank(kind: &str) -> RuleCondition {
@@ -93,6 +104,7 @@ impl Editing {
         let whole = |condition: &Condition| match &condition.is {
             RuleCondition::Text { text, fields } => said(text) && !fields.is_empty(),
             RuleCondition::Repo { repos } => !repos.is_empty(),
+            RuleCondition::Pr { state, target } => !is_aimed(state) || said(target.as_str()),
             _ => true,
         };
         !self.actions.is_empty() && self.actions.iter().all(|action| said(&action.value)) && !self.when.is_empty() && self.when.iter().all(whole)
@@ -331,16 +343,31 @@ fn condition(page: &mut Page, at: usize, condition: &Condition, alone: bool) -> 
                 });
             });
             said = said.child(narrow(list, 160.0));
-            if *state != RulePrState::None {
-                let targets = RULE_PR_TARGETS.map(|target| Opt::new(target.as_str(), words.pr_targets.get(target.as_str()).unwrap_or_default())).into();
-                let list = page.select(&format!("rule-target-{at}"), words.to, targets, Some(target.as_str()), None, move |app, picked, _| {
+            if is_aimed(state) {
+                let mut targets: Vec<Opt> = RULE_PR_TARGETS.map(|target| Opt::new(target.as_str(), words.pr_targets.get(target.as_str()).unwrap_or_default())).into();
+                targets.push(Opt::new(NEW, words.other_branch));
+                let named = matches!(target, RulePrTarget::Other(_));
+                let list = page.select(&format!("rule-target-{at}"), words.to, targets, Some(if named { NEW } else { target.as_str() }), None, move |app, picked, _| {
                     set(app, at, |condition| {
                         if let RuleCondition::Pr { target, .. } = &mut condition.is {
-                            *target = picked.into();
+                            *target = if picked == NEW { RulePrTarget::default() } else { picked.into() };
                         }
+                        condition.text.clear();
                     });
                 });
                 said = said.child(word(words.to).a11y_hidden()).child(narrow(list, 160.0));
+                if named {
+                    let field = Field::new(format!("rule-branch-{at}"), words.branch_name, &condition.text).placeholder(words.branch_name).code().on_key(escape);
+                    let field = field.on_edit(typed(at, |condition| &mut condition.text)).on_change(move |app: &mut Snowkite, _| {
+                        set(app, at, |condition| {
+                            let said = cut(&mut condition.text, MAX_BRANCH);
+                            if let RuleCondition::Pr { target, .. } = &mut condition.is {
+                                *target = RulePrTarget::Other(said);
+                            }
+                        });
+                    });
+                    said = said.child(narrow(field.build(theme), 160.0));
+                }
             }
         }
         RuleCondition::Run { state } => {

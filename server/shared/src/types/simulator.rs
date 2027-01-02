@@ -168,6 +168,11 @@ pub enum SimulatorAction {
     Devices,
     Check,
     Elements,
+    Point {
+        x: Num,
+        y: Num,
+        pick: bool,
+    },
     Film,
     Cut,
     DropVideo,

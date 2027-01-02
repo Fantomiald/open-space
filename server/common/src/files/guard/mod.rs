@@ -2,6 +2,7 @@
 
 pub mod attachments;
 pub mod hidden;
+pub mod page_files;
 pub mod paths;
 pub mod system_folders;
 pub mod trust;

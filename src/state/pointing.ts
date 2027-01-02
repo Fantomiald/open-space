@@ -14,6 +14,7 @@ interface PointingState {
   start: (browser: string) => void;
   stop: () => void;
   asked: () => void;
+  moved: () => void;
   taken: () => void;
   receive: (message: Pointed) => void;
 }
@@ -25,6 +26,7 @@ export const usePointing = create<PointingState>((set, get) => ({
   start: (browser) => set({ ...REST, browser }),
   stop: () => set(REST),
   asked: () => set({ asking: true }),
+  moved: () => set({ over: null }),
   taken: () => set({ picked: null }),
   receive: ({ sessionId, lane, pick, element }) => {
     const browser = browserId(sessionId, lane);

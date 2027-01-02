@@ -26,7 +26,7 @@ use snowkite_core::words::t;
 use crate::kit::ring;
 use crate::kit::shown::beat;
 use crate::screens::new_session;
-use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
+use crate::screens::shared::media::{Kind, Original, Source, Viewed, open, reading};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
 
@@ -82,6 +82,8 @@ enum What {
         upload: String,
         path: PathBuf,
         on: Option<String>,
+        /// in bytes; 0 for one sent before, whose size is not said
+        size: u64,
     },
 }
 
@@ -154,7 +156,7 @@ impl Files {
             let word = |key: &str| kept[key].as_str().map(str::to_owned);
             let name = word("name")?;
             if let Some(upload) = word("upload") {
-                self.items.push(File { id, name, what: What::Sent { upload, path: word("path").unwrap_or_default().into(), on: None } });
+                self.items.push(File { id, name, what: What::Sent { upload, path: word("path").unwrap_or_default().into(), on: None, size: 0 } });
             } else {
                 let bytes = STANDARD.decode(word("data")?).ok()?;
                 let step = Step::Picture(prepare(From::Png(bytes.into()), word("media")?, waker.clone()));
@@ -396,7 +398,7 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
                 Step::Read(answer, upload) => match answer.try_recv() {
                     Ok(None) => None,
                     Ok(Some(Ok(bytes))) => match upload.take() {
-                        Some(upload) => Some(Ok(What::Sent { upload, path: PathBuf::new(), on: coming.on.clone() })),
+                        Some(upload) => Some(Ok(What::Sent { upload, path: PathBuf::new(), on: coming.on.clone(), size: 0 })),
                         None => {
                             picture = Some(bytes);
                             None
@@ -411,7 +413,9 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
                 },
                 Step::Upload(answer) => match answer.try_recv() {
                     Ok(None) => None,
-                    Ok(Some(Ok(uploaded))) => Some(Ok(What::Sent { upload: uploaded.id, path: coming.path.clone().unwrap_or_default(), on: coming.on.clone() })),
+                    Ok(Some(Ok(uploaded))) => {
+                        Some(Ok(What::Sent { upload: uploaded.id, path: coming.path.clone().unwrap_or_default(), on: coming.on.clone(), size: uploaded.size }))
+                    }
                     Ok(Some(Err(failure))) => Some(Err(Some(failure))),
                     Err(_) => Some(Err(Some(Failure::Unreachable))),
                 },
@@ -600,11 +604,12 @@ fn named(item: &File, theme: &Theme) -> El {
 
 /// A press on what the viewer can show opens it large.
 fn opened(id: &str, shown: El, key: String, item: &File, theme: &Theme) -> El {
-    let kind = match (&item.what, preview_of(&item.name)) {
-        (What::Picture { .. }, _) => Kind::Picture,
-        (_, Some(Preview::Pdf)) => Kind::Pdf,
-        (_, Some(Preview::Video | Preview::Audio)) => Kind::Video,
-        _ => return shown.key(key).help(item.name.clone()),
+    let kind = match &item.what {
+        What::Picture { .. } => Kind::Picture,
+        What::Sent { size, .. } => match reading(&item.name, *size) {
+            Some(kind) => kind,
+            None => return shown.key(key).help(item.name.clone()),
+        },
     };
     let (name, back) = (item.name.clone(), key.clone());
     let from = match &item.what {

@@ -540,7 +540,7 @@ impl Simulators {
                 self.check().await;
                 return Ok(());
             }
-            A::Back | A::Devices | A::Elements => return Ok(()),
+            A::Back | A::Devices | A::Elements | A::Point { .. } => return Ok(()),
             A::Film => return self.start_film(id).await,
             A::Cut => return self.cut_film(id).await,
             A::DropVideo => {

@@ -6,7 +6,7 @@ use std::f32::consts::FRAC_PI_2;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use rune::{Color, Cx, Drag, El, KeyEvent, Mods, NativeSurface, Phase, Pixels, SurfaceFit, Tx, WheelEvent, el};
+use rune::{Color, Cursor, Cx, Drag, El, KeyEvent, Mods, NativeSurface, Phase, Pixels, PointerEvent, SurfaceFit, Tx, WheelEvent, el};
 use snowkite_core::net::video::Told;
 use snowkite_core::protocol::{ClientMessage, DeviceFamily, SimulatorInput, SimulatorOrientation, SimulatorPhase, SimulatorState, TouchType};
 use snowkite_core::rules::simulator::session_of_simulator;
@@ -205,6 +205,9 @@ fn mount(app: &mut Snowkite, spot: &Spot, tx: &mut Tx) {
 /// It is no longer: the finger is lifted, and the picture left.
 fn unmount(app: &mut Snowkite, spot: &Spot) {
     let_go(app, spot);
+    if spot.seat == Seat::Panel {
+        eyes::pointing::stop(app, &spot.id);
+    }
     app.simulator.views.remove(spot);
 }
 
@@ -363,7 +366,23 @@ const MAC: bool = cfg!(target_os = "macos");
 /// The key held to touch with two fingers.
 pub(super) const PINCH_KEY: &str = if MAC { "⌥" } else { "Ctrl" };
 
+fn points(app: &Snowkite, spot: &Spot) -> bool {
+    spot.seat == Seat::Panel && eyes::pointing::is_on(app, &spot.id)
+}
+
+fn hover(app: &mut Snowkite, spot: &Spot, pointer: PointerEvent, tx: &mut Tx) {
+    if points(app, spot) {
+        eyes::pointing::ask(app, &spot.id, (f64::from(pointer.w), f64::from(pointer.h)), (f64::from(pointer.x), f64::from(pointer.y)), false, tx);
+    }
+}
+
 fn drag(app: &mut Snowkite, spot: &Spot, drag: &mut Drag, tx: &mut Tx) {
+    if points(app, spot) {
+        if drag.phase == Phase::Up && !drag.cancelled() {
+            eyes::pointing::ask(app, &spot.id, (f64::from(drag.w), f64::from(drag.h)), (f64::from(drag.x), f64::from(drag.y)), true, tx);
+        }
+        return;
+    }
     let at = screen_fraction((f64::from(drag.w), f64::from(drag.h)), (f64::from(drag.x), f64::from(drag.y)));
     if drag.phase == Phase::Down {
         tx.focus(spot.key(), false);
@@ -402,11 +421,18 @@ fn wheel(app: &mut Snowkite, spot: &Spot, wheel: WheelEvent, size: (f32, f32), t
         // Rune says where the content goes, a browser where the page scrolls to
         let (dx, dy) = (0.0 - f64::from(wheel.dx) / side.0, 0.0 - f64::from(wheel.dy) / side.1);
         send(app, spot, SimulatorInput::Wheel { x, y, dx, dy }, tx);
+        if points(app, spot) {
+            eyes::pointing::moved(app, &spot.id, (x, y), tx);
+        }
     }
     true
 }
 
 fn key(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if points(app, spot) && !kept_by_app(event) {
+        eyes::pointing::key(app, &spot.id, event);
+        return true;
+    }
     if kept_by_app(event) || !can(&app.state.store, "simulatorInput", None) {
         return false;
     }
@@ -419,6 +445,9 @@ fn key(app: &mut Snowkite, spot: &Spot, event: &KeyEvent, tx: &mut Tx) -> bool {
 pub(super) fn typed(app: &mut Snowkite, words: &str, tx: &mut Tx) -> bool {
     let window = tx.window_key().map(str::to_owned);
     let Some(spot) = app.simulator.views.iter().find(|(_, view)| view.focused && view.window == window).map(|(spot, _)| spot.clone()) else { return false };
+    if points(app, &spot) {
+        return true;
+    }
     for text in text_pieces(words) {
         send(app, &spot, SimulatorInput::Text { text: text.into() }, tx);
     }
@@ -485,7 +514,7 @@ fn screen(app: &Snowkite, spot: &Spot, simulator: &SimulatorState, alone: bool, 
     let around = |out: f32, color: Color| el().absolute(-out, -out).size(long + 2.0 * out, tall + 2.0 * out).radius(round + out).fill(color).a11y_hidden();
 
     let cursor_shown = app.state.store.preferences().and_then(|preferences| preferences.agent_cursor).unwrap_or(true);
-    let act = simulator.act.as_ref().filter(|_| cursor_shown);
+    let act = simulator.act.as_ref().filter(|_| cursor_shown && !points(app, spot));
     let ink = Color::srgb(tags::dark_enough_for_white(tags::color(name_of(app, session_of_simulator(&spot.id)))).packed());
     let mut body = el().key(format!("{}-body", spot.key())).absolute((width - long) / 2.0, (height - tall) / 2.0).size(long, tall);
     if view.is_some_and(|view| view.focused && view.ringed) {
@@ -519,8 +548,9 @@ fn screen(app: &Snowkite, spot: &Spot, simulator: &SimulatorState, alone: bool, 
         .label(simulator.name.clone())
         .child(picture);
     if !covered {
-        let (touched, scrolled) = (spot.clone(), spot.clone());
+        let (touched, scrolled, hovered) = (spot.clone(), spot.clone(), spot.clone());
         shown = shown
+            .on_pointer_move_local(move |app: &mut Snowkite, pointer: PointerEvent, tx: &mut Tx| hover(app, &hovered, pointer, tx))
             .on_drag(move |app: &mut Snowkite, dragged: &mut Drag, tx: &mut Tx| drag(app, &touched, dragged, tx))
             .on_wheel(move |app: &mut Snowkite, event: WheelEvent, tx: &mut Tx| wheel(app, &scrolled, event, (long, tall), tx));
     }
@@ -530,6 +560,9 @@ fn screen(app: &Snowkite, spot: &Spot, simulator: &SimulatorState, alone: bool, 
         body = body.child(el().key("waits").absolute(0.0, 0.0).w_full().h_full().center().role("status").label(words.steps.picture).child(waits));
     }
     body = body.children(eyes::marks(app, &spot.id, (long, tall), round).filter(|_| spot.seat == Seat::Panel));
+    if points(app, spot) {
+        body = body.children(eyes::pointing::overlay(app, &spot.id, (long, tall)).map(|over| over.radius(round).clip_rounded(round))).cursor(Cursor::Crosshair);
+    }
     if let Some(finger) = view.and_then(|view| view.finger.as_ref()).filter(|finger| finger.pinch) {
         let (x, y) = (finger.at.0 as f32, finger.at.1 as f32);
         let mark = |name: &str, x: f32, y: f32| {

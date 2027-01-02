@@ -43,6 +43,7 @@ unicode-normalization.workspace = true
 url.workspace = true
 webpki-roots.workspace = true
 zune-jpeg = "0.5"
+zune-png = "0.5"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

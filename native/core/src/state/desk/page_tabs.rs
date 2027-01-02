@@ -16,6 +16,7 @@ impl Ui {
             Some(AddonsPage::Tools) => RailPage::Tools,
             Some(AddonsPage::Mods) => RailPage::Mods,
             None if self.view == View::Dashboards => RailPage::Dashboards,
+            None if self.view == View::Swarm => RailPage::Swarm,
             None if self.teams_open => RailPage::Pipelines,
             None if self.automata_open => RailPage::Automata,
             None => return None,
@@ -49,6 +50,7 @@ impl Click<'_> {
             RailPage::Tools => self.open_addons(Some(AddonsPage::Tools)),
             RailPage::Mods => self.open_addons(Some(AddonsPage::Mods)),
             RailPage::Dashboards => self.set_view(View::Dashboards),
+            RailPage::Swarm => self.set_view(View::Swarm),
             _ => {}
         }
     }

@@ -12,6 +12,7 @@ pub mod page_tour;
 pub mod rewind;
 pub mod simulator;
 pub mod store;
+pub mod swarm;
 pub mod tabs;
 pub mod teams;
 pub mod thread;

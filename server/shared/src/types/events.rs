@@ -252,6 +252,9 @@ pub struct SentFile {
     pub page: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub video: bool,
+    /// the page with the files it loads, served under /pages/
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<String>,
     pub size: Num,
 }
 

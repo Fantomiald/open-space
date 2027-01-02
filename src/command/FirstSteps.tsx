@@ -9,7 +9,7 @@ import { useSessions } from '../state/sessions.ts';
 import { githubState, shownTools } from '../state/tools.ts';
 import { useTourAsked } from '../state/tour-open.ts';
 import { useReadyAgents } from './Accounts.tsx';
-import { AgentIcon, AutomatonIcon, CheckIcon, ChevronRightIcon, CloseIcon, FolderIcon, McpIcon, PhoneIcon, PipelineIcon } from './Icons.tsx';
+import { AgentIcon, AutomatonIcon, CheckIcon, ChevronRightIcon, CloseIcon, FolderIcon, ToolsIcon, PhoneIcon, PipelineIcon } from './Icons.tsx';
 import { PictureField } from './PictureField.tsx';
 import { useMedia } from '../lib/media.ts';
 
@@ -23,7 +23,7 @@ const open = (act: (store: ReturnType<typeof useSessions.getState>) => void) => 
 const STEPS: Record<FirstStep, { icon: ComponentType; go: () => void }> = {
   agent: { icon: AgentIcon, go: open((store) => store.openSettings(true, 'accounts')) },
   folder: { icon: FolderIcon, go: open((store) => store.openNewSession({})) },
-  tool: { icon: McpIcon, go: open((store) => store.openAddons('tools')) },
+  tool: { icon: ToolsIcon, go: open((store) => store.openAddons('tools')) },
   pipeline: { icon: PipelineIcon, go: open((store) => store.openTeams(true)) },
   automation: { icon: AutomatonIcon, go: open((store) => store.openAutomata(true)) },
   phone: { icon: PhoneIcon, go: open((store) => store.openSettings(true, 'devices')) },

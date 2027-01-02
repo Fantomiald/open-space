@@ -133,6 +133,10 @@ pub fn show_settings(app: &mut Snowkite, id: &str, shown: bool, tx: &mut Tx) {
     app_bar::show_installed(app, session_of_simulator(id), None, tx);
 }
 
+pub fn focus_screen(id: &str, tx: &mut Tx) {
+    tx.focus_when_shown(Spot::new(Seat::Panel, id).key(), false);
+}
+
 /// How often a picture being taken is looked for.
 const LOOK: Duration = Duration::from_millis(30);
 

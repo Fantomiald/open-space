@@ -13,7 +13,7 @@
 mod browsers;
 mod cdp;
 mod config;
-mod element;
+pub mod element;
 mod launch;
 mod page;
 pub mod recovery;

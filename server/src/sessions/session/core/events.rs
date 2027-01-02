@@ -4,7 +4,7 @@ use shared::types::PostPage;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::sessions::activity::{cut, tail};
@@ -24,6 +24,7 @@ use crate::claude::stream::normalizer::{AgentLaunch, Artifact, ChromeSight, Host
 use crate::claude::stream::result_card::{AskedCheck, ResultRefusal, ResultRequest};
 use crate::claude::stream::schedules::{ScheduleChange, apply_schedule, pending_schedules};
 use crate::files::guard::attachments::VIDEO_EXTENSIONS;
+use crate::files::guard::page_files::page_files;
 use crate::sessions::session::{Session, SessionDeps};
 use crate::sessions::store::state::MachineInput;
 
@@ -506,17 +507,34 @@ impl Session {
 async fn keep_files(deps: &Rc<dyn SessionDeps>, files: &[SentPath], display: &str) -> Vec<SentFile> {
     let stored = join_all(files.iter().map(|file| deps.copy_file(file.path.clone()))).await;
     let attached = display == "attach";
-    let kept = files.iter().zip(stored).map(|(file, stored)| {
+    let kept = files.iter().zip(stored).map(async |(file, stored)| {
         let extension = stored.as_deref().and_then(|name| name.rsplit('.').next()).unwrap_or_default().to_owned();
         // a page is previewed unless Claude sent it as a mere attachment ('attach'); an SVG is a picture
+        let page = extension == "html" && !attached;
+        let bundle = match &stored {
+            Some(stored) if page => bundle_of(deps, &file.path, stored).await,
+            _ => None,
+        };
         SentFile {
             title: basename(&file.path),
             image: file.image || extension == "svg",
-            page: extension == "html" && !attached,
+            page,
             video: VIDEO_EXTENSIONS.contains(&extension.as_str()) && !attached,
+            bundle,
             size: Num(file.size),
             stored,
         }
     });
-    kept.collect()
+    join_all(kept).await
+}
+
+/// A page with the files beside it that it loads.
+async fn bundle_of(deps: &Rc<dyn SessionDeps>, page: &str, stored: &str) -> Option<String> {
+    let path = PathBuf::from(page);
+    let files = tokio::task::spawn_blocking(move || page_files(&path)).await.ok()?;
+    if files.is_empty() {
+        return None;
+    }
+    let files = files.into_iter().map(|(name, path)| (name, path.to_string_lossy().into_owned())).collect();
+    deps.bundle_page(stored.to_owned(), files).await
 }

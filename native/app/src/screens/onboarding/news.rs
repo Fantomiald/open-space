@@ -8,7 +8,7 @@ use rune::{Cursor, Cx, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, e
 use rune_kit::headless;
 use serde_json::json;
 use snowkite_core::state::accounts::whats_new::{MinorNotes, RELEASES, capture_of, parse_changelog, release_to_show};
-use snowkite_core::state::desk::Click;
+use snowkite_core::state::desk::{Click, SettingsSection, View};
 use snowkite_core::state::{Change, store};
 use snowkite_core::words::t;
 
@@ -63,18 +63,18 @@ struct Release {
 /// A release of `RELEASES`: the last one only.
 fn told(release: &str) -> Option<Release> {
     let words = &t().showcase.whats_new;
-    let news = &words.releases._3_5;
+    let news = &words.releases._3_6;
     let items = &news.items;
-    let pipelines = Action { name: words.actions.pipelines, opens: |desk| desk.open_teams(true, None) };
-    let automata = Action { name: words.actions.automata, opens: |desk| desk.open_automata(true, None, None, false) };
-    (release == "3.5").then(|| Release {
+    let swarm = Action { name: words.actions.swarm, opens: |desk| desk.set_view(View::Swarm) };
+    let shortcuts = Action { name: words.actions.shortcuts, opens: |desk| desk.open_settings(true, Some(SettingsSection::Shortcuts), None) };
+    (release == "3.6").then(|| Release {
         title: news.title,
         items: vec![
-            Item { id: "describe", icon: icons::sparkles(), title: items.describe.title, text: items.describe.text, action: Some(pipelines) },
-            Item { id: "tours", icon: icons::question(), title: items.tours.title, text: items.tours.text, action: Some(automata) },
-            Item { id: "runs", icon: icons::pipeline(), title: items.runs.title, text: items.runs.text, action: None },
-            Item { id: "agents", icon: icons::agent(), title: items.agents.title, text: items.agents.text, action: None },
-            Item { id: "answers", icon: icons::message(), title: items.answers.title, text: items.answers.text, action: None },
+            Item { id: "swarm", icon: icons::swarm(), title: items.swarm.title, text: items.swarm.text, action: Some(swarm) },
+            Item { id: "keys", icon: icons::keyboard(), title: items.keys.title, text: items.keys.text, action: Some(shortcuts) },
+            Item { id: "rename", icon: icons::pencil(), title: items.rename.title, text: items.rename.text, action: None },
+            Item { id: "point", icon: icons::point(), title: items.point.title, text: items.point.text, action: None },
+            Item { id: "icons", icon: icons::rail(), title: items.icons.title, text: items.icons.text, action: None },
         ],
     })
 }

@@ -10,7 +10,7 @@ import { accountsWith, githubState, isGithub, matchesTool, opensFor, shownLogo, 
 import { AccountBadge, accountName, useReadyAgents } from './Accounts.tsx';
 import { AgentBadge } from './AgentBadge.tsx';
 import { Group, GroupAction } from './Group.tsx';
-import { McpIcon, PlusIcon, StartingIcon } from './Icons.tsx';
+import { ToolsIcon, PlusIcon, StartingIcon } from './Icons.tsx';
 import { EmptyState } from './PrefsRow.tsx';
 import { Switch } from './Switch.tsx';
 import { Tile } from './Tiles.tsx';
@@ -162,7 +162,7 @@ export function ToolsTab({ query, search, onQuery, open, onOpen, onNext, onAdd }
         </Group>
       )}
       {query.trim() && !mine.length && !matching.length && !found.length && (
-        <EmptyState icon={<McpIcon />} title={words.none(query.trim())} text={words.noneText}>
+        <EmptyState icon={<ToolsIcon />} title={words.none(query.trim())} text={words.noneText}>
           <button type="button" className="cp-button" onClick={() => onAdd()}><PlusIcon />{t.addons.server.title}</button>
         </EmptyState>
       )}

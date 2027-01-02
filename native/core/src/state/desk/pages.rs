@@ -6,7 +6,10 @@ use serde_json::{Value, json};
 use super::super::layout::docking::mod_slot;
 use super::super::layout::out::{OutTarget, out_key, parse_out};
 use super::super::layout::stack::{self, FOCUS_TILING as TILING};
-use super::{AddonsPage, BannerChange, Beside, Change, Click, ModKind, NewSessionDraft, PanelView, PipTarget, ProjectSearch, RuleDraft, SettingsSection, Studio, UnderRecap, View};
+use super::{
+    AddonsPage, BannerChange, Beside, Change, Click, ModKind, NewSessionDraft, PanelView, PipTarget, ProjectSearch, RuleDraft, SettingsSection, Studio, SwarmPanel, UnderRecap,
+    View,
+};
 use crate::protocol::{ClientMessage, ModEnvValue, Preferences, Session, SessionExtras, SessionOptions};
 use crate::rules::simulator::SIMULATOR_LANE;
 use crate::state::store::scope;
@@ -154,7 +157,44 @@ impl Click<'_> {
         }
         self.desk.ui.launcher_open &= view == View::Focus;
         self.desk.ui.view = view;
+        self.desk.ui.swarm_panel = None;
         self.changed(Change::Pages);
+    }
+
+    /// Opens a panel over the Swarm page, or closes it; the sessions stay open in theirs.
+    pub fn open_swarm_panel(&mut self, panel: Option<SwarmPanel>) {
+        if self.desk.ui.view == View::Swarm && self.desk.ui.swarm_panel != panel {
+            self.desk.ui.swarm_panel = panel;
+            self.changed(Change::Pages);
+        }
+    }
+
+    /// The same session, in its page.
+    pub fn leave_swarm_for_session(&mut self) {
+        self.set_view(View::Focus);
+    }
+
+    /// Opens a session over the Swarm page. `together`: one of a pipeline opens on what its agents say together.
+    pub fn show_in_swarm(&mut self, id: &str, together: bool) {
+        let team = self.session(id).and_then(|session| session.team.as_ref()).map(|team| team.run_id.clone());
+        let Some(run) = team else {
+            self.show(id);
+            self.follow_in_swarm(id);
+            return;
+        };
+        let lead = self.store.sessions().iter().find(|session| session.team.as_ref().is_some_and(|team| team.run_id == run && team.member == "lead"));
+        let lead = lead.map_or_else(|| id.to_owned(), |lead| lead.id.clone());
+        self.show(&lead);
+        let from = self.desk.focused.clone().unwrap_or_else(|| lead.clone());
+        self.team_tab(&run, &from, (!together).then_some(id), &lead);
+        self.follow_in_swarm(id);
+    }
+
+    /// A session the user goes to from the Swarm page opens over it, unless it is in a window of its own.
+    pub(super) fn follow_in_swarm(&mut self, id: &str) {
+        if !self.is_out(&out_key(&OutTarget::Session { session_id: id.to_owned() })) {
+            self.open_swarm_panel(Some(SwarmPanel::Session));
+        }
     }
 
     pub fn set_project(&mut self, project: &str) {
@@ -589,6 +629,13 @@ impl Click<'_> {
     /// The launcher shows when no session is open: a draft closes the open one and goes to the launcher's field. In
     /// focus mode the open ones stay, and the launcher opens beside them.
     pub fn open_new_session(&mut self, draft: Option<NewSessionDraft>) {
+        if draft.is_some() && self.desk.ui.view == View::Swarm && self.desk.ui.mod_page.is_none() {
+            self.open_swarm_panel(Some(SwarmPanel::New));
+            self.desk.ui.new_session_section = draft.as_ref().and_then(|draft| draft.section.clone());
+            self.desk.ui.new_session = draft;
+            self.changed(Change::Dialogs);
+            return;
+        }
         let ui = &self.desk.ui;
         if draft.is_some() && (ui.recap_open || ui.mod_page.is_some() || ui.addons.is_some() || ui.view != View::Focus) {
             self.set_view(View::Focus);

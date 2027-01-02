@@ -124,7 +124,7 @@ fn head(app: &Snowkite) -> El {
     let c = &app.look.theme.colors;
     let words = &t().session.list;
     let sorted = sort(app) != ListSort::State;
-    let icon = icons::sized(icons::filter(), sizes::ICON_MD).color(if sorted { c.accent } else { c.text_muted });
+    let icon = icons::sized(icons::sort(), sizes::ICON_MD).color(if sorted { c.accent } else { c.text_muted });
     let button = row().size(sizes::HEIGHT, sizes::HEIGHT).center().radius(sizes::RADIUS_MD).cursor(Cursor::Pointer).hover_fill(c.tint_2).focus_ring(2.0, 0.0, c.focus).child(icon);
     let button = headless::Button::new(button.help(words.options)).label(words.options).build();
     let title = page_title(words.title, &app.look.theme);

@@ -12,7 +12,7 @@ use futures_util::future::LocalBoxFuture;
 use serde_json::json;
 use shared::types::{ChecksState, Forge, Num, PullRequestLink, PullRequestState, ReviewState};
 
-use super::forges::{ForgeTarget, Forges, Locate, PullRequestRead, is_repository, parse_pull_request_url};
+use super::forges::{ForgeTarget, Forges, Locate, PRODUCTION, PullRequestRead, is_repository, parse_pull_request_url};
 use crate::base::json::{Value, as_array, as_number, as_string};
 use crate::base::{self, text};
 use crate::i18n::st;
@@ -29,6 +29,8 @@ pub const PULL_REQUEST_POLL: Duration = Duration::from_secs(60);
 const MAX_BACKOFF_MS: f64 = 30.0 * 60_000.0;
 /// A pull request nobody watches is read this often, for the user's notifications alone.
 const FOLLOW_EVERY_MS: f64 = 3.0 * 60_000.0;
+/// How often one merged elsewhere is looked for in main or master.
+const SHIPPED_EVERY_MS: f64 = 5.0 * 60_000.0;
 
 // ── what changed ──
 
@@ -75,6 +77,11 @@ impl PullRequestNews {
     fn on_the_desk(self) -> bool {
         matches!(self, Self::ChecksFailed | Self::ChangesRequested | Self::Commented | Self::Approved | Self::Conflicts | Self::Closed)
     }
+}
+
+/// Merged, but not known to be in main or master.
+fn waits_to_ship(link: &PullRequestLink) -> bool {
+    link.state == PullRequestState::Merged && link.shipped != Some(true) && link.base.as_deref().is_some_and(|base| !PRODUCTION.contains(&base))
 }
 
 fn ended(state: &PullRequestState) -> bool {
@@ -154,6 +161,10 @@ pub trait PullRequestsDeps {
         base::now_ms() as f64
     }
     fn follows_all(&self) -> bool {
+        false
+    }
+    /// whether the merged ones are followed until they are in main or master
+    fn follows_shipped(&self) -> bool {
         false
     }
     /// whether the pilot drives it alone (pilot.rs): it is read every minute, and the pilot acts in place of a wake
@@ -238,7 +249,7 @@ impl PullRequests {
         let watched = watch && !ended(&fresh.state);
         let PullRequestRead { number, title, url, state, checks, review, base, head, head_sha, changes_at, conflicts } = fresh;
         let ForgeTarget { forge, host } = target;
-        let link = PullRequestLink {
+        let mut link = PullRequestLink {
             forge,
             host,
             repo,
@@ -255,10 +266,14 @@ impl PullRequests {
             watched,
             checked_at: Num(self.deps.now()),
             conflicts,
+            shipped: None,
         };
         let mut links = self.links(session_id);
         match links.iter_mut().find(|each| same_pull_request(each, &link.url)) {
-            Some(before) => *before = link.clone(),
+            Some(before) => {
+                link.shipped = before.shipped;
+                *before = link.clone();
+            }
             None => {
                 links.push(link.clone());
                 links.drain(..links.len().saturating_sub(MAX_PULL_REQUESTS));
@@ -304,24 +319,57 @@ impl PullRequests {
         for (session_id, link) in due {
             self.poll_one(&session_id, &link).await;
         }
+        if self.deps.follows_shipped() {
+            self.poll_shipped().await;
+        }
+    }
+
+    /// Looks for the merged pull requests in main or master, until each is there.
+    async fn poll_shipped(&self) {
+        let now = self.deps.now();
+        let sessions = self.deps.sessions().into_iter().filter(|session| !session.closed);
+        let links = sessions.flat_map(|session| session.pull_requests.into_iter().map(move |link| (session.id.clone(), link)));
+        let due: Vec<_> = links.filter(|(_, link)| waits_to_ship(link) && now - link.checked_at.0 >= SHIPPED_EVERY_MS && self.forges.is_on(&link.forge)).collect();
+        for (session_id, link) in due {
+            if self.waits(&link.url) {
+                continue;
+            }
+            let target = ForgeTarget { forge: link.forge.clone(), host: link.host.clone() };
+            match self.forges.shipped(&target, &link.repo, link.number.0).await {
+                Ok(shipped) => {
+                    self.failures.borrow_mut().remove(&link.url);
+                    let mut links = self.links(&session_id);
+                    if let Some(found) = links.iter_mut().find(|each| each.url == link.url) {
+                        (found.shipped, found.checked_at) = (shipped.then_some(true), Num(self.deps.now()));
+                        self.deps.set_links(&session_id, links);
+                    }
+                }
+                Err(error) => self.failed(&link.url, &error),
+            }
+        }
+    }
+
+    /// Whether its last read failed, and the next one is for later.
+    fn waits(&self, url: &str) -> bool {
+        self.failures.borrow().get(url).is_some_and(|(_, until)| *until > self.deps.now())
+    }
+
+    /// The last state stays; the next tries come later and later.
+    fn failed(&self, url: &str, error: &str) {
+        let count = self.failures.borrow().get(url).map_or(0, |(count, _)| *count).saturating_add(1);
+        let wait = (PULL_REQUEST_POLL.as_millis() as f64 * 2_f64.powi(count)).min(MAX_BACKOFF_MS);
+        self.failures.borrow_mut().insert(url.to_owned(), (count, self.deps.now() + wait));
+        self.deps.log(&format!("pull request {url}: cannot read it: {error}"));
     }
 
     async fn poll_one(&self, session_id: &str, link: &PullRequestLink) {
-        let failed = self.failures.borrow().get(&link.url).copied();
-        if failed.is_some_and(|(_, until)| until > self.deps.now()) {
+        if self.waits(&link.url) {
             return;
         }
         let target = ForgeTarget { forge: link.forge.clone(), host: link.host.clone() };
         let fresh = match self.forges.read(&target, &link.repo, link.number.0).await {
             Ok(fresh) => fresh,
-            Err(error) => {
-                // the last state stays; the next tries come later and later
-                let count = failed.map_or(0, |(count, _)| count).saturating_add(1);
-                let wait = (PULL_REQUEST_POLL.as_millis() as f64 * 2_f64.powi(count)).min(MAX_BACKOFF_MS);
-                self.failures.borrow_mut().insert(link.url.clone(), (count, self.deps.now() + wait));
-                self.deps.log(&format!("pull request {}: cannot read it: {error}", link.url));
-                return;
-            }
+            Err(error) => return self.failed(&link.url, &error),
         };
         self.failures.borrow_mut().remove(&link.url);
         // unwatched or unlinked while it was read
@@ -399,6 +447,7 @@ fn parse_pull_request_link(item: &Value) -> Option<PullRequestLink> {
         "forge": field("forge"), "host": host, "repo": repo, "number": number, "url": address, "title": text::slice(field("title"), 0, Some(300)),
         "state": field("state"), "base": short("base", 200), "head": short("head", 200), "checks": field("checks"), "review": field("review"),
         "headSha": short("headSha", 100), "changesAt": short("changesAt", 100), "conflicts": (item["conflicts"] == true).then_some(true),
+        "shipped": (item["shipped"] == true).then_some(true),
         "watched": item["watched"] == true,
         "checkedAt": as_number(&item["checkedAt"], 0.0).max(0.0),
     }))

@@ -9,6 +9,7 @@ pub mod input;
 pub mod keys;
 pub mod notify;
 pub mod old_data;
+pub mod preview;
 pub mod server;
 pub mod signature;
 pub mod turning;

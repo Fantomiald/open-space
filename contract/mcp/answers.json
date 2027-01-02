@@ -399,7 +399,7 @@
        "when": [
         {
          "kind": "pr",
-         "state": "merged",
+         "state": "shipped",
          "target": "any"
         }
        ],
@@ -532,7 +532,7 @@
         "when": [
          {
           "kind": "pr",
-          "state": "merged",
+          "state": "shipped",
           "target": "any"
          }
         ],
@@ -683,7 +683,7 @@
         "when": [
          {
           "kind": "pr",
-          "state": "merged",
+          "state": "shipped",
           "target": "any"
          }
         ],
@@ -864,7 +864,7 @@
          "when": [
           {
            "kind": "pr",
-           "state": "merged",
+           "state": "shipped",
            "target": "any"
           }
          ],
@@ -1093,7 +1093,7 @@
          "when": [
           {
            "kind": "pr",
-           "state": "merged",
+           "state": "shipped",
            "target": "any"
           }
          ],

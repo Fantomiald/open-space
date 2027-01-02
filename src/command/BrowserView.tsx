@@ -176,7 +176,7 @@ function NodeNote({ session, lane }: { session: SessionInfo; lane: number }) {
 /** The message being written where the browser is shown, to which an element of its page is joined. */
 export interface MessageField { field: string; attach: (file: File) => number | undefined }
 
-function usePicked(session: SessionInfo, lane: number, message: MessageField | undefined) {
+export function usePicked(session: SessionInfo, lane: number, message: MessageField | undefined, nothing: string) {
   const id = browserId(session.id, lane);
   const picked = usePointing((s) => (s.picked?.browser === id ? s.picked : null));
   const written = useRef(message);
@@ -189,12 +189,12 @@ function usePicked(session: SessionInfo, lane: number, message: MessageField | u
     const { toast, fillDraft } = useSessions.getState();
     const to = written.current;
     if (!to) return;
-    if (!element?.text) { toast('error', t.session.browser.pointedNothing); return; }
+    if (!element?.text) { toast('error', nothing); return; }
     const file = pictureFile(element, t.session.browser.elementPicture);
     const picture = file ? to.attach(file) : undefined;
     useQuotes.getState().quote(to.field, { text: element.text, element: element.label, ...(picture !== undefined && { picture }) });
     fillDraft(to.field, '');
-  }, [picked]);
+  }, [picked, nothing]);
 }
 
 function BrowserPane({ session, lane, message, children }: { session: SessionInfo; lane: number; message: MessageField | undefined; children: ReactNode }) {
@@ -214,7 +214,7 @@ function BrowserPane({ session, lane, message, children }: { session: SessionInf
   const points = useCan('pointElement', session) && !!message;
   const pointing = usePointing((s) => s.browser === browserId(session.id, lane));
   const { start: startPointing, stop: stopPointing } = usePointing.getState();
-  usePicked(session, lane, message);
+  usePicked(session, lane, message, words.pointedNothing);
 
   return (
     <section className="cp-panel-view cp-browser" aria-label={words.label}>
@@ -449,7 +449,7 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
             >
               <img key={stream} ref={picture} className="cp-browser__picture" src={fileUrl(session.id, `/browser/${session.id}/view?lane=${lane}&v=${stream}`)} alt={tab?.title ?? ''} draggable={false} />
               {driver && cursorShown && !pointing && <DriverOverlay driver={driver} browser={browser} />}
-              {pointing && <PointingOverlay session={session} lane={lane} browser={browser} at={point} />}
+              {pointing && <PointingOverlay size={browser?.size ?? FORMATS[browser?.format ?? 'desktop']} at={point} onAsk={(at, pick) => send({ t: 'pointElement', sessionId: session.id, lane, ...at, pick })} />}
             </div>
             {typingHere && !!navigator.clipboard?.readText && <button type="button" className="cp-button cp-browser__paste" onMouseDown={(event) => event.preventDefault()} onClick={paste}>{words.paste}</button>}
             {zoom.scale > 1 && <button type="button" className="cp-button cp-browser__unzoom" aria-label={words.resetZoom} title={words.resetZoom} onClick={() => setZoom(NO_ZOOM)}>{Math.round(zoom.scale * 100)} %</button>}
@@ -463,9 +463,8 @@ export function BrowserScreen({ session, lane }: { session: SessionInfo; lane: n
 }
 
 /** Over the page while an element is pointed at: the one under the pointer is outlined, a click picks it, Escape gives up. */
-function PointingOverlay({ session, lane, browser, at }: { session: SessionInfo; lane: number; browser: BrowserState | undefined; at: (event: { clientX: number; clientY: number }) => { x: number; y: number } | null }) {
+export function PointingOverlay({ size, at, onAsk }: { size: { width: number; height: number }; at: (event: { clientX: number; clientY: number }) => { x: number; y: number } | null; onAsk: (at: { x: number; y: number }, pick: boolean) => void }) {
   const over = usePointing((s) => s.over);
-  const size = browser?.size ?? FORMATS[browser?.format ?? 'desktop'];
   const last = useRef(0);
   useEffect(() => {
     const leave = (event: globalThis.KeyboardEvent) => {
@@ -485,7 +484,7 @@ function PointingOverlay({ session, lane, browser, at }: { session: SessionInfo;
     if (!point) return;
     last.current = now;
     usePointing.getState().asked();
-    useSessions.getState().send({ t: 'pointElement', sessionId: session.id, lane, ...point, pick });
+    onAsk(point, pick);
   };
   const box = over?.box;
   return (

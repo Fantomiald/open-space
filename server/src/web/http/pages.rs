@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use hyper::header::{
-    ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, LOCATION, RANGE, REFERRER_POLICY, SET_COOKIE, X_CONTENT_TYPE_OPTIONS,
+    ACCESS_CONTROL_ALLOW_ORIGIN, ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, LOCATION, RANGE, REFERRER_POLICY, SET_COOKIE,
+    X_CONTENT_TYPE_OPTIONS,
 };
 use hyper::{Response, StatusCode};
 use serde_json::json;
@@ -192,7 +193,11 @@ impl Server {
         let id = decode_uri_component(&call.url().path()["/uploads/".len()..]).unwrap_or_default();
         let Some(file) = upload_path(&self.options.uploads_dir, &id) else { return not_found() };
         let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let answer = upload_answer(&name, call.query("download").is_some());
+        let download = call.query("download").is_some();
+        if !download && matches!(served::extension_of(&name).as_str(), "html" | "htm") {
+            return Ok(page(&String::from_utf8_lossy(&tokio::fs::read(&file).await?), &page_csp(None)));
+        }
+        let answer = upload_answer(&name, download);
         Ok(if answer.ranged { served::ranges(&file, call.header(RANGE).as_deref(), answer.headers).await? } else { served::file(&file, answer.headers).await? })
     }
 
@@ -266,7 +271,8 @@ impl Server {
             }
             return Ok(page(&source, &page_csp(Some(&files))));
         }
-        let mut headers = vec![(CACHE_CONTROL, served::IMMUTABLE.to_owned())];
+        // a page of an origin of its own asks leave for its modules, its fonts and what it fetches; the hash already let it in
+        let mut headers = vec![(CACHE_CONTROL, served::IMMUTABLE.to_owned()), (ACCESS_CONTROL_ALLOW_ORIGIN, "*".to_owned())];
         if name.ends_with(".svg") {
             headers.push((CONTENT_SECURITY_POLICY, served::SVG_CSP.to_owned()));
         }

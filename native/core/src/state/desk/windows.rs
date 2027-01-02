@@ -6,7 +6,7 @@ use super::super::layout::out::{OutTarget, out_key};
 use super::super::layout::stack::{self, Columns, DropSlot, FOCUS_TILING as TILING};
 use super::super::layout::windows::{FreeLayout, keep_sizes, without_window};
 use super::super::teams::graph::LEAD;
-use super::{Change, Click, Desk, GridSizes, TeamView, View};
+use super::{Change, Click, Desk, GridSizes, SwarmPanel, TeamView, View};
 
 /// The window the app opens at, until it says its own width.
 const WIDTH: f64 = 1200.0;
@@ -217,6 +217,7 @@ impl Click<'_> {
         if self.raised_out(id) {
             return;
         }
+        self.open_swarm_panel(Some(SwarmPanel::Session));
         if let Some(run) = self.run_of(id).map(str::to_owned) {
             self.desk.ui.team_views.insert(run, TeamView::Salon);
         }

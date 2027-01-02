@@ -25,9 +25,11 @@ use self::plan::{Face, Plan, Section, face, find};
 use crate::kit::buttons::icon_button;
 use crate::kit::digits;
 use crate::kit::fields::Field;
+use crate::kit::shown::scrolling_name;
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
 use crate::screens::shared::marks::status_mark;
 use crate::screens::window::session::{last_there, machine_words};
+use crate::screens::window::stack::asking;
 use crate::screens::{notices, questions};
 use crate::theme::{Theme, sizes};
 use crate::{MAIN, Place, Snowkite, icons};
@@ -46,10 +48,10 @@ const TAB: f32 = sizes::HEIGHT;
 const RADIUS: f32 = sizes::RADIUS_MD;
 /// The widest the tab of a page is.
 const MAX_PAGE: f32 = 190.0;
-/// How much of a name too long fades at its end.
-const FADE: f32 = 18.0;
 /// How wide the list of the tabs is.
 const LIST: f32 = 300.0;
+/// How long after the press that showed a tab another one renames it, in milliseconds.
+const DOUBLE_CLICK: f64 = 500.0;
 /// The most letters of a name.
 const NAME_MAX: usize = 40;
 
@@ -65,6 +67,8 @@ pub struct TabBar {
     /// the tab carried by hand
     carried: Option<String>,
     over: Option<Spot>,
+    /// the tab a press just showed, and when: its bar is another one, where Rune counts the presses afresh
+    just_shown: Option<(String, f64)>,
     /// the tab being renamed, and what is typed
     rename: Option<Box<(String, TextEdit)>>,
     /// the text of a name field that is closing: Rune asks for it once more
@@ -187,6 +191,98 @@ fn close_one(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     focus_tab(app, next.as_deref(), tx);
 }
 
+/// Closes what is in front: the request being written, the page, else the session. False: nothing but the window is left.
+pub fn close_current(app: &mut Snowkite, tx: &mut Tx) -> bool {
+    let ui = app.state.desk.ui();
+    if ui.sessions_covered() {
+        let Some(page) = ui.page_shown().filter(|page| app.state.desk.tabbed() && ui.page_tabs.contains(page)) else { return false };
+        app.act(tx, |desk| desk.close_page_tab(&page));
+        return true;
+    }
+    let Some(id) = app.state.opened().map(str::to_owned) else { return false };
+    if ui.launcher_open {
+        app.act(tx, |desk| desk.close_launcher());
+    } else if app.state.desk.tabbed() {
+        close_tabs(app, &[id], tx);
+    } else {
+        app.close(&id, tx);
+    }
+    if let Some(next) = app.state.opened() {
+        focus_session(app, next, tx);
+    }
+    true
+}
+
+/// What a key goes to: the tab of a session or of a page, or a window when the sessions are side by side.
+enum Seat {
+    Session(String),
+    Page(String),
+}
+
+/// The sessions then the pages, as they are seen.
+fn seats(app: &Snowkite) -> Vec<Seat> {
+    let desk = &app.state.desk;
+    if !desk.tabbed() {
+        return desk.shown().iter().cloned().map(Seat::Session).collect();
+    }
+    let adding = asking(app).is_some() && !desk.ui().sessions_covered();
+    let order = app.state.opened().map(|bar| Plan::of(app, bar, adding, app.tab_bar.room(bar)).order).unwrap_or_default();
+    order.into_iter().map(Seat::Session).chain(strip::pages(app).into_iter().map(|(page, _)| Seat::Page(page))).collect()
+}
+
+fn sit(app: &mut Snowkite, seat: &Seat, tx: &mut Tx) {
+    match seat {
+        Seat::Session(id) => {
+            app.show(id, tx);
+            app.act(tx, |desk| desk.show_sessions());
+            focus_session(app, id, tx);
+        }
+        Seat::Page(page) => app.act(tx, |desk| desk.show_page_tab(page)),
+    }
+}
+
+/// Goes to a tab by its place; 9 is the last one, as in a browser.
+pub fn go_to(app: &mut Snowkite, place: usize, tx: &mut Tx) {
+    let seats = seats(app);
+    let seat = if place == 9 { seats.last() } else { seats.get(place - 1) };
+    if let Some(seat) = seat {
+        sit(app, seat, tx);
+    }
+}
+
+/// Goes to the tab after the one shown, or before it, and round at the ends. False without another.
+pub fn go_beside(app: &mut Snowkite, next: bool, tx: &mut Tx) -> bool {
+    let seats = seats(app);
+    let (page, opened) = (app.state.desk.ui().page_shown(), app.state.opened());
+    let at = seats.iter().position(|seat| match seat {
+        Seat::Session(id) => page.is_none() && opened == Some(id),
+        Seat::Page(tab) => page.as_ref() == Some(tab),
+    });
+    let to = match (at, next) {
+        (Some(_), _) if seats.len() < 2 => return false,
+        (Some(at), true) => (at + 1) % seats.len(),
+        (Some(at), false) => (at + seats.len() - 1) % seats.len(),
+        (None, _) => 0,
+    };
+    let Some(seat) = seats.get(to) else { return false };
+    sit(app, seat, tx);
+    true
+}
+
+/// Opens the tab closed last again. False when there is none.
+pub fn reopen_last(app: &mut Snowkite, tx: &mut Tx) -> bool {
+    if !app.state.desk.tabbed() {
+        return false;
+    }
+    let Some(id) = plan::closed(app).into_iter().next() else { return false };
+    app.act(tx, |desk| {
+        desk.show_sessions();
+        desk.open_tab(&id, true);
+    });
+    focus_session(app, &id, tx);
+    true
+}
+
 /// The session shown by the window a tab is in.
 fn bar_of(app: &Snowkite, id: &str) -> Option<String> {
     let group = app.state.desk.tabs().group_of(id)?;
@@ -216,6 +312,28 @@ fn rename(app: &mut Snowkite, id: &str, tx: &mut Tx) {
     }
     app.tab_bar.rename = Some(Box::new((id.to_owned(), edit)));
     tx.focus_when_shown(format!("open-tab-{id}-rename"), false);
+}
+
+fn press(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    let now = notices::wall_now();
+    let again = app.tab_bar.just_shown.take().is_some_and(|(shown, at)| shown == id && now - at < DOUBLE_CLICK);
+    if again && !tx.by_keys() {
+        press_twice(app, id, tx);
+        return;
+    }
+    if !tx.by_keys() && !app.state.desk.shown().iter().any(|shown| shown == id) {
+        app.tab_bar.just_shown = Some((id.to_owned(), now));
+    }
+    show(app, id, tx);
+}
+
+/// A temporary tab pressed twice stays; any other is renamed, but for a pipeline, named in its room.
+fn press_twice(app: &mut Snowkite, id: &str, tx: &mut Tx) {
+    if app.state.desk.tabs().previews.iter().any(|preview| preview == id) {
+        app.act(tx, |desk| desk.keep_tab(id));
+    } else if !tx.mods().cmd && !tx.mods().ctrl && find(app, id).is_some_and(|session| session.team.is_none()) {
+        rename(app, id, tx);
+    }
 }
 
 /// Sends the name typed; not sent, it is said, and what was typed stays.
@@ -400,17 +518,18 @@ fn tab_ground(theme: &Theme, shown: bool) -> El {
     if shown { ground.fill(c.tint_2) } else { ground.hover_fill(c.tint_1) }
 }
 
-/// The name of a tab, keyed `key`: too long for its room, it fades at its end.
-fn fading_name(key: &str, words: &str, shown: bool, slanted: bool, theme: &Theme, cx: &Cx<Snowkite>) -> El {
+/// The name of a tab, keyed `key`: too long for its room, it fades at its end, and runs to it while `lit`.
+fn running_name(key: &str, words: &str, shown: bool, lit: bool, slanted: bool, theme: &Theme, cx: &Cx<Snowkite>) -> El {
     let c = &theme.colors;
-    let inner = format!("{key}-whole");
-    let width = |key: &str| cx.layout_size(key).map_or(0.0, |[width, _]| width);
-    let over = width(&inner) > width(key) + 0.5;
     let font = TextStyle::new(sizes::TEXT_SM, sizes::MEDIUM).lh(20.0);
-    let said = text(words.to_owned()).key(inner).font(if slanted { font.italic() } else { font }).color(if shown { c.text } else { c.text_muted }).nowrap();
-    let said = if shown { said } else { said.group_color(c.text_secondary) };
-    let line = row().key(key.to_owned()).grow(1.0).shrink().min_w(0.0).child(said);
-    if over { line.clip_fade_x_edges(0.0, FADE) } else { line }
+    let ink = if shown {
+        c.text
+    } else if lit {
+        c.text_secondary
+    } else {
+        c.text_muted
+    };
+    scrolling_name(key, words, if slanted { font.italic() } else { font }, ink, lit, cx).w_fit().grow(1.0).min_w(0.0)
 }
 
 /// The tabs of a section, and its name, which folds them.
@@ -505,17 +624,17 @@ fn tab(app: &Snowkite, plan: &Plan, face: &Face, cx: &mut Cx<Snowkite>) -> El {
     let mut body = row().key(key_of(id)).w_full().h_full().min_w(0.0).pl(10.0).pr(if shown || lit { 27.0 } else { 10.0 }).gap(7.0).items_center().radius(RADIUS);
     body = body.cursor(Cursor::Pointer).focus_ring(2.0, -2.0, c.focus);
     body = body.children(face.status.map(|status| status_mark(&format!("open-tab-{id}-state"), Some(status), &face.state, theme)));
-    body = body.child(fading_name(&format!("open-tab-{id}-words"), &face.name, shown, face.preview, theme, cx));
+    body = body.child(running_name(&format!("open-tab-{id}-words"), &face.name, shown, lit, face.preview, theme, cx));
     if face.draft {
         let pencil = icons::sized(icons::pencil(), sizes::ICON_XS).color(c.text_muted);
         body = body.child(el().key(format!("open-tab-{id}-draft")).ml(4.0).role("img").label(words.draft).child(pencil));
     }
-    let [pressed, kept, keys, start] = [(); 4].map(|()| id.clone());
+    let [pressed, twice, keys, start] = [(); 4].map(|()| id.clone());
     let button = headless::Button::new(body).label(label.join(", ")).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
         if tx.mods().cmd || tx.mods().ctrl {
             app.act(tx, |desk| desk.toggle_open(&pressed));
         } else {
-            show(app, &pressed, tx);
+            press(app, &pressed, tx);
         }
     });
     let button = button
@@ -523,7 +642,7 @@ fn tab(app: &Snowkite, plan: &Plan, face: &Face, cx: &mut Cx<Snowkite>) -> El {
         .role("tab")
         .a11y_selected(shown)
         .shortcut_hint("Delete")
-        .on_double_press(move |app: &mut Snowkite, tx: &mut Tx| app.act(tx, |desk| desk.keep_tab(&kept)))
+        .on_double_press(move |app: &mut Snowkite, tx: &mut Tx| press_twice(app, &twice, tx))
         .chain_on_key(move |app: &mut Snowkite, event: &KeyEvent, tx: &mut Tx| {
             let closes = event.key == Key::Delete && event.mods == rune::Mods::default();
             if closes {
@@ -634,11 +753,7 @@ fn more(session: &str, plan: &Plan, theme: &Theme) -> El {
                 menu = menu.item(listed(app, tab, format!("more-{id}"), &format!("{key}-trigger")).on_select(move |app: &mut Snowkite, tx| show(app, &id, tx)));
             }
         }
-        let quiet = menu::calm(app, &of, &of);
-        if quiet.is_empty() {
-            return menu;
-        }
-        menu.item(Item::new(words.close_all_calm).key("more-close-calm").icon(icons::close()).apart(true).on_select(move |app: &mut Snowkite, tx| close_tabs(app, &quiet, tx)))
+        menu
     })
 }
 

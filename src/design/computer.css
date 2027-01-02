@@ -89,6 +89,17 @@
 .cp-agreed > li > span:not(.cp-app-icon) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cp-agreed__none { font-size: var(--text-sm); color: var(--color-text-muted); }
 
+/* the tabs at the top of the page stay above the bar (the class twice: see below) */
+@media (min-width: 40.01rem) {
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(> .cp-tab-strip) { grid-template-rows: auto auto minmax(0, 1fr); }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(> .cp-tab-strip) > .cp-tab-strip { grid-row: 1; }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(> .cp-tab-strip) > .cp-computer-bar { grid-row: 2; }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(> .cp-tab-strip) > :is(.cp-main, .cp-settings) { grid-row: 3; }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(> .cp-tab-strip)[data-aquarium='bottom'] { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(> .cp-tab-strip)[data-aquarium='bottom'] > .cp-header[data-rail] { grid-row: 1 / 4; }
+  .cp-app.cp-app[data-mode='focus'][data-view][data-computer]:has(> .cp-tab-strip)[data-aquarium='bottom'] > .cp-aquarium { grid-row: 4; }
+}
+
 /* one column: the bar has its own row under the header, and the top one where a session hides the header (the class twice:
    the aquarium's stylesheet, loaded later, sets the rows too) */
 @media (max-width: 40rem) {

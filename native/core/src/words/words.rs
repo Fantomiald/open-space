@@ -21,6 +21,7 @@ pub struct Dictionary {
     pub recap: Recap,
     pub tour: Tour,
     pub computer: Computer,
+    pub swarm: Swarm,
     pub link: Link,
     pub offline: Offline,
 }
@@ -1886,6 +1887,7 @@ pub struct SessionFeedViewer {
     pub next: &'static str,
     pub loading: &'static str,
     pub unreadable: &'static str,
+    pub no_video: &'static str,
     pub close: &'static str,
     pub original: &'static str,
     pub on_claude: &'static str,
@@ -2302,6 +2304,7 @@ pub struct SessionSimulator {
     pub release: &'static str,
     pub app: SessionSimulatorApp,
     pub settings: SessionSimulatorSettings,
+    pub pointed_nothing: &'static str,
     pub elements: SessionSimulatorElements,
     pub film: SessionSimulatorFilm,
     pub several: SessionSimulatorSeveral,
@@ -3400,6 +3403,8 @@ pub struct SessionList {
     pub shown: &'static str,
     pub shows: SessionListShows,
     pub sort_by: &'static str,
+    pub sorted_by: fn(&str) -> String,
+    pub sort_as_list: fn(&str) -> String,
     pub sorts: SessionListSorts,
     pub section_up: &'static str,
     pub section_down: &'static str,
@@ -7726,6 +7731,11 @@ pub struct SettingsPrefsShortcuts {
     pub open_alone: &'static str,
     pub open_beside: &'static str,
     pub close_tab: &'static str,
+    pub new_tab: &'static str,
+    pub close_current: &'static str,
+    pub go_to_tab: &'static str,
+    pub reopen_tab: &'static str,
+    pub next_tab: &'static str,
     pub delete_key: &'static str,
     pub change: fn(&str, &str) -> String,
     pub change_hint: &'static str,
@@ -7794,6 +7804,8 @@ pub struct SettingsRules {
     pub actions: SettingsRulesActions,
     pub pr_states: SettingsRulesPrStates,
     pub pr_targets: SettingsRulesPrTargets,
+    pub other_branch: &'static str,
+    pub branch_name: &'static str,
     pub run_states: SettingsRulesRunStates,
     pub fields: SettingsRulesFields,
     pub r#in: &'static str,
@@ -7956,6 +7968,7 @@ pub struct SettingsRulesPrStates {
     pub approved: &'static str,
     pub changes: &'static str,
     pub merged: &'static str,
+    pub shipped: &'static str,
     pub closed: &'static str,
     pub none: &'static str,
 }
@@ -7969,6 +7982,7 @@ impl SettingsRulesPrStates {
             "approved" => Some(self.approved),
             "changes" => Some(self.changes),
             "merged" => Some(self.merged),
+            "shipped" => Some(self.shipped),
             "closed" => Some(self.closed),
             "none" => Some(self.none),
             _ => None,
@@ -8072,6 +8086,7 @@ pub struct SettingsRulesSentencePrStates {
     pub approved: &'static str,
     pub changes: &'static str,
     pub merged: &'static str,
+    pub shipped: &'static str,
     pub closed: &'static str,
 }
 
@@ -8084,6 +8099,7 @@ impl SettingsRulesSentencePrStates {
             "approved" => Some(self.approved),
             "changes" => Some(self.changes),
             "merged" => Some(self.merged),
+            "shipped" => Some(self.shipped),
             "closed" => Some(self.closed),
             _ => None,
         }
@@ -10418,6 +10434,7 @@ pub struct SearchActions {
     pub mods: &'static str,
     pub pipelines: &'static str,
     pub dashboards: &'static str,
+    pub swarm: &'static str,
     pub settings: &'static str,
     pub usage: &'static str,
     pub rewind: &'static str,
@@ -10446,6 +10463,7 @@ impl SearchActions {
             "mods" => Some(self.mods),
             "pipelines" => Some(self.pipelines),
             "dashboards" => Some(self.dashboards),
+            "swarm" => Some(self.swarm),
             "settings" => Some(self.settings),
             "usage" => Some(self.usage),
             "rewind" => Some(self.rewind),
@@ -10507,6 +10525,7 @@ pub struct SearchActionWords {
     pub mods: &'static str,
     pub pipelines: &'static str,
     pub dashboards: &'static str,
+    pub swarm: &'static str,
     pub settings: &'static str,
     pub usage: &'static str,
     pub rewind: &'static str,
@@ -10535,6 +10554,7 @@ impl SearchActionWords {
             "mods" => Some(self.mods),
             "pipelines" => Some(self.pipelines),
             "dashboards" => Some(self.dashboards),
+            "swarm" => Some(self.swarm),
             "settings" => Some(self.settings),
             "usage" => Some(self.usage),
             "rewind" => Some(self.rewind),
@@ -10979,28 +10999,28 @@ pub struct ShowcaseWhatsNew {
 }
 
 pub struct ShowcaseWhatsNewReleases {
-    pub _3_5: ShowcaseWhatsNewReleases35,
+    pub _3_6: ShowcaseWhatsNewReleases36,
 }
 
-pub struct ShowcaseWhatsNewReleases35 {
+pub struct ShowcaseWhatsNewReleases36 {
     pub title: &'static str,
-    pub items: ShowcaseWhatsNewReleases35Items,
+    pub items: ShowcaseWhatsNewReleases36Items,
 }
 
-pub struct ShowcaseWhatsNewReleases35Items {
-    pub describe: ShowcaseWhatsNewReleases35ItemsDescribe,
-    pub tours: ShowcaseWhatsNewReleases35ItemsTours,
-    pub runs: ShowcaseWhatsNewReleases35ItemsRuns,
-    pub agents: ShowcaseWhatsNewReleases35ItemsAgents,
-    pub answers: ShowcaseWhatsNewReleases35ItemsAnswers,
+pub struct ShowcaseWhatsNewReleases36Items {
+    pub swarm: ShowcaseWhatsNewReleases36ItemsSwarm,
+    pub keys: ShowcaseWhatsNewReleases36ItemsKeys,
+    pub rename: ShowcaseWhatsNewReleases36ItemsRename,
+    pub point: ShowcaseWhatsNewReleases36ItemsPoint,
+    pub icons: ShowcaseWhatsNewReleases36ItemsIcons,
 }
 
-pub struct ShowcaseWhatsNewReleases35ItemsDescribe {
+pub struct ShowcaseWhatsNewReleases36ItemsSwarm {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases35ItemsDescribe {
+impl ShowcaseWhatsNewReleases36ItemsSwarm {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -11011,12 +11031,12 @@ impl ShowcaseWhatsNewReleases35ItemsDescribe {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases35ItemsTours {
+pub struct ShowcaseWhatsNewReleases36ItemsKeys {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases35ItemsTours {
+impl ShowcaseWhatsNewReleases36ItemsKeys {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -11027,12 +11047,12 @@ impl ShowcaseWhatsNewReleases35ItemsTours {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases35ItemsRuns {
+pub struct ShowcaseWhatsNewReleases36ItemsRename {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases35ItemsRuns {
+impl ShowcaseWhatsNewReleases36ItemsRename {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -11043,12 +11063,12 @@ impl ShowcaseWhatsNewReleases35ItemsRuns {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases35ItemsAgents {
+pub struct ShowcaseWhatsNewReleases36ItemsPoint {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases35ItemsAgents {
+impl ShowcaseWhatsNewReleases36ItemsPoint {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -11059,12 +11079,12 @@ impl ShowcaseWhatsNewReleases35ItemsAgents {
     }
 }
 
-pub struct ShowcaseWhatsNewReleases35ItemsAnswers {
+pub struct ShowcaseWhatsNewReleases36ItemsIcons {
     pub title: &'static str,
     pub text: &'static str,
 }
 
-impl ShowcaseWhatsNewReleases35ItemsAnswers {
+impl ShowcaseWhatsNewReleases36ItemsIcons {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
@@ -11076,6 +11096,7 @@ impl ShowcaseWhatsNewReleases35ItemsAnswers {
 }
 
 pub struct ShowcaseWhatsNewActions {
+    pub swarm: &'static str,
     pub automata: &'static str,
     pub mods: &'static str,
     pub tools: &'static str,
@@ -11098,6 +11119,7 @@ impl ShowcaseWhatsNewActions {
     /// The text under the key the page reads it with.
     pub fn get(&self, key: &str) -> Option<&'static str> {
         match key {
+            "swarm" => Some(self.swarm),
             "automata" => Some(self.automata),
             "mods" => Some(self.mods),
             "tools" => Some(self.tools),
@@ -12264,10 +12286,10 @@ pub struct FocusOpenTabs {
     pub add: fn(&str) -> String,
     pub close: &'static str,
     pub close_one: fn(&str) -> String,
-    pub close_more: &'static str,
+    pub close_menu: &'static str,
+    pub close_this: &'static str,
     pub close_others: &'static str,
     pub close_calm: &'static str,
-    pub close_all_calm: &'static str,
     pub closed: &'static str,
     pub keep: &'static str,
     pub other_window: &'static str,
@@ -13281,11 +13303,23 @@ pub struct Tour {
 }
 
 pub struct TourPages {
+    pub swarm: TourPagesSwarm,
     pub automata: TourPagesAutomata,
     pub pipelines: TourPagesPipelines,
     pub tools: TourPagesTools,
     pub mods: TourPagesMods,
     pub dashboards: TourPagesDashboards,
+}
+
+pub struct TourPagesSwarm {
+    pub title: &'static str,
+    pub note: &'static str,
+    pub steps: &'static [TourPagesSwarmSteps],
+}
+
+pub struct TourPagesSwarmSteps {
+    pub title: &'static str,
+    pub text: &'static str,
 }
 
 pub struct TourPagesAutomata {
@@ -13900,6 +13934,29 @@ impl ComputerGuideWhy {
             _ => None,
         }
     }
+}
+
+pub struct Swarm {
+    pub title: &'static str,
+    pub label: &'static str,
+    pub at_work: fn(f64) -> String,
+    pub held: fn(f64, f64) -> String,
+    pub waiting: fn(f64) -> String,
+    pub asks: &'static str,
+    pub failed: &'static str,
+    pub sent_back: &'static str,
+    pub done: &'static str,
+    pub resting: fn(f64) -> String,
+    pub at_rest: &'static str,
+    pub whole: &'static str,
+    pub hide_names: &'static str,
+    pub show_names: &'static str,
+    pub talk: &'static str,
+    pub launch: &'static str,
+    pub start: &'static str,
+    pub open_session: &'static str,
+    pub empty_title: &'static str,
+    pub empty_text: &'static str,
 }
 
 pub struct Link {

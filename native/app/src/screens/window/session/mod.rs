@@ -236,7 +236,7 @@ fn shown<'a>(app: &'a Snowkite, id: &'a str, window_key: Option<&str>) -> Option
         view,
         roomy,
         detached,
-        several: !detached && app.state.desk.shown().len() > 1,
+        several: !detached && app.state.desk.ui().swarm_panel().is_none() && app.state.desk.shown().len() > 1,
         room: false,
         active: detached || app.state.desk.focused() == Some(id),
         run,
@@ -497,7 +497,7 @@ impl Panel for SessionWindow {
 
 /// The bar of a window takes the tabs carried over it.
 fn takes_tabs(app: &Snowkite, shown: &Shown, window: El) -> El {
-    if shown.detached || tabs_open::in_strip(app) { window } else { window.children(tabs_open::landing(app, shown.id)) }
+    if shown.detached || tabs_open::in_strip(app) || app.state.desk.ui().swarm_panel().is_some() { window } else { window.children(tabs_open::landing(app, shown.id)) }
 }
 
 /// The terminal of this session, while its panel is open and its computer has one.

@@ -345,7 +345,7 @@ pub struct SavedTag {
 
 words! { enum TagFallback { Suggest = "suggest", None = "none" } }
 
-words! { enum RulePrState { Open = "open", Draft = "draft", Approved = "approved", Changes = "changes", Merged = "merged", Closed = "closed", None = "none" } }
+words! { enum RulePrState { Open = "open", Draft = "draft", Approved = "approved", Changes = "changes", Merged = "merged", Shipped = "shipped", Closed = "closed", None = "none" } }
 words! { enum RulePrTarget { Any = "any", Main = "main", Staging = "staging" } }
 words! { enum RuleRunState { Working = "working", Waiting = "waiting", Idle = "idle" } }
 words! { enum RuleTextField { Title = "title", Branch = "branch", Message = "message" } }
@@ -405,6 +405,8 @@ pub struct RulePullRequest {
     pub base: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shipped: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -486,7 +488,7 @@ pub struct KeyNames {
     pub mac: bool,
 }
 
-words! { enum RailPage { Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
+words! { enum RailPage { Swarm = "swarm", Pipelines = "pipelines", Automata = "automata", Tools = "tools", Mods = "mods", Dashboards = "dashboards" } }
 words! { enum GitStyle { Repo = "repo", Conventional = "conventional", Short = "short" } }
 words! { enum SessionLayout { Windows = "windows", Tabs = "tabs" } }
 

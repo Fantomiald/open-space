@@ -98,6 +98,9 @@ fn placed(el: El, rect: Rect) -> El {
 /// Whether the window of this session is small, several being open or this one placed by hand at a small size: a
 /// message field of one line, a tighter head.
 pub fn compact(app: &Snowkite, id: &str) -> bool {
+    if app.state.desk.ui().swarm_panel().is_some() {
+        return false;
+    }
     let scene = Scene::of(app);
     if scene.zoomed.as_deref() == Some(id) {
         return false;
@@ -110,6 +113,9 @@ pub fn compact(app: &Snowkite, id: &str) -> bool {
 
 /// Whether this window (a session's id, or a mod's slot) is in its place in the grid, neither floating nor carried.
 pub fn in_place(app: &Snowkite, id: &str) -> bool {
+    if app.state.desk.ui().swarm_panel().is_some() {
+        return true;
+    }
     let scene = Scene::of(app);
     let loose = app.stack.carried().is_some_and(|carry| carry.id == id) || scene.floating.contains_key(id) && scene.zoomed.as_deref() != Some(id) && wide(app);
     !loose
