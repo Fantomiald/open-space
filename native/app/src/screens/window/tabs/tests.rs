@@ -406,6 +406,28 @@ fn its_menu_moves_it_sets_it_apart_and_closes_the_others() {
 }
 
 #[test]
+fn closing_offers_this_tab_all_but_it_or_the_quiet_ones_and_a_lone_tab_just_closes() {
+    let words = &t().focus.open_tabs;
+    let closes = |desk: &mut Desk, id: &str| {
+        let mut found = vec![];
+        desk.rt.update(|app, _| {
+            for entry in super::menu::of(app, id).entries {
+                let crate::screens::menus::Entry::Item(item) = entry else { continue };
+                if item.key.as_deref().is_some_and(|key| key.starts_with("tab-close")) {
+                    found.push(item.label.to_string());
+                    found.extend(item.children.iter().flatten().map(|each| each.label.to_string()));
+                }
+            }
+        });
+        found
+    };
+    let mut desk = Desk::open(WIDE, &["s1", "s2"]);
+    assert_eq!(closes(&mut desk, "s1"), [words.close_menu, words.close_this, words.close_others, words.close_calm]);
+    let mut desk = Desk::open(WIDE, &["s1"]);
+    assert_eq!(closes(&mut desk, "s1"), [words.close]);
+}
+
+#[test]
 fn a_tab_is_renamed_in_place() {
     let mut desk = Desk::open(WIDE, &["s1", "s2"]);
     desk.secondary(&tab("s1"));

@@ -306,19 +306,16 @@ export function OpenTabs({ sessionId, adding = false, onTop = false }: { session
       ...(at > 0 ? [{ label: words.moveLeft, icon: <BackIcon />, run: () => { moveTab(id, sessionId, beside[at - 1]); focusTab(id); } }] : []),
       ...(at < beside.length - 1 ? [{ label: words.moveRight, icon: <SendIcon />, run: () => { moveTab(id, sessionId, group[group.indexOf(beside[at + 1]) + 1] ?? null); focusTab(id); } }] : []),
       ...(group.length > 1 ? [{ label: words.otherWindow, icon: <ColumnsIcon />, ...(hasWindowRoom(useSessions.getState(), id) ? {} : { disabled: true, title: words.noWindowRoom }), run: () => { toggleOpen(id); focusTab(id); } }] : []),
-      { label: words.close, icon: <CloseIcon />, run: () => closeFromKeyboard(id) },
     ];
   };
   const windowsFor = (id: string): MenuItem[] => openIds.flatMap((other, at) => (group.includes(other) || !sessions[other] ? [] : [{
     label: words.windowOf(at + 1, faceOf(other).name), icon: <ColumnsIcon />, run: () => { moveTab(id, other, null); focusTab(id); },
   }]));
-  const othersOf = (id: string): MenuItem[] => {
-    const quiet = calm.filter((other) => other !== id);
-    return [
-      ...(group.length > 1 ? [{ label: words.closeOthers, icon: <CloseIcon />, run: () => closeTabs(group.filter((other) => other !== id)) }] : []),
-      ...(quiet.length ? [{ label: words.closeCalm, icon: <CloseIcon />, run: () => closeTabs(quiet) }] : []),
-    ];
-  };
+  const closesOf = (id: string): MenuItem[] => (group.length === 1 ? [{ label: words.close, icon: <CloseIcon />, run: () => closeFromKeyboard(id) }] : [
+    { label: words.closeThis, run: () => closeFromKeyboard(id) },
+    { label: words.closeOthers, run: () => closeTabs(group.filter((other) => other !== id)) },
+    ...(calm.length ? [{ label: words.closeCalm, run: () => closeTabs(calm) }] : []),
+  ]);
 
   const nameField = (tab: Tab) => (
     <input
@@ -395,8 +392,6 @@ export function OpenTabs({ sessionId, adding = false, onTop = false }: { session
                   {section.tabs.map((tab) => <SessionRow key={tab.id} {...tab} onOpen={(event) => { close(); openHidden(tab.id, event); }} onMenu={(event) => { openAt(tab.id, event); close(); }} />)}
                 </Fragment>
               ))}
-              {calm.length > 0 && <hr className="cp-detail__separator" />}
-              {calm.length > 0 && <MenuItems close={close} items={[{ label: words.closeAllCalm, icon: <CloseIcon />, run: () => closeTabs(calm) }]} />}
             </>
           )}
         </BarMenu>
@@ -417,7 +412,7 @@ export function OpenTabs({ sessionId, adding = false, onTop = false }: { session
         <ContextMenu key={menu.id} menu={menu} label={faceOf(menu.target).name} onClose={closeMenu}>
           <MenuItems items={tabItems(menu.target)} close={closeMenu} />
           {group.includes(menu.target) && windowsFor(menu.target).length > 0 && <Submenu icon={<ColumnsIcon />} label={words.moveTo}><MenuItems items={windowsFor(menu.target)} close={closeMenu} /></Submenu>}
-          {group.includes(menu.target) && othersOf(menu.target).length > 0 && <Submenu icon={<CloseIcon />} label={words.closeMore}><MenuItems items={othersOf(menu.target)} close={closeMenu} /></Submenu>}
+          {group.includes(menu.target) && (group.length > 1 ? <Submenu icon={<CloseIcon />} label={words.closeMenu}><MenuItems items={closesOf(menu.target)} close={closeMenu} /></Submenu> : <MenuItems items={closesOf(menu.target)} close={closeMenu} />)}
           <hr className="cp-list__menu-line" />
           <SessionMenuItems
             inList session={sessions[menu.target]} close={closeMenu} onRename={sessions[menu.target].team ? undefined : () => renameTab(menu.target)}

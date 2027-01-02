@@ -753,11 +753,7 @@ fn more(session: &str, plan: &Plan, theme: &Theme) -> El {
                 menu = menu.item(listed(app, tab, format!("more-{id}"), &format!("{key}-trigger")).on_select(move |app: &mut Snowkite, tx| show(app, &id, tx)));
             }
         }
-        let quiet = menu::calm(app, &of, &of);
-        if quiet.is_empty() {
-            return menu;
-        }
-        menu.item(Item::new(words.close_all_calm).key("more-close-calm").icon(icons::close()).apart(true).on_select(move |app: &mut Snowkite, tx| close_tabs(app, &quiet, tx)))
+        menu
     })
 }
 
