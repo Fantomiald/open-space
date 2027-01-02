@@ -2,7 +2,7 @@
 //! its picture, the agent gets the words and the data.
 
 use serde_json::Value;
-pub use shared::types::page_element::{PAGE_ELEMENT_EN, PAGE_ELEMENT_FR};
+pub use shared::types::page_element::{PAGE_ELEMENT_EN, PAGE_ELEMENT_FR, SCREEN_ELEMENT_EN, SCREEN_ELEMENT_FR};
 
 const OPEN: &str = "\n\n```json\n";
 const CLOSE: &str = "\n```";
@@ -21,7 +21,7 @@ pub fn with_picture(text: &str, place: usize) -> String {
 
 fn read(data: &str) -> Option<Shown> {
     let data: Value = serde_json::from_str(data).ok()?;
-    let tag = data["tag"].as_str()?;
+    let tag = ["tag", "label", "value", "type"].iter().find_map(|name| data[*name].as_str())?;
     let named = |name: &str| data["attributes"][name].as_str();
     let label = match (named("id"), named("class").and_then(|classes| classes.split_whitespace().next())) {
         (Some(id), _) => format!("{tag}#{id}"),
@@ -35,7 +35,7 @@ fn read(data: &str) -> Option<Shown> {
 /// The elements a message shows, and what the user wrote.
 pub fn apart(text: &str) -> (Vec<Shown>, String) {
     let (mut elements, mut kept, mut rest) = (vec![], String::new(), text);
-    while let Some((at, intro)) = [PAGE_ELEMENT_FR, PAGE_ELEMENT_EN].iter().filter_map(|intro| Some((rest.find(intro)?, intro))).min() {
+    while let Some((at, intro)) = [PAGE_ELEMENT_FR, PAGE_ELEMENT_EN, SCREEN_ELEMENT_FR, SCREEN_ELEMENT_EN].iter().filter_map(|intro| Some((rest.find(intro)?, intro))).min() {
         let after = &rest[at + intro.len()..];
         let block = after.strip_prefix(OPEN).and_then(|block| block.split_once(CLOSE));
         if let Some((shown, left)) = block.and_then(|(data, left)| Some((read(data)?, left))) {
@@ -77,6 +77,13 @@ mod tests {
         assert_eq!(apart(&format!("{one}\n\n{other}\n\nMake it\n\nblue")), (shown.to_vec(), "Make it\n\nblue".to_owned()));
         assert_eq!(apart(&format!("Make it blue\n\n{one}")), (shown[..1].to_vec(), "Make it blue".to_owned()));
         assert_eq!((brief(&one), brief(&format!("{one}\n\nBlue"))), ("button#pay".to_owned(), "Blue".to_owned()));
+    }
+
+    #[test]
+    fn an_element_of_a_phone_is_named_by_what_it_says() {
+        let named = |data: &str| apart(&told(SCREEN_ELEMENT_FR, data)).0.remove(0).label;
+        assert_eq!(named(r#"{"type":"Button","label":"Pay"}"#), "Pay");
+        assert_eq!(named(r#"{"type":"Image"}"#), "Image");
     }
 
     #[test]

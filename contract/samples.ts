@@ -346,6 +346,7 @@ const simulatorActions = {
   rotate: [{ kind: 'rotate', to: 'landscape_left' }, { kind: 'rotate' }],
   fold: [{ kind: 'fold', to: 'book' }],
   stop: [{ kind: 'stop' }], home: [{ kind: 'home' }], back: [{ kind: 'back' }], devices: [{ kind: 'devices' }], check: [{ kind: 'check' }], elements: [{ kind: 'elements' }],
+  point: [{ kind: 'point', x: 0.5, y: 0.25, pick: true }],
   film: [{ kind: 'film' }], cut: [{ kind: 'cut' }], dropVideo: [{ kind: 'dropVideo' }], lock: [{ kind: 'lock' }], appSwitcher: [{ kind: 'appSwitcher' }],
   volumeUp: [{ kind: 'volumeUp' }], volumeDown: [{ kind: 'volumeDown' }],
 } satisfies Variants<Sent<'simulator'>['action'], 'kind'>;

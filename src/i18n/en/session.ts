@@ -108,7 +108,7 @@ export const session: Dictionary['session'] = {
     stopTitle: (description: string) => `Stop “${description}”`,
   },
   message: {
-    element: 'Element of the page',
+    element: 'Element shown',
     more: 'Message actions',
     copy: 'Copy',
     copied: 'Copied',
@@ -600,6 +600,7 @@ export const session: Dictionary['session'] = {
       buttons: { lock: 'Lock', appSwitcher: 'Open apps', volumeUp: 'Volume up', volumeDown: 'Volume down' },
       pinch: 'Pinch', drag: 'drag',
     },
+    pointedNothing: 'No element here, try elsewhere on the screen.',
     elements: {
       hide: 'Hide the elements', title: 'Elements on the screen',
       reading: 'Reading the screen…',

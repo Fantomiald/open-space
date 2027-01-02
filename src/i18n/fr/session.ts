@@ -108,7 +108,7 @@ export const session = {
     stopTitle: (description: string) => `Arrêter « ${description} »`,
   },
   message: {
-    element: 'Élément de la page',
+    element: 'Élément montré',
     more: 'Actions du message',
     copy: 'Copier',
     copied: 'Copié',
@@ -612,6 +612,7 @@ export const session = {
       buttons: { lock: 'Verrouiller', appSwitcher: 'Apps ouvertes', volumeUp: 'Monter le son', volumeDown: 'Baisser le son' },
       pinch: 'Pincer', drag: 'glisser',
     },
+    pointedNothing: 'Aucun élément ici, essaie ailleurs sur l’écran.',
     elements: {
       hide: 'Masquer les éléments', title: 'Éléments de l’écran',
       reading: 'Lecture de l’écran…',

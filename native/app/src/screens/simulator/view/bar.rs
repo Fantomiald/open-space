@@ -92,6 +92,7 @@ pub(super) fn device(app: &Snowkite, id: &str, simulator: &SimulatorState, setti
             tools = tools.child(shoot.on_press(move |app: &mut Snowkite, tx: &mut Tx| super::shoot(app, &of, &draft, tx)).build(theme));
         }
         if notes::elsewhere(app, id).is_none() {
+            tools = tools.children(draft.map(|draft| eyes::pointing::button(app, id, draft)));
             tools = tools.child(eyes::buttons(app, id, cx));
         }
         let of = id.to_owned();

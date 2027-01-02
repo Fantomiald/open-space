@@ -543,7 +543,7 @@ impl Emulators {
                 self.check();
                 return Ok(());
             }
-            A::Devices | A::Elements => return Ok(()),
+            A::Devices | A::Elements | A::Point { .. } => return Ok(()),
             A::Film => return self.start_film(id).await,
             A::Cut => return self.cut_film(id).await,
             A::DropVideo => {

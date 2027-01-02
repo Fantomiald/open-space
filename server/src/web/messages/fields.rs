@@ -408,6 +408,7 @@ pub(super) fn simulator_action(raw: &Value) -> Option<SimulatorAction> {
         "devices" => A::Devices,
         "check" => A::Check,
         "elements" => A::Elements,
+        "point" => A::Point { x: place(&raw["x"])?, y: place(&raw["y"])?, pick: raw["pick"].as_bool()? },
         "film" => A::Film,
         "cut" => A::Cut,
         "dropVideo" => A::DropVideo,

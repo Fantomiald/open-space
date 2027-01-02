@@ -325,6 +325,7 @@
 {"t":"simulator","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"devices"}}
 {"t":"simulator","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"check"}}
 {"t":"simulator","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"elements"}}
+{"t":"simulator","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"point","x":0.5,"y":0.25,"pick":true}}
 {"t":"simulator","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"film"}}
 {"t":"simulator","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"cut"}}
 {"t":"simulator","sessionId":"11111111-2222-4333-8444-555555555555","action":{"kind":"dropVideo"}}

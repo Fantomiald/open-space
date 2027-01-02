@@ -17,6 +17,7 @@ mod screen;
 #[cfg(test)]
 mod tests;
 
+pub(super) use pointing::{Aim, aimed, show as show_element};
 pub(crate) use screen::zoom_page;
 pub(super) use screen::{RING, agent_cursor, kept_by_app, named};
 

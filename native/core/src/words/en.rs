@@ -653,7 +653,7 @@ pub static EN: Dictionary = Dictionary {
             stop_title: |description| format!("Stop “{description}”"),
         },
         message: SessionMessage {
-            element: "Element of the page",
+            element: "Element shown",
             more: "Message actions",
             copy: "Copy",
             copied: "Copied",
@@ -1422,6 +1422,7 @@ pub static EN: Dictionary = Dictionary {
                 pinch: "Pinch",
                 drag: "drag",
             },
+            pointed_nothing: "No element here, try elsewhere on the screen.",
             elements: SessionSimulatorElements {
                 hide: "Hide the elements",
                 title: "Elements on the screen",

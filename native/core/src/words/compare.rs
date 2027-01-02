@@ -21,7 +21,7 @@ fn strings(json: &Value) -> Vec<String> {
     json.as_array().expect("a list").iter().map(|item| string(item).to_owned()).collect()
 }
 
-pub static KEYS: [&str; 5583] = [
+pub static KEYS: [&str; 5584] = [
     "common.stack.resizeColumns",
     "common.stack.resizeRows",
     "common.stack.resizeTitle",
@@ -1221,6 +1221,7 @@ pub static KEYS: [&str; 5583] = [
     "session.simulator.settings.buttons.volumeDown",
     "session.simulator.settings.pinch",
     "session.simulator.settings.drag",
+    "session.simulator.pointedNothing",
     "session.simulator.elements.hide",
     "session.simulator.elements.title",
     "session.simulator.elements.reading",
@@ -6841,6 +6842,7 @@ fn session(words: &Dictionary, key: &str, args: &Value) -> Option<Value> {
         "session.simulator.settings.buttons.volumeDown" => json!(words.session.simulator.settings.buttons.volume_down),
         "session.simulator.settings.pinch" => json!(words.session.simulator.settings.pinch),
         "session.simulator.settings.drag" => json!(words.session.simulator.settings.drag),
+        "session.simulator.pointedNothing" => json!(words.session.simulator.pointed_nothing),
         "session.simulator.elements.hide" => json!(words.session.simulator.elements.hide),
         "session.simulator.elements.title" => json!(words.session.simulator.elements.title),
         "session.simulator.elements.reading" => json!(words.session.simulator.elements.reading),

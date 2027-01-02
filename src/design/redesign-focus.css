@@ -1272,6 +1272,8 @@ button.cp-sim__picked:hover { background: var(--tint-2); }
 .cp-sim__body[data-driven='true'] { box-shadow: 0 0 0 calc(var(--short) * 0.025) #050506, 0 0 0 calc(var(--short) * 0.025 + 3px) var(--float-canvas), 0 0 0 calc(var(--short) * 0.025 + 5px) var(--driver); }
 .cp-sim__stage { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: #050506; touch-action: none; }
 .cp-sim__picture { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; }
+.cp-sim__stage > .cp-browser__pointing { position: absolute; inset: 0; container-type: size; }
+.cp-sim__stage > .cp-browser__pointing > .cp-browser__stage { box-shadow: none; }
 .cp-sim__body[data-turned='true']:not([data-upright='true']) .cp-sim__picture { inset: auto; left: 50%; top: 50%; width: calc(100% / var(--ratio)); height: calc(100% * var(--ratio)); transform: translate(-50%, -50%) rotate(90deg); }
 .cp-sim__driver { position: absolute; inset: 0; z-index: 1; pointer-events: none; font-size: var(--text-md); }
 .cp-sim__screen:focus-visible > .cp-sim__body[data-driven='true'] { outline: 2px solid color-mix(in srgb, var(--color-accent) 55%, transparent); outline-offset: calc(var(--short) * 0.025 + 7px); }

@@ -111,3 +111,63 @@ fn the_film_of_a_device_that_floats_says_its_time_and_is_stopped_and_played() {
     desk.key(Key::Escape);
     assert!(!desk.there("simulator-player-a"));
 }
+
+fn over(desk: &mut Desk) -> (f32, f32) {
+    let (x, y) = desk.rt.find("simulator-panel-a-stage").expect("its screen");
+    desk.rt.pointer_move(x, y);
+    desk.settled();
+    (x, y)
+}
+
+fn pointed(pick: bool, element: &Value) -> Value {
+    json!({ "t": "pointedElement", "sessionId": "a", "lane": SIMULATOR_LANE, "pick": pick, "element": element })
+}
+
+#[test]
+fn an_element_of_the_screen_is_outlined_then_shown_to_the_agent_without_touching_the_device() {
+    let mut desk = Desk::new(None, device(json!({})));
+    desk.tap("simulator-point");
+    let (x, y) = over(&mut desk);
+    assert_eq!(desk.said(), [json!({ "kind": "point", "x": 0.5, "y": 0.5, "pick": false })]);
+    let found = json!({ "label": "Pay", "box": { "x": 0.4, "y": 0.4, "width": 0.2, "height": 0.2 } });
+    desk.says(pointed(false, &found));
+    assert!(desk.rt.find("pointed").is_some(), "outlined");
+    desk.rt.pointer_down(x, y);
+    desk.rt.pointer_up(x, y);
+    desk.settled();
+    let sent = desk.said();
+    assert!(sent.iter().all(|action| action["kind"] == "point"), "no touch");
+    assert_eq!(sent.last(), Some(&json!({ "kind": "point", "x": 0.5, "y": 0.5, "pick": true })));
+    let mut shown = found;
+    shown["text"] = json!("Intro\n\n```json\n{\"label\":\"Pay\"}\n```");
+    desk.says(pointed(true, &shown));
+    let quotes = desk.rt.state.state.thread.quotes.of("a");
+    assert_eq!(quotes.iter().map(|quote| quote.element.as_deref()).collect::<Vec<_>>(), [Some("Pay")]);
+    assert!(desk.rt.find("pointing").is_none(), "one at a time");
+}
+
+#[test]
+fn pointing_is_given_up_with_escape_and_says_when_nothing_is_there() {
+    let mut desk = Desk::new(None, device(json!({})));
+    desk.tap("simulator-point");
+    desk.key(Key::Escape);
+    over(&mut desk);
+    assert!(desk.said().is_empty());
+    desk.tap("simulator-point");
+    desk.says(pointed(true, &Value::Null));
+    assert!(desk.rt.state.state.desk.ui().toasts.iter().any(|toast| toast.text == t().session.simulator.pointed_nothing));
+    assert!(desk.rt.state.state.thread.quotes.of("a").is_empty());
+}
+
+#[test]
+fn a_scroll_while_pointing_forgets_what_was_outlined_and_asks_again() {
+    let mut desk = Desk::new(None, device(json!({})));
+    desk.tap("simulator-point");
+    let (x, y) = over(&mut desk);
+    desk.says(pointed(false, &json!({ "label": "Pay", "box": { "x": 0.4, "y": 0.4, "width": 0.2, "height": 0.2 } })));
+    desk.said();
+    desk.rt.wheel_xy(x, y, 0.0, -40.0);
+    desk.settled();
+    assert!(desk.rt.find("pointed").is_none());
+    assert_eq!(desk.said().last(), Some(&json!({ "kind": "point", "x": 0.5, "y": 0.5, "pick": false })));
+}

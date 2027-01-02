@@ -2302,6 +2302,7 @@ pub struct SessionSimulator {
     pub release: &'static str,
     pub app: SessionSimulatorApp,
     pub settings: SessionSimulatorSettings,
+    pub pointed_nothing: &'static str,
     pub elements: SessionSimulatorElements,
     pub film: SessionSimulatorFilm,
     pub several: SessionSimulatorSeveral,
