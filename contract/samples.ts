@@ -192,7 +192,7 @@ const leanTeam: TeamInput = {
 // ── What a session tells ────────────────────────────────────────────────────
 
 const diff = { path: 'src/app.ts', created: false, added: 1, removed: 1, hunks: [{ oldStart: 1, newStart: 1, lines: ['-old', '+new'] }], truncated: true as const };
-const sentFile = { title: 'report.pdf', stored: 'abc.pdf', image: false, page: true as const, video: true as const, size: 1024 };
+const sentFile = { title: 'report.pdf', stored: 'abc.pdf', image: false, page: true as const, video: true as const, bundle: 'abc.bundle', size: 1024 };
 const bareSentFile = { title: 'gone.bin', stored: null, image: false, size: 0 };
 const questions = [{ question: 'Which color?', header: 'Color', multiSelect: false, hint: 'the button', options: [{ label: 'Red', description: 'warm' }, { label: 'Blue', description: 'cold' }] }];
 const bareQuestions = [{ question: 'Which color?', header: 'Color', multiSelect: true, options: [{ label: 'Red', description: 'warm' }, { label: 'Blue', description: 'cold' }] }];
