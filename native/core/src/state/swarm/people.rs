@@ -70,7 +70,7 @@ impl Run {
         self.stages.iter().flatten()
     }
 
-    fn over(&self) -> bool {
+    pub fn over(&self) -> bool {
         self.agents().all(|agent| agent.tone == Tone::Ok)
     }
 }

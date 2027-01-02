@@ -437,3 +437,19 @@ fn the_lead_of_a_pipeline_opens_what_they_all_say() {
     desk.press("swarm-r1/lead");
     assert!(desk.has("room-lead") && desk.opened() == Some("lead"));
 }
+
+#[test]
+fn who_is_done_who_stopped_and_who_waits_have_their_badge_and_a_finished_pipeline_its_own() {
+    let mut desk = Desk::new(true);
+    assert!(desk.has("swarm-r1/lead-state") && !desk.has("swarm-r1/build-state") && !desk.has("swarm-alpha-state"));
+    let mut goes = |step: &str| {
+        let mut said = teams();
+        said["state"]["runs"][0]["members"][0]["step"] = json!(step);
+        desk.hears(&said);
+        (desk.has("swarm-r1/build-state"), desk.has("swarm-run-r1-over"))
+    };
+    assert_eq!(goes("blocked"), (true, false));
+    assert_eq!(goes("failed"), (true, false));
+    assert_eq!(goes("done"), (true, true));
+    assert_eq!(goes("started"), (false, false));
+}

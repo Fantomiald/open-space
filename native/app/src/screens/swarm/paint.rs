@@ -562,7 +562,11 @@ impl Drawn {
         let Painting { camera, now, .. } = self.shown;
         let wide = (1.25 * camera.zoom).clamp(0.9, 1.6);
         for one in &self.stretches {
-            let strong = if one.tone == Tone::Rest { 0.16 } else { 0.38 };
+            let strong = match one.tone {
+                Tone::Rest => 0.16,
+                Tone::Ko => 0.6,
+                _ => 0.38,
+            };
             let (line, grown) = (one.now(), one.grown(now));
             if grown <= 0.0 || line.points.len() < 2 {
                 continue;
@@ -618,8 +622,7 @@ impl Drawn {
         for node in self.nodes.iter().filter(|node| node.tone != Tone::Rest && (still || node.tone != Tone::Ask)) {
             let (strong, wide) = match node.tone {
                 Tone::Work => (0.2, 1.5),
-                Tone::Ask => (0.9, 2.0),
-                _ => (0.45, 1.25),
+                _ => (0.9, 2.0),
             };
             let (at, side) = (self.screen(node.at), (node.size + 2.0) * camera.zoom);
             let whole: Vec<Point> = (0..ROUND).map(|part| round(at, side, side * 0.25, f32::from(part) / f32::from(ROUND))).collect();

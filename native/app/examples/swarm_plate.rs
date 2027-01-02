@@ -1,4 +1,5 @@
-//! A picture of the Swarm page with made up agents at work, no window opened (`ASLEEP=1`: the sessions left alone):
+//! A picture of the Swarm page with made up agents at work, no window opened (`ASLEEP=1`: the sessions left alone; `FAILS=1`:
+//! the tests stopped):
 //!
 //!   cargo run -p snowkite-rune --features tooling --example swarm_plate -- <pipelines> <sessions> --snap <file.png> --realtime --at <seconds>
 
@@ -116,6 +117,7 @@ mod made_up {
                 for (name, job, says) in *stage {
                     members.push(json!({ "id": name, "name": name, "job": job, "after": before }));
                     let (step, state) = match rank {
+                        rank if rank <= working && *name == "Tests" && std::env::var("FAILS").is_ok() => ("failed", "wait"),
                         rank if rank < working => ("done", "wait"),
                         rank if rank == working => ("started", "work"),
                         _ => ("waiting", "wait"),

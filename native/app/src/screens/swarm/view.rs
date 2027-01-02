@@ -1,7 +1,7 @@
 //! What is read and pressed on the Swarm page: the agents, their names and what they do, the count, the head, and the
 //! panel with the session open.
 
-use rune::{Align, Cursor, Cx, El, PointerEvent, TextStyle, Transition, Tx, el, row, text};
+use rune::{Align, Cursor, Cx, El, PointerEvent, Shadow, TextStyle, Transition, Tx, el, row, text};
 use rune_kit::headless;
 use snowkite_core::state::desk::{NewSessionDraft, SwarmPanel};
 use snowkite_core::state::swarm::layout::{HUB, LABEL, NEW, Point, Spot, Words};
@@ -210,6 +210,19 @@ fn placed(key: String, one: &Spotted) -> El {
     if one.comes.is_some() { place.live_opacity(&one.seen).live_scale(&one.grown) } else { place }
 }
 
+/// How it ended, or that it waits for the user: at the corner of a mark of `side`, or after the name of a pipeline.
+fn state_badge(tone: Tone, side: f32, theme: &Theme) -> Option<El> {
+    let c = &theme.colors;
+    let drawn = |icon: El| icon.size(side * 0.66, side * 0.66).icon_stroke_scale(1.7).color(c.floor);
+    let (ground, sign) = match tone {
+        Tone::Ok => (c.reply, drawn(icons::check())),
+        Tone::Ko => (c.error, drawn(icons::close())),
+        Tone::Ask => (c.permission, text("!").font(TextStyle::new(side * 0.75, sizes::SEMIBOLD).lh(side)).color(c.floor)),
+        Tone::Work | Tone::Rest => return None,
+    };
+    Some(el().size(side, side).center().radius(side / 2.0).fill(ground).child(sign).inert().a11y_hidden())
+}
+
 struct Map<'a> {
     app: &'a Snowkite,
     theme: &'a Theme,
@@ -247,6 +260,11 @@ impl Map<'_> {
         if on {
             body = body.child(el().absolute(-5.0, -5.0).size(side + 10.0, side + 10.0).radius(side * 0.235 + 5.0).border(1.0, c.text.alpha(0.6)).inert().a11y_hidden());
         }
+        let corner = side / 3.0;
+        body = body.children(state_badge(agent.tone, corner, self.theme).map(|badge| {
+            let cut = Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.0, color: self.theme.page, inset: false };
+            badge.key(format!("{page}-{}-state", agent.id)).box_shadow(cut).absolute(side - corner + 5.0, side - corner + 5.0)
+        }));
         let leads = me.people.runs.iter().any(|run| run.stages.first().is_some_and(|stage| stage.iter().any(|lead| lead.id == agent.id)));
         let help = [if words == Words::Hidden && !hidden { name } else { "" }, if leads { t().swarm.talk } else { "" }, agent.says];
         let help: Vec<&str> = help.into_iter().filter(|said| !said.is_empty()).collect();
@@ -307,6 +325,8 @@ impl Map<'_> {
             };
             el().size(4.2, 4.2).radius(2.1).fill(color)
         }));
+        let over = run.over().then(|| state_badge(Tone::Ok, 14.0, self.theme)).flatten();
+        let points = over.map_or(points, |badge| badge.key(format!("swarm-run-{}-over", run.id)).shrink_by(0.0));
         let name = (!me.unnamed).then(|| text(run.name.clone()).font(style(13.0, sizes::SEMIBOLD)).color(if run.calm { c.text_secondary } else { c.text }).truncate().min_w(0.0));
         let talk = icons::sized(icons::message(), 13.0).color(c.text_muted).group_color(c.text);
         let mut line = row().h(22.0).w(wide).px(5.0).gap(7.0).items_center().radius(sizes::RADIUS_SM).focus_ring(2.0, 2.0, c.focus);
