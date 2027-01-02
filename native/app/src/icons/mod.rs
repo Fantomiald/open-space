@@ -202,6 +202,7 @@ icons! {
     week "calendar-days",
     agent "bot",
     automaton "timer",
+    timer "timer",
     webhook "webhook",
     enter "corner-down-left",
     logs "logs",

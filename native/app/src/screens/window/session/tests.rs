@@ -1061,3 +1061,26 @@ fn in_tabs_on_one_line_too_narrow_for_tags_a_session_without_one_can_still_get_o
     desk.key(Key::Text("t".into()));
     assert!(desk.there("tag-pick-search"), "T opens the picker");
 }
+
+#[test]
+fn the_menu_takes_a_place_while_the_session_works_or_leaves_it() {
+    let branch = |more: Value| {
+        let mut worktree = json!({ "branch": "os/pay", "base": "main", "root": "/w/os-pay", "mainRoot": "/w", "home": "/w", "canCheck": true });
+        for (key, value) in more.as_object().expect("fields") {
+            worktree[key] = value.clone();
+        }
+        session("a", json!({ "state": "work", "busySince": 1, "worktree": worktree }))
+    };
+    let mut desk = Desk::with(NARROW, &[branch(json!({}))]);
+    desk.press("more-a-trigger");
+    assert!(desk.says("Merge when ready"));
+    desk.press("queue");
+    assert_eq!(desk.sent("branch").pop(), Some(json!({ "t": "branch", "sessionId": "a", "action": "queue" })));
+    desk.hears(json!({ "t": "session", "session": branch(json!({ "merge": { "step": "queued", "stage": "waiting", "at": 1 } })) }));
+    desk.press("more-a-trigger");
+    desk.press("queue");
+    assert_eq!(desk.sent("branch"), [json!({ "t": "branch", "sessionId": "a", "action": "leaveQueue" })]);
+    desk.hears(json!({ "t": "session", "session": branch(json!({ "merge": { "step": "queued", "stage": "landing", "at": 1 } })) }));
+    desk.press("more-a-trigger");
+    assert!(!desk.there("queue"), "nothing to do while it merges");
+}

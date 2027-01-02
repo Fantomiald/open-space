@@ -44,6 +44,8 @@
 {"t":"folderInfo","cwd":"/tmp/snowkite/work/app"}
 {"t":"startPoints","cwd":"/tmp/snowkite/work/app"}
 {"t":"branch","sessionId":"sess-1","action":"merge"}
+{"t":"branch","sessionId":"sess-1","action":"queue"}
+{"t":"branch","sessionId":"sess-1","action":"leaveQueue"}
 {"t":"branches","cwd":"/tmp/snowkite/work/app","machine":"box12345"}
 {"t":"cleanBranches","cwd":"/tmp/snowkite/work/app","branches":[{"branch":"os/a","folder":null,"head":"0000000000000000000000000000000000000000","dirty":0},{"branch":"os/b","folder":"/tmp/snowkite/work/app/.claude/worktrees/os-b","head":"0000000000000000000000000000000000000000","dirty":2}]}
 {"t":"log","sessionId":"sess-1","after":0}

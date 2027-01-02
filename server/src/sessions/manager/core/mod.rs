@@ -116,6 +116,9 @@ impl SessionManager {
                 trusted: TrustedFolders::new(data_dir.join("trusted-folders.json")),
                 conversation_tags: ConversationTags::new(data_dir.join("conversation-tags.json")),
                 setups: HashMap::new(),
+                lines: HashSet::new(),
+                moves: HashMap::new(),
+                steps: Default::default(),
             }),
             deps,
             this: this.clone(),
@@ -198,6 +201,7 @@ impl SessionManager {
         self.save();
         self.sweep();
         self.check_worktrees().await;
+        self.restore_queues().await;
         spawn_local(self.rc().refresh_open_git());
         let manager = self.rc();
         spawn_local(async move { manager.fill_contexts().await });
@@ -430,6 +434,7 @@ impl SessionManager {
         }
         self.note_cut();
         self.stop_setups().await;
+        self.queue_steps_over().await;
         let sessions = self.all();
         join_all(sessions.iter().map(|session| session.shutdown())).await;
         // the stops above asked for a save: this one is it
@@ -564,6 +569,7 @@ impl SessionManager {
 
     pub fn unqueue(&self, id: &str, queue_id: &str) -> Result<(), String> {
         self.session(id)?.unqueue(queue_id);
+        self.wake_queues();
         Ok(())
     }
 

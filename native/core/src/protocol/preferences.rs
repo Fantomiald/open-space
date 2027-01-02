@@ -57,6 +57,11 @@ pub struct ProjectScripts {
     pub archive: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commands: Option<String>,
+    /// what the queue runs before it merges a branch, stopped after `check_minutes` (left out: 20)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+    #[serde(rename = "checkMinutes", skip_serializing_if = "Option::is_none")]
+    pub check_minutes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

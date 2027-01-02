@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DEFAULT_APP_PREFERENCES, isBranchPrefix, isWorktreesFolder, parseAppPreferences, wantsNews } from './app-preferences.ts';
+import { DEFAULT_APP_PREFERENCES, isBranchPrefix, isWorktreesFolder, MAX_SCRIPT, parseAppPreferences, wantsNews } from './app-preferences.ts';
 
 describe('the settings of the app', () => {
   it('keeps what is valid and leaves the rest out', () => {
@@ -21,6 +21,15 @@ describe('the settings of the app', () => {
 
   it('keeps scripts by full path', () => {
     assert.deepEqual(parseAppPreferences({ projectScripts: { '/code/a': { setup: 'npm ci' }, relative: { setup: 'x' }, '/code/b': 'x' } }).projectScripts, { '/code/a': { setup: 'npm ci', archive: '' } });
+  });
+
+  it('keeps the check of a project and how long it may take, a wrong number left out', () => {
+    const read = (scripts: object) => parseAppPreferences({ projectScripts: { '/code/a': scripts } }).projectScripts?.['/code/a'];
+    assert.deepEqual(read({ check: 'npm test', checkMinutes: 5 }), { setup: '', archive: '', check: 'npm test', checkMinutes: 5 });
+    assert.deepEqual(read({ checkMinutes: 1440 }), { setup: '', archive: '', checkMinutes: 1440 });
+    for (const checkMinutes of [0, -1, 1.5, 1441, '5', null]) assert.deepEqual(read({ check: 'npm test', checkMinutes }), { setup: '', archive: '', check: 'npm test' });
+    for (const check of ['', 3, null, ['npm test']]) assert.deepEqual(read({ check }), { setup: '', archive: '' });
+    assert.equal(read({ check: 'a\0'.repeat(3000) })?.check?.length, MAX_SCRIPT);
   });
 
   it('tells only the news the user wants', () => {

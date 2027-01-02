@@ -496,3 +496,235 @@ fn the_branches_of_another_computer_wait_for_it_and_leave_with_it() {
     bench.says(json!({ "t": "machines", "machines": [] }));
     assert!(bench.rt.state.state.desk.ui().branches_for.is_none(), "removed, it takes its panel with it");
 }
+
+// the queue of merges
+
+fn checked(id: &str, more: Value) -> Value {
+    let mut told = session(json!({ "id": id }));
+    told["worktree"]["canCheck"] = json!(true);
+    for (key, value) in more.as_object().expect("an object") {
+        told["worktree"][key] = value.clone();
+    }
+    told
+}
+
+fn in_queue(id: &str, name: &str, stage: &str, at: u64) -> Value {
+    let mut told = checked(id, json!({ "merge": { "step": "queued", "stage": stage, "at": at } }));
+    (told["name"], told["title"]) = (json!(name), Value::Null);
+    told
+}
+
+impl Bench {
+    /// What left that the queue asks: about a branch (its state aside), the settings, the project's commands.
+    fn left(&self) -> Vec<Value> {
+        self.sent
+            .try_iter()
+            .map(|text| serde_json::from_str::<Value>(&text).expect("JSON"))
+            .filter(|message| message["action"] != "refresh" && ["branch", "preferences", "projectCommands"].iter().any(|kind| message["t"] == *kind))
+            .collect()
+    }
+
+    fn write(&mut self, typed: &str) {
+        self.rt.update(|_, tx| tx.focus("queue-command", true));
+        self.draw();
+        self.key(Key::Text(typed.into()));
+    }
+
+    /// The clock goes on by this many seconds.
+    fn later(&mut self, seconds: f64) {
+        self.rt.update(|app, tx| {
+            crate::poll(app, 1.0 + seconds, tx);
+        });
+        self.draw();
+    }
+
+    fn commands(&mut self, commands: &[(&str, &str)]) {
+        let commands: Vec<Value> = commands.iter().map(|(name, command)| json!({ "name": name, "command": command })).collect();
+        self.says(json!({ "t": "projectCommands", "sessionId": "a", "commands": commands }));
+    }
+
+    /// A project with its scripts, as the server told them.
+    fn scripts(&mut self, scripts: Value) {
+        self.says(json!({ "t": "preferences", "preferences": { "language": "en", "projectScripts": scripts } }));
+    }
+}
+
+#[test]
+fn a_ready_branch_joins_the_queue() {
+    let mut bench = Bench::new(vec![checked("a", json!({}))]);
+    bench.click("branch-a-queue");
+    assert_eq!(bench.left(), [json!({ "t": "branch", "sessionId": "a", "action": "queue" })]);
+    assert!(bench.busy("Merge when ready") && bench.off("Merge"));
+    bench.told(in_queue("a", "Lina", "waiting", 1));
+    assert!(bench.reads("In the queue for main") && bench.reads("Waiting for its turn"), "{}", bench.tree());
+    assert!(!bench.reads("place 1 of 1"), "alone, it has no list");
+    assert!(bench.named("Leave the queue").is_some() && bench.named("Merge").is_none());
+}
+
+#[test]
+fn a_queued_card_says_its_place_and_every_stage() {
+    let others = in_queue("b", "Zoe", "checking", 1);
+    let mut bench = Bench::new(vec![in_queue("a", "Lina", "waiting", 2), others]);
+    for words in ["In the queue for main", "place 2 of 2", "Running the check", "Zoe", "The sessions of the queue, in order"] {
+        assert!(bench.reads(words), "{words}: {}", bench.tree());
+    }
+    for (stage, words) in [
+        ("preparing", "Putting its work in one commit"),
+        ("rebasing", "Rebasing"),
+        ("checking", "Running the check"),
+        ("landing", "Merging"),
+        ("fixing", "Sent back: the session is fixing it"),
+    ] {
+        bench.told(in_queue("a", "Lina", stage, 2));
+        assert!(bench.reads(words), "{words}: {}", bench.tree());
+        assert_eq!(bench.named("Leave the queue").is_some(), stage != "landing", "{stage}");
+    }
+    let mut busy = in_queue("a", "Lina", "waiting", 2);
+    busy["state"] = json!("work");
+    bench.told(busy);
+    assert!(bench.reads("Waiting for the session to finish"), "it stays while the session works");
+    for (why, words) in [("conflict", "Sent back: the session resolves the conflicts"), ("red", "Sent back: the session fixes the check")] {
+        let mut back = in_queue("a", "Lina", "fixing", 2);
+        back["worktree"]["merge"]["why"] = json!(why);
+        bench.told(back);
+        assert!(bench.reads(words), "{words}: {}", bench.tree());
+    }
+}
+
+#[test]
+fn a_place_is_left_and_the_button_is_not_busy_from_one_stage_to_the_next() {
+    let mut bench = Bench::new(vec![in_queue("a", "Lina", "waiting", 1)]);
+    bench.click("branch-a-leaveQueue");
+    assert_eq!(bench.left(), [json!({ "t": "branch", "sessionId": "a", "action": "leaveQueue" })]);
+    assert!(bench.busy("Leave the queue"));
+    bench.told(in_queue("a", "Lina", "rebasing", 1));
+    assert!(!bench.off("Leave the queue"), "the next stage gives it back");
+}
+
+#[test]
+fn each_problem_of_the_queue_says_what_to_do_and_shows_the_end_of_the_output() {
+    for (problem, words) in [
+        (json!({ "kind": "conflict", "files": ["a.rs", "b.rs"] }), "The rebase on main met conflicts: a.rs, b.rs."),
+        (json!({ "kind": "red", "code": 1, "output": "2 tests failed" }), "The project’s check fails (exit code 1)."),
+        (json!({ "kind": "noStart", "code": 127, "output": "npm: not found" }), "could not start (exit code 127). Correct it in Settings > Worktrees > By project, then"),
+        (json!({ "kind": "timedOut", "minutes": 1, "output": "" }), "The check was stopped after 1 minute."),
+        (json!({ "kind": "noCheck" }), "This project has no check command any more."),
+    ] {
+        let bench = Bench::new(vec![checked("a", json!({ "merge": { "step": "failed", "queued": true, "problem": problem } }))]);
+        assert!(bench.reads(words), "{words}: {}", bench.tree());
+        if let Some(output) = problem["output"].as_str().filter(|output| !output.is_empty()) {
+            assert!(bench.reads(output) && bench.named("End of the check’s output").is_some(), "{}", bench.tree());
+        }
+    }
+    let mut away = checked("a", json!({ "merge": { "step": "failed", "queued": true, "problem": { "kind": "noCheck" } } }));
+    away["machine"] = json!("studio");
+    let bench = Bench::new(vec![away]);
+    assert!(bench.reads("on the session’s computer"), "{}", bench.tree());
+}
+
+#[test]
+fn trying_again_goes_back_where_it_failed() {
+    let failed = |queued: bool| checked("a", json!({ "merge": { "step": "failed", "queued": queued, "problem": { "kind": "stopped" } } }));
+    let mut bench = Bench::new(vec![failed(true)]);
+    bench.click("branch-a-queue");
+    assert_eq!(bench.left()[0]["action"], "queue");
+    assert!(bench.busy("Try again"));
+    let mut bench = Bench::new(vec![failed(false)]);
+    bench.click("branch-a-merge");
+    assert_eq!(bench.left()[0]["action"], "merge");
+}
+
+/// A card whose project has no check command yet, its dialog open.
+fn asking(scripts: Value) -> Bench {
+    let mut bench = Bench::new(vec![session(json!({}))]);
+    bench.scripts(scripts);
+    bench.left();
+    bench.click("branch-a-queue");
+    bench
+}
+
+#[test]
+fn without_a_check_command_it_is_asked_for_and_none_is_chosen() {
+    let mut bench = asking(json!({}));
+    assert!(bench.reads("Which command checks this project?") && bench.reads("garden has no check command yet."), "{}", bench.tree());
+    assert_eq!(bench.left(), [json!({ "t": "projectCommands", "sessionId": "a" })], "no place is taken yet");
+    bench.commands(&[("dev", "npm run dev"), ("start", "node ."), ("serve:web", "vite"), ("test", "npm test")]);
+    assert!(bench.reads("Found in the project") && bench.reads("npm test"), "{}", bench.tree());
+    assert!(!bench.reads("npm run dev") && !bench.reads("vite"), "a server that never ends checks nothing");
+    assert!(bench.off("Save and join the queue"));
+    bench.click("queue-found-test");
+    assert!(!bench.off("Save and join the queue"));
+}
+
+#[test]
+fn saving_writes_the_check_keeps_the_rest_and_then_joins() {
+    let mut bench = asking(json!({ "/w/garden": { "setup": "npm ci", "archive": "" }, "/w/web": { "setup": "make", "archive": "", "check": "make test" } }));
+    bench.left();
+    bench.write("  npm test ");
+    bench.key(Key::Enter);
+    let sent = bench.left();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let scripts = &sent[0]["preferences"]["projectScripts"];
+    assert_eq!(scripts["/w/garden"], json!({ "setup": "npm ci", "archive": "", "check": "npm test" }));
+    assert_eq!(scripts["/w/web"]["check"], "make test", "another project keeps its own");
+    assert!(bench.busy("Saving…"));
+    bench.told(checked("a", json!({})));
+    assert_eq!(bench.left(), [json!({ "t": "branch", "sessionId": "a", "action": "queue" })]);
+    assert!(!bench.reads("Which command checks this project?"));
+}
+
+#[test]
+fn a_command_the_server_never_confirms_is_said_and_takes_no_place() {
+    let mut bench = asking(json!({}));
+    bench.write("npm test");
+    bench.key(Key::Enter);
+    bench.left();
+    bench.later(9.0);
+    assert!(bench.reads("the session is not in the queue"), "{}", bench.tree());
+    assert!(!bench.off("Save and join the queue"));
+    bench.told(checked("a", json!({})));
+    assert_eq!(bench.left(), Vec::<Value>::new(), "nothing goes on by itself");
+}
+
+#[test]
+fn a_cut_while_saving_says_so_and_a_cancel_takes_no_place() {
+    let mut bench = asking(json!({}));
+    bench.write("npm test");
+    bench.key(Key::Enter);
+    bench.left();
+    bench.cut();
+    assert!(bench.reads("the session is not in the queue"), "{}", bench.tree());
+    bench.up.store(true, Ordering::SeqCst);
+    bench.says(json!({ "t": "hello", "sessions": [checked("a", json!({}))], "preferences": { "language": "en" } }));
+    assert!(bench.left().iter().all(|message| message["t"] != "branch"), "nothing goes on by itself");
+
+    let mut bench = asking(json!({}));
+    bench.write("npm test");
+    bench.key(Key::Enter);
+    bench.left();
+    bench.click("queue-cancel");
+    bench.told(checked("a", json!({})));
+    assert_eq!(bench.left(), Vec::<Value>::new());
+}
+
+#[test]
+fn where_the_settings_cannot_be_written_the_dialog_says_where_to_go() {
+    let mut away = session(json!({}));
+    away["machine"] = json!("studio");
+    let mut bench = Bench::new(vec![away]);
+    bench.click("branch-a-queue");
+    assert!(bench.reads("Give it on the session’s computer"), "{}", bench.tree());
+    assert!(bench.named("Save and join the queue").is_none());
+    bench.click("queue-close");
+    assert!(!bench.reads("Which command checks this project?"));
+}
+
+#[test]
+fn a_long_output_is_opened_on_its_end() {
+    let output = (0..80).map(|at| format!("line {at}")).collect::<Vec<_>>().join("\n");
+    let problem = json!({ "kind": "red", "code": 1, "output": output });
+    let bench = Bench::new(vec![checked("a", json!({ "merge": { "step": "failed", "queued": true, "problem": problem } }))]);
+    let [_, top, _, tall] = bench.rt.presented("branch-a-output").expect("the output").0;
+    let [_, first, _, all] = bench.rt.presented("branch-a-output-text").expect("its words").0;
+    assert!(all > tall && first < top && first + all <= top + tall + 1.0, "box {top} {tall}, words {first} {all}");
+}

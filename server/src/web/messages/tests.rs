@@ -295,6 +295,8 @@ fn takes_the_worktree_messages() {
     kept(json!({ "t": "forget", "sessionId": id, "branch": "keep" }));
     refused(json!({ "t": "forget", "sessionId": id, "branch": "burn" }));
     kept(json!({ "t": "branch", "sessionId": id, "action": "merge" }));
+    kept(json!({ "t": "branch", "sessionId": id, "action": "queue" }));
+    kept(json!({ "t": "branch", "sessionId": id, "action": "leaveQueue" }));
     refused(json!({ "t": "branch", "sessionId": id, "action": "push" }));
     kept(json!({ "t": "folderInfo", "cwd": "/p" }));
     let head = "a".repeat(40);

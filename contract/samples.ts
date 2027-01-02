@@ -111,7 +111,7 @@ const fullPreferences: Full<Preferences> = {
   toolUses: { main: { linear: 'work' } }, toolLogos: { intranet: 'data:image/png;base64,iVBORw0KGgo=' }, relaysOff: ['account:work', 'gemini'], cachesFreed: 12_000_000_000,
   notifyAsks: true, notifyDone: false, notifyErrors: true, keepAwake: false, lidAwake: true, confirmQuit: false, notch: false, notchOpens: 'all', notchSize: 'large', autoUpdate: false, sendKey: 'mod', threadSize: 'large', threadWidth: 'narrow', banner: 'train', bannerPlace: 'top', appIcon: 'ember',
   gitModel: 'sonnet', gitDraft: true, branchPrefix: 'feat/', worktreesFolder: '/home/sam/worktrees', cleanWorktreesDays: 14, cleanCaches: true,
-  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev', provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: true } },
+  projectScripts: { [cwd]: { setup: 'npm ci', archive: 'rm -rf dist', commands: 'dev: npm run dev', check: 'npm test', checkMinutes: 5, provider: 'codex', model: 'gpt-6', permissionMode: 'manual', isolate: true } },
 };
 
 const barePreferences: Bare<Preferences> = {
@@ -461,7 +461,7 @@ const client = {
   forget: [{ t: 'forget', sessionId, branch: 'keep' }, { t: 'forget', sessionId }],
   folderInfo: [{ t: 'folderInfo', cwd, machine: machineId }, { t: 'folderInfo', cwd }],
   startPoints: [{ t: 'startPoints', cwd, machine: machineId }, { t: 'startPoints', cwd }],
-  branch: [{ t: 'branch', sessionId, action: 'merge' }],
+  branch: [{ t: 'branch', sessionId, action: 'merge' }, { t: 'branch', sessionId, action: 'queue' }, { t: 'branch', sessionId, action: 'leaveQueue' }],
   branches: [{ t: 'branches', cwd, machine: machineId }, { t: 'branches', cwd }],
   cleanBranches: [
     { t: 'cleanBranches', cwd, branches: [{ branch: 'os/alpha', folder: `${cwd}/.claude/worktrees/alpha`, head: commit, dirty: 0, localFiles: ['local.sqlite'], unread: true }, { branch: '', folder: cwd, head: commit, dirty: 1, localFiles: ['data/'], unread: true }], machine: machineId },
@@ -695,8 +695,8 @@ const fullSession: Full<SessionInfo> = {
   commands: [{ name: 'review', description: 'Review the changes', argumentHint: '[branch]', aliases: ['r'] }], limitOrigin: { agent: 'claude', backAt: at }, agentLimits: { codex: at },
   pendingHandoff: { from: 'claude', since: 4 }, pendingSwitch: { to: 'codex', reason: 'limit' }, accountChosen: true,
   worktree: {
-    branch: 'os/alpha', base: 'main', root: `${cwd}/.claude/worktrees/alpha`, mainRoot: cwd, home: cwd, status: { ahead: 1, behind: 2, files: 3, dirty: 1, head: commit, localFiles: ['local.sqlite', 'data/'] }, canPr: true,
-    borrowed: true, own: true, settingUp: true, merge: { step: 'failed', problem: { kind: 'overlap', count: 2 }, thenOff: true },
+    branch: 'os/alpha', base: 'main', root: `${cwd}/.claude/worktrees/alpha`, mainRoot: cwd, home: cwd, status: { ahead: 1, behind: 2, files: 3, dirty: 1, head: commit, localFiles: ['local.sqlite', 'data/'] }, canPr: true, canCheck: true,
+    borrowed: true, own: true, settingUp: true, merge: { step: 'failed', problem: { kind: 'overlap', count: 2 }, thenOff: true, queued: true },
   },
   checkout: cwd, toldPlace: cwd, toldSharedBrowser: true, toldChrome: true, toldSecrets: true, toldWorkers: true, toldMods: true, trigger: { id: triggerId, name: 'Nightly', role: 'developer' },
   team: { runId: teamId, teamId, name: 'Build', member: 'm2', agent: 'developer', copy: 2 }, agent: 'developer', runEnd: 'succeeded', role: 'developer', allowedTools: ['Edit'], restrict,
@@ -715,10 +715,16 @@ const leanSession: SessionInfo = {
   team: { runId: teamId, teamId, name: 'Build', member: 'lead' }, rewound: { cut: 1, place: { resumable: false } }, versions: { shown: 0, list: [{ from: 1, to: 2, model: '', place: { resumable: false } }] },
 };
 /** the other ways a merge stands on a branch */
-const mergeSessions: SessionInfo[] = ([
+const merges: NonNullable<NonNullable<SessionInfo['worktree']>['merge']>[] = [
   { step: 'asked', retried: true, thenOff: true }, { step: 'failed', problem: { kind: 'dirty', count: 1 } }, { step: 'failed', problem: { kind: 'behind' } },
   { step: 'failed', problem: { kind: 'elsewhere', folder: cwd } }, { step: 'failed', problem: { kind: 'git', text: 'conflict' } }, { step: 'failed', problem: { kind: 'stopped' } },
-] as const).map((merge) => ({ ...bareSession, worktree: { branch: 'os/beta', base: 'main', root: `${cwd}/.claude/worktrees/beta`, mainRoot: cwd, home: cwd, merge } }));
+  { step: 'failed', problem: { kind: 'conflict', files: ['src/app.ts'] }, queued: true }, { step: 'failed', problem: { kind: 'red', code: 1, output: '1 failed' }, queued: true },
+  { step: 'failed', problem: { kind: 'noStart', code: 127, output: 'command not found' }, queued: true }, { step: 'failed', problem: { kind: 'timedOut', minutes: 20, output: '' }, queued: true },
+  { step: 'failed', problem: { kind: 'noCheck' }, queued: true },
+  { step: 'queued', stage: 'waiting', at }, { step: 'queued', stage: 'preparing', at }, { step: 'queued', stage: 'rebasing', at }, { step: 'queued', stage: 'checking', at },
+  { step: 'queued', stage: 'landing', at, returns: 1, why: 'conflict' }, { step: 'queued', stage: 'fixing', at, returns: 2, why: 'red' },
+];
+const mergeSessions: SessionInfo[] = merges.map((merge) => ({ ...bareSession, worktree: { branch: 'os/beta', base: 'main', root: `${cwd}/.claude/worktrees/beta`, mainRoot: cwd, home: cwd, merge } }));
 
 const slash = { name: 'clear', description: 'Start again', argumentHint: '', aliases: ['reset'] };
 const claude = { found: true, version: '2.1.337', path: '/usr/local/bin/claude' };

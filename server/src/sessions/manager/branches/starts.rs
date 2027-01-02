@@ -61,7 +61,20 @@ impl SessionManager {
         let filled = |base: Option<String>| base.filter(|base| !base.is_empty());
         let base = filled(base).or_else(|| filled(note.base)).or_else(|| filled(Some(repo.branch.clone()))).unwrap_or_else(|| branch.clone());
         let home = session.snapshot().cwd;
-        let worktree = WorktreeInfo { branch, base, root, main_root: repo.root.clone(), home, status: None, can_pr: None, borrowed: false, own, setting_up: false, merge: None };
+        let worktree = WorktreeInfo {
+            branch,
+            base,
+            root,
+            main_root: repo.root.clone(),
+            home,
+            status: None,
+            can_pr: None,
+            can_check: None,
+            borrowed: false,
+            own,
+            setting_up: false,
+            merge: None,
+        };
         self.settle_worktree(session, worktree, &repo.sub, Folder::Found).await
     }
 
@@ -91,6 +104,7 @@ impl SessionManager {
             home: info.cwd,
             status: None,
             can_pr: None,
+            can_check: None,
             borrowed: false,
             own: false,
             setting_up: false,

@@ -17,7 +17,8 @@ use crate::files::guard::read_regular;
 pub const PROJECT_FILE: &str = "snowkite.json";
 
 /// The keys of the file, beside those of the settings.
-const NAMES: [(&str, &str); 4] = [("agent", "provider"), ("model", "model"), ("permissions", "permissionMode"), ("worktree", "isolate")];
+const NAMES: [(&str, &str); 6] =
+    [("agent", "provider"), ("model", "model"), ("permissions", "permissionMode"), ("worktree", "isolate"), ("check", "check"), ("checkMinutes", "checkMinutes")];
 
 /// The commands of the file: a table by name, as the settings hold them, one a line.
 fn commands(raw: &Value) -> Value {
@@ -51,6 +52,10 @@ pub fn write_shared(root: &Path, own: &ProjectScripts) -> io::Result<()> {
         }
         raw[written] = value.clone();
     }
+    // the minutes there were given for the command this one takes the place of
+    if let Some(file) = raw.as_object_mut().filter(|_| own.check.is_some() && own.check_minutes.is_none()) {
+        file.shift_remove("checkMinutes");
+    }
     for line in own.commands.as_deref().unwrap_or_default().lines().map(str::trim).filter(|line| !line.is_empty()) {
         let (name, command) = line.split_once(": ").unwrap_or((line, line));
         raw["commands"][name.trim()] = json!(command.trim());
@@ -77,10 +82,15 @@ pub fn merged(own: Option<&ProjectScripts>, shared: Option<ProjectScripts>, usua
     let provider = own.provider.clone().or(shared.provider.clone());
     // a model is one of an agent's: the file's goes with the file's agent
     let same = own.provider.is_none() || own.provider == shared.provider;
+    // the minutes of the file are those of its own command
+    let own_check = own.check.filter(|check| !check.trim().is_empty());
+    let check_minutes = own.check_minutes.or(shared.check_minutes.filter(|_| own_check.is_none()));
     ProjectScripts {
         setup: said(own.setup, shared.setup),
         archive: said(own.archive, shared.archive),
         commands: Some([own.commands, shared.commands].into_iter().flatten().collect::<Vec<_>>().join("\n")).filter(|lines| !lines.trim().is_empty()),
+        check: own_check.or(shared.check),
+        check_minutes,
         provider: provider.filter(|provider| provider == "claude" || is_worker_cli(provider)),
         model: own.model.or(shared.model.filter(|_| same)),
         permission_mode: own.permission_mode.or(shared.permission_mode.filter(|mode| rank(mode) <= rank(usual))),
@@ -91,6 +101,8 @@ pub fn merged(own: Option<&ProjectScripts>, shared: Option<ProjectScripts>, usua
 #[cfg(test)]
 mod tests {
     use std::fs;
+
+    use shared::types::Num;
 
     use super::*;
 
@@ -132,6 +144,35 @@ mod tests {
         let read = merged(Some(&own), read_shared(root(FILE).path()), &PermissionMode::Auto);
         assert_eq!((read.setup.as_str(), read.archive.as_str(), read.commands.as_deref()), ("npm ci", "make clean", Some("test: make\ndev: npm run dev")));
         assert_eq!((read.provider.as_deref(), read.model), (Some("claude"), None), "the file's model is of another agent");
+    }
+
+    /// the file's minutes were measured on the file's command: they never go with the user's own
+    #[test]
+    fn takes_the_minutes_of_the_check_they_were_given_for() {
+        let shared = root(r#"{ "check": "make check", "checkMinutes": 45 }"#);
+        let check = |own: ProjectScripts| {
+            let read = merged(Some(&own), read_shared(shared.path()), &PermissionMode::Auto);
+            (read.check.unwrap_or_default(), read.check_minutes.map(|minutes| minutes.0))
+        };
+        let own = |check: Option<&str>, minutes: Option<f64>| ProjectScripts { check: check.map(str::to_owned), check_minutes: minutes.map(Num), ..ProjectScripts::default() };
+        assert_eq!(check(own(None, None)), ("make check".to_owned(), Some(45.0)));
+        assert_eq!(check(own(Some(" "), Some(5.0))), ("make check".to_owned(), Some(5.0)));
+        assert_eq!(check(own(Some("npm test"), None)), ("npm test".to_owned(), None));
+        assert_eq!(check(own(Some("npm test"), Some(5.0))), ("npm test".to_owned(), Some(5.0)));
+        assert_eq!(read_shared(root(r#"{ "check": 3, "checkMinutes": 0 }"#).path()), Some(ProjectScripts::default()));
+    }
+
+    #[test]
+    fn writes_the_check_and_never_leaves_the_minutes_of_another_one() {
+        let shared = root(r#"{ "check": "make check", "checkMinutes": 45, "setup": "npm ci" }"#);
+        let after = |own: ProjectScripts| {
+            write_shared(shared.path(), &own).unwrap();
+            serde_json::from_str::<Value>(&fs::read_to_string(shared.path().join(PROJECT_FILE)).unwrap()).unwrap()
+        };
+        assert_eq!(after(ProjectScripts::default()), json!({ "check": "make check", "checkMinutes": 45, "setup": "npm ci" }));
+        assert_eq!(after(ProjectScripts { check: Some("npm test".into()), ..ProjectScripts::default() }), json!({ "check": "npm test", "setup": "npm ci" }));
+        let own = ProjectScripts { check: Some("npm test".into()), check_minutes: Some(Num(5.0)), ..ProjectScripts::default() };
+        assert_eq!(after(own), json!({ "check": "npm test", "setup": "npm ci", "checkMinutes": 5 }));
     }
 
     #[test]

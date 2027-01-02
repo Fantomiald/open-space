@@ -449,13 +449,23 @@ const PENDING_SWITCH: Shape = Object(&[("to", Must, AGENT), ("reason", Must, Wor
 const BRANCH_STATUS: Shape = Object(&[("ahead", Must, Num), ("behind", Must, Num), ("files", Must, Num), ("dirty", Must, Num), ("head", Must, Str), ("localFiles", May, STRS)]);
 const PROBLEM: Shape = Any(&[
     Object(&[("kind", Must, Word(&["dirty", "overlap"])), ("count", Must, Num)]),
-    Object(&[("kind", Must, Word(&["behind", "stopped"]))]),
+    Object(&[("kind", Must, Word(&["behind", "stopped", "noCheck"]))]),
     Object(&[("kind", Must, Word(&["elsewhere"])), ("folder", Must, Str)]),
     Object(&[("kind", Must, Word(&["git"])), ("text", Must, Str)]),
+    Object(&[("kind", Must, Word(&["conflict"])), ("files", Must, STRS)]),
+    Object(&[("kind", Must, Word(&["red", "noStart"])), ("code", Must, Num), ("output", Must, Str)]),
+    Object(&[("kind", Must, Word(&["timedOut"])), ("minutes", Must, Num), ("output", Must, Str)]),
 ]);
 const MERGE: Shape = Any(&[
     Object(&[("step", Must, Word(&["asked"])), ("retried", Must, Bool), ("thenOff", May, Yes)]),
-    Object(&[("step", Must, Word(&["failed"])), ("problem", Must, PROBLEM), ("thenOff", May, Yes)]),
+    Object(&[("step", Must, Word(&["failed"])), ("problem", Must, PROBLEM), ("thenOff", May, Yes), ("queued", May, Yes)]),
+    Object(&[
+        ("step", Must, Word(&["queued"])),
+        ("stage", Must, Word(&["waiting", "preparing", "rebasing", "checking", "landing", "fixing"])),
+        ("at", Must, Num),
+        ("returns", May, Num),
+        ("why", May, Word(&["conflict", "red"])),
+    ]),
 ]);
 const WORKTREE: Shape = Object(&[
     ("branch", Must, Str),
@@ -464,6 +474,7 @@ const WORKTREE: Shape = Object(&[
     ("mainRoot", Must, Str),
     ("home", Must, Str),
     ("canPr", May, Bool),
+    ("canCheck", May, Bool),
     ("borrowed", May, Yes),
     ("own", May, Yes),
     ("settingUp", May, Yes),

@@ -121,3 +121,19 @@ fn a_project_says_what_its_sessions_start_on_and_shares_it() {
     assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "", "archive": "", "isolate": true } } }));
     desk.click(&format!("scripts-share-{API}"));
 }
+
+#[test]
+fn a_project_has_its_check_and_how_long_it_may_take_beside_its_scripts() {
+    let mut desk = scripts(json!({ API: { "setup": "npm ci", "archive": "" }, WEB: { "setup": "", "archive": "", "check": "make test", "checkMinutes": 5 } }), &[]);
+    let words = &t().settings.prefs.rows.project_scripts;
+    desk.click(&format!("scripts-fold-{API}"));
+    assert!(desk.says(words.check_hint));
+    desk.tabs_to(words.check);
+    desk.types("npm test");
+    let web = json!({ "setup": "", "archive": "", "check": "make test", "checkMinutes": 5 });
+    assert_eq!(desk.saved(), json!({ "projectScripts": { API: { "setup": "npm ci", "archive": "", "check": "npm test" }, WEB: web } }));
+    desk.tabs_to(words.check_minutes);
+    desk.key(Key::Up);
+    let api = json!({ "setup": "npm ci", "archive": "", "check": "npm test", "checkMinutes": 21 });
+    assert_eq!(desk.saved(), json!({ "projectScripts": { API: api, WEB: web } }), "from the usual twenty, the other project as it was");
+}

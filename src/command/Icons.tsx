@@ -222,6 +222,7 @@ export const AgentIcon = icon(Bot);
 export const AgentLogoIcon = () => <Bot className="cp-icon" data-brand size={16} strokeWidth={1.75} aria-hidden="true" />;
 /** an automaton: a headless agent of the user's orchestrator, watched read-only (shared/automata.ts) */
 export const AutomatonIcon = icon(Timer);
+export const TimerIcon = icon(Timer);
 export const WebhookIcon = icon(Webhook);
 export const EnterIcon = icon(CornerDownLeft);
 export const LogsIcon = icon(Logs);

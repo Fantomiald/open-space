@@ -521,6 +521,8 @@ impl SessionManager {
             }
             session.publish();
         }
+        // what it is about to change must be checked again: the session keeps its place
+        self.stop_check(&session);
         send(&session)?;
         if !quiet {
             self.tag_from_first_message(&session, message);

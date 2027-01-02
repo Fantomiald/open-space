@@ -16,7 +16,9 @@ impl SessionManager {
         if let Some(workers) = self.workers() {
             workers.stop_session(id);
         }
+        self.leave_if_working(&session);
         session.close(None).await;
+        self.wake_queues();
         Ok(())
     }
 
@@ -52,6 +54,7 @@ impl SessionManager {
             && let Err(error) = self.switch_off_branch(&session, worktree, branch == Some(ForgetBranch::Discard)).await
         {
             session.finish_preparing(false);
+            self.wake_queues();
             return Err(error);
         }
         self.leave_run(&session);
@@ -93,6 +96,7 @@ impl SessionManager {
             self.deps.log(&format!("cannot keep the tags of a conversation: {error}"));
         }
         self.tell(OwnMessage::Forgotten { session_id: id.to_owned() });
+        self.wake_queues();
         self.save();
         self.sweep();
         Ok(())

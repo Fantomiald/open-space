@@ -5,6 +5,7 @@ use serde_json::Value;
 use super::js;
 use super::paths::is_full_path;
 use crate::accounts::providers::is_worker_cli;
+use crate::automation::scripts::is_minutes;
 use crate::types::{
     AppIcon, AttentionKind, Banner, BannerPlace, GitModel, NotchOpens, NotchSize, Num, PartialPreferences, PermissionMode, ProjectScripts, Record, SendKey, ThreadSize, ThreadWidth,
 };
@@ -56,6 +57,8 @@ pub fn project_settings(raw: &Value) -> ProjectScripts {
         setup: text(&raw["setup"], MAX_SCRIPT),
         archive: text(&raw["archive"], MAX_SCRIPT),
         commands: Some(text(&raw["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()),
+        check: Some(text(&raw["check"], MAX_SCRIPT)).filter(|check| !check.is_empty()),
+        check_minutes: raw["checkMinutes"].as_f64().filter(|minutes| is_minutes(*minutes)).map(Num),
         provider: provider.map(str::to_owned),
         model: model.map(str::to_owned),
         permission_mode: raw["permissionMode"].as_str().map(PermissionMode::from).filter(|mode| !matches!(mode, PermissionMode::Other(_))),
@@ -153,6 +156,21 @@ mod tests {
     fn keeps_scripts_by_full_path() {
         let scripts = json!({ "projectScripts": { "/code/a": { "setup": "npm ci" }, "relative": { "setup": "x" }, "/code/b": "x" } });
         assert_eq!(parsed(scripts), json!({ "projectScripts": { "/code/a": { "setup": "npm ci", "archive": "" } } }));
+    }
+
+    #[test]
+    fn keeps_the_check_of_a_project_and_leaves_a_wrong_number_out() {
+        let read = |scripts: Value| parsed(json!({ "projectScripts": { "/code/a": scripts } }))["projectScripts"]["/code/a"].clone();
+        let whole = json!({ "setup": "", "archive": "", "check": "npm test", "checkMinutes": 5 });
+        assert_eq!(read(whole.clone()), whole);
+        assert_eq!(read(json!({ "checkMinutes": 1440 })), json!({ "setup": "", "archive": "", "checkMinutes": 1440 }));
+        for wrong in [json!(0), json!(-1), json!(1.5), json!(1441), json!("5"), json!(null)] {
+            assert_eq!(read(json!({ "check": "npm test", "checkMinutes": wrong })), json!({ "setup": "", "archive": "", "check": "npm test" }), "{wrong}");
+        }
+        for wrong in [json!(""), json!(3), json!(null), json!(["npm test"])] {
+            assert_eq!(read(json!({ "check": wrong })), json!({ "setup": "", "archive": "" }), "{wrong}");
+        }
+        assert_eq!(read(json!({ "check": "a\u{0}".repeat(3000) }))["check"].as_str().map(str::len), Some(MAX_SCRIPT));
     }
 
     #[test]

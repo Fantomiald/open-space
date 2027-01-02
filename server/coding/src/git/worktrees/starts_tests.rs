@@ -78,7 +78,7 @@ async fn a_base_behind_its_remote_starts_from_the_remote_and_counts_only_the_ses
     let status = branch_status(&made.root, "main").await.unwrap();
     assert_eq!((status.ahead.0, status.files.0), (1.0, 1.0));
 
-    let landing = Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "main".to_owned() };
+    let landing = Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "main".to_owned(), checked: None };
     let landed = tokio::task::LocalSet::new().run_until(async { land_branch(landing).await }).await;
     assert_eq!(landed, Ok(()));
     assert_eq!(head(root, "main"), head(&made.root, "HEAD"));
@@ -110,7 +110,7 @@ async fn a_branch_only_the_remote_has_is_a_base_and_gets_one_here_once_landed_on
     assert_eq!((refs.local(), refs.tip()), (None, "refs/remotes/origin/next"));
     let made = branch_at(root, refs.tip()).await;
     commit(&made.root, "mine.ts", "2\n");
-    let landing = Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "next".to_owned() };
+    let landing = Landing { main_root: root.clone(), worktree_root: made.root.clone(), branch: made.branch.clone(), base: "next".to_owned(), checked: None };
     assert_eq!(tokio::task::LocalSet::new().run_until(async { land_branch(landing).await }).await, Ok(()));
     assert_eq!(head(root, "refs/heads/next"), head(&made.root, "HEAD"));
 }

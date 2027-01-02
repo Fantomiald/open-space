@@ -1,8 +1,10 @@
-//! What the user keeps under a name (`src/command/ProjectScripts.tsx`): a setup and an archive script for
+//! What the user keeps under a name (`src/command/ProjectScripts.tsx`): a setup and an archive script and a check for
 //! each repository. They are settings being changed (`settings::main`), which save themselves.
 
 #[cfg(test)]
 mod tests;
+
+use std::collections::BTreeMap;
 
 use rune::{Cursor, Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use snowkite_core::help::format::{folder_name, home_relative, without_trailing_separator};
@@ -11,6 +13,7 @@ use snowkite_core::rules::app_preferences::{MAX_PROJECT_SCRIPTS, MAX_SCRIPT};
 use snowkite_core::rules::js;
 use snowkite_core::rules::paths::is_full_path;
 use snowkite_core::rules::providers::agent_clis;
+use snowkite_core::rules::scripts::MAX_SCRIPT_MINUTES;
 use snowkite_core::rules::tag_rules::seen_repos;
 use snowkite_core::rules::tags::fold_tag;
 use snowkite_core::state::teams::agents::agent_name;
@@ -19,7 +22,7 @@ use snowkite_core::words::t;
 
 use crate::desktop::server;
 use crate::kit::frames::empty;
-use crate::kit::{Button, Create, Field, Opt, Tone, icon_button, over, select};
+use crate::kit::{Button, Create, Field, NumberField, Opt, Tone, Typed, icon_button, over, select};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::settings::main::{
     self as settings,
@@ -34,7 +37,7 @@ use rune_kit::headless;
 const NAMES: f32 = 176.0;
 
 /// What is typed of each repository, by its path.
-type Rows = Vec<(String, [TextEdit; 3])>;
+type Rows = Vec<(String, [TextEdit; 4])>;
 
 #[derive(Default)]
 pub struct Saved {
@@ -47,6 +50,8 @@ pub struct Saved {
     unfolded: Option<String>,
     /// the menu open among what the sessions of a project start on
     choosing: Option<String>,
+    /// what is typed of the minutes of each check, by the repository's path
+    minutes: BTreeMap<String, Typed>,
     /// what a field writes in during the frame that closes it
     spare: TextEdit,
 }
@@ -62,9 +67,12 @@ struct Side {
 const SETUP: Side = Side { rows: |saved| &mut saved.projects, at: 0, most: MAX_SCRIPT };
 const ARCHIVE: Side = Side { rows: |saved| &mut saved.projects, at: 1, most: MAX_SCRIPT };
 const COMMANDS: Side = Side { rows: |saved| &mut saved.projects, at: 2, most: MAX_SCRIPT };
+const CHECK: Side = Side { rows: |saved| &mut saved.projects, at: 3, most: MAX_SCRIPT };
+/// What the queue stops the check after when nothing is given (`ProjectScripts::check_minutes`).
+const USUAL_MINUTES: u64 = 20;
 
 /// The rows say what is kept, but one that already does. Those that are new go last.
-fn follow(rows: &mut Rows, kept: &[(&str, [&str; 3])]) {
+fn follow(rows: &mut Rows, kept: &[(&str, [&str; 4])]) {
     rows.retain(|(id, _)| kept.iter().any(|(there, _)| there == id));
     for (id, values) in kept {
         let at = rows.iter().position(|(there, _)| there == id).unwrap_or_else(|| {
@@ -87,7 +95,10 @@ fn told(app: &mut Snowkite) {
             .project_scripts
             .iter()
             .flatten()
-            .map(|(root, scripts)| (root.as_str(), [scripts.setup.as_str(), scripts.archive.as_str(), scripts.commands.as_deref().unwrap_or_default()]))
+            .map(|(root, scripts)| {
+                let (commands, check) = (scripts.commands.as_deref().unwrap_or_default(), scripts.check.as_deref().unwrap_or_default());
+                (root.as_str(), [scripts.setup.as_str(), scripts.archive.as_str(), commands, check])
+            })
             .collect();
         follow(&mut saved.projects, &projects);
     }
@@ -120,7 +131,7 @@ fn leaves(_: &mut Snowkite, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The field of one side of the row `id`; `set` keeps what is typed.
-fn field(key: String, name: &str, id: &str, side: Side, typed: &[TextEdit; 3], set: fn(&mut Preferences, &str, String)) -> Field {
+fn field(key: String, name: &str, id: &str, side: Side, typed: &[TextEdit; 4], set: fn(&mut Preferences, &str, String)) -> Field {
     let (read, id) = (id.to_owned(), id.to_owned());
     let field = Field::new(key, name, &typed[side.at]).on_key(leaves).on_edit(move |app: &mut Snowkite| {
         let Some(at) = (side.rows)(&mut app.saved).iter().position(|(there, _)| *there == read) else { return &mut app.saved.spare };
@@ -231,7 +242,7 @@ fn starts(app: &Snowkite, root: &str, layer: &mut Vec<El>) -> Vec<(&'static str,
     vec![(words.agent, agent), (words.model, model), (words.permissions, mode), (words.isolate, branch)]
 }
 
-fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool, layer: &mut Vec<El>) -> El {
+fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 4], phone: bool, layer: &mut Vec<El>) -> El {
     let theme = &app.look.theme;
     let c = &theme.colors;
     let words = &t().settings.prefs.rows.project_scripts;
@@ -265,7 +276,7 @@ fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool, layer
         return region;
     }
     let one = |side: Side, name: &'static str, placeholder: &str, set: fn(&mut Preferences, &str, String)| {
-        let which = ["setup", "archive", "commands"][side.at];
+        let which = ["setup", "archive", "commands", "check"][side.at];
         let field = field(format!("scripts-{which}-{root}"), name, root, side, typed, set).placeholder(placeholder).code().rows(1, 12).build(theme);
         let said = text(name).font(HINT.lh(28.0)).color(c.text_secondary).a11y_hidden();
         if phone { col().w_full().child(said).child(field) } else { row().w_full().gap(8.0).items_start().child(said.w(NAMES)).child(col().grow(1.0).min_w(0.0).child(field)) }
@@ -285,10 +296,17 @@ fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool, layer
             scripts.commands = Some(said).filter(|said| !said.is_empty());
         }
     });
+    let check = one(CHECK, words.check, words.placeholders.check, |now, root, said| {
+        if let Some(scripts) = now.project_scripts.as_mut().and_then(|all| all.get_mut(root)) {
+            scripts.check = Some(said).filter(|said| !said.is_empty());
+        }
+    });
+    let check_hint = text(words.check_hint).font(HINT).color(c.text_muted).wrap().w_full().pl(if phone { 0.0 } else { NAMES + 8.0 });
     let line = |(name, control): (&'static str, El)| {
         let said = text(name).font(HINT.lh(28.0)).color(c.text_secondary).a11y_hidden();
         if phone { col().w_full().child(said).child(control) } else { row().w_full().gap(8.0).items_center().child(said.w(NAMES)).child(control) }
     };
+    let minutes = line((words.check_minutes, minutes(app, root)));
     let starts: Vec<El> = starts(app, root, layer).into_iter().map(line).collect();
     let shared = root.to_owned();
     let share = Button::new(format!("scripts-share-{root}"), words.share).icon(icons::forward()).on_press(move |app: &mut Snowkite, tx: &mut Tx| {
@@ -296,7 +314,43 @@ fn project(app: &Snowkite, root: &str, typed: &[TextEdit; 3], phone: bool, layer
     });
     let hint = text(words.share_hint).font(HINT).color(c.text_muted).wrap().grow(1.0).min_w(0.0);
     let share = row().w_full().gap(12.0).items_center().child(hint).child(share.build(theme).shrink_by(0.0));
-    region.child(col().w_full().pt(8.0).pb(12.0).pl(if phone { 0.0 } else { 22.0 }).gap(8.0).children(starts).child(setup).child(archive).child(commands).child(share))
+    region.child(
+        col()
+            .w_full()
+            .pt(8.0)
+            .pb(12.0)
+            .pl(if phone { 0.0 } else { 22.0 })
+            .gap(8.0)
+            .children(starts)
+            .child(setup)
+            .child(archive)
+            .child(check)
+            .child(check_hint)
+            .child(minutes)
+            .child(commands)
+            .child(share),
+    )
+}
+
+/// How long the check of a project may take.
+fn minutes(app: &Snowkite, root: &str) -> El {
+    let words = &t().settings.prefs.rows.project_scripts;
+    let kept = settings::draft(app).and_then(|now| now.project_scripts.as_ref()?.get(root)?.check_minutes);
+    let none = Typed::default();
+    let typed = app.saved.minutes.get(root).unwrap_or(&none);
+    let (of, id) = (root.to_owned(), root.to_owned());
+    let field = NumberField::new(&format!("scripts-minutes-{root}"), words.check_minutes, typed, kept, 1..=MAX_SCRIPT_MINUTES, USUAL_MINUTES);
+    let field = field.on_change(
+        move |app: &mut Snowkite| app.saved.minutes.entry(of.clone()).or_default(),
+        move |app: &mut Snowkite, minutes, tx| {
+            change(app, tx, |now| {
+                if let Some(scripts) = now.project_scripts.as_mut().and_then(|all| all.get_mut(&id)) {
+                    scripts.check_minutes = minutes;
+                }
+            });
+        },
+    );
+    row().grow(1.0).min_w(0.0).child(field.build(&app.look.theme))
 }
 
 /// Asks for the path of a repository that was not seen.

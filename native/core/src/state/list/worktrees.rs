@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::queue::is_working;
 use crate::protocol::SessionState::{Perm, Wait};
-use crate::protocol::{BranchRow, BranchStatus, FolderRepo, Isolate, MergeStep, Session};
+use crate::protocol::{BranchRow, BranchStatus, FolderRepo, Isolate, MergeStep, QueueStage, Session};
 use crate::rules::worktrees::is_inside;
 
 /// The sessions that work in a repository's main checkout (resting ones too: their folder is the same), the latest first.
@@ -35,23 +35,59 @@ pub fn branch_signature(status: &BranchStatus) -> String {
 }
 
 /// The card at the end of an isolated session's thread: ready to merge (it waits, its branch has news, not put off
-/// with "Later"), or a merge that failed (with Try again).
+/// with "Later"), its place in the queue of merges (while it works too), or a merge that failed (with Try again).
 #[derive(Debug, PartialEq)]
 pub enum BranchCard<'a> {
     Ready(&'a BranchStatus),
+    Queued,
     Failed,
 }
 
 pub fn branch_card<'a>(session: &'a Session, snoozed: Option<&str>) -> Option<BranchCard<'a>> {
     let worktree = session.worktree.as_ref()?;
-    if worktree.merge.as_ref().is_some_and(|merge| merge.step == MergeStep::Failed) {
-        return Some(BranchCard::Failed);
+    match worktree.merge.as_ref().map(|merge| &merge.step) {
+        Some(MergeStep::Failed) => return Some(BranchCard::Failed),
+        Some(MergeStep::Queued) => return Some(BranchCard::Queued),
+        _ => {}
     }
     if worktree.merge.is_some() || session.state != Wait || is_working(session) || session.queued.as_ref().is_some_and(|queued| !queued.is_empty()) {
         return None;
     }
     let status = worktree.status.as_ref().filter(|status| has_news(status) && snoozed != Some(&branch_signature(status)))?;
     Some(BranchCard::Ready(status))
+}
+
+/// Busy for the queue: it works, asks something, has a message waiting, or its branch is still being set up.
+fn is_busy(session: &Session) -> bool {
+    session.state == Perm
+        || is_working(session)
+        || session.queued.as_ref().is_some_and(|queued| !queued.is_empty())
+        || session.worktree.as_ref().is_some_and(|worktree| worktree.setting_up == Some(true))
+}
+
+/// What the queue shows of a session, none out of it; "working": its turn cannot come before its own work ends.
+pub fn queue_stage(session: &Session) -> Option<&str> {
+    let merge = session.worktree.as_ref()?.merge.as_ref().filter(|merge| merge.step == MergeStep::Queued)?;
+    let stage = merge.stage.as_ref()?;
+    Some(if *stage == QueueStage::Waiting && is_busy(session) { "working" } else { stage.as_str() })
+}
+
+/// Whether "Merge when ready" has something to take, now or once the session has finished.
+pub fn can_queue(session: &Session) -> bool {
+    session
+        .worktree
+        .as_ref()
+        .is_some_and(|worktree| worktree.merge.as_ref().is_none_or(|merge| merge.step == MergeStep::Failed) && (is_busy(session) || worktree.status.as_ref().is_none_or(has_news)))
+}
+
+/// The queue a session is in, or would join: the queued sessions of its computer, repository and base, the first one
+/// first, each with its place.
+pub fn queue_of<'a>(sessions: impl IntoIterator<Item = &'a Session>, of: &Session) -> Vec<(&'a Session, usize)> {
+    let place = |session: &Session| session.worktree.as_ref().map(|worktree| (worktree.main_root.clone(), worktree.base.clone()));
+    let since = |session: &Session| session.worktree.as_ref().and_then(|worktree| worktree.merge.as_ref()).and_then(|merge| merge.at).unwrap_or(0.0);
+    let mut queued: Vec<&Session> = sessions.into_iter().filter(|each| queue_stage(each).is_some() && each.machine == of.machine && place(each) == place(of)).collect();
+    queued.sort_by(|a, b| since(a).total_cmp(&since(b)).then_with(|| a.id.cmp(&b.id)));
+    queued.into_iter().zip(1..).collect()
 }
 
 /// Switching off an isolated session asks what becomes of its branch when it has work on it (or when that is not known

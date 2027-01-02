@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::js;
 use super::paths::is_full_path;
 use super::providers::is_worker_cli;
+use super::scripts::is_minutes;
 use crate::protocol::{AppIcon, Banner, BannerPlace, GitModel, NotchOpens, NotchSize, PermissionMode, Preferences, ProjectScripts, SendKey, ThreadSize, ThreadWidth};
 
 /// Days without activity after which a finished worktree goes (0: never).
@@ -140,6 +141,8 @@ pub fn parse_project_scripts(raw: &Value) -> Option<BTreeMap<String, ProjectScri
         setup: text(&scripts["setup"], MAX_SCRIPT),
         archive: text(&scripts["archive"], MAX_SCRIPT),
         commands: Some(text(&scripts["commands"], MAX_SCRIPT)).filter(|commands| !commands.is_empty()),
+        check: Some(text(&scripts["check"], MAX_SCRIPT)).filter(|check| !check.is_empty()),
+        check_minutes: scripts["checkMinutes"].as_f64().filter(|minutes| is_minutes(*minutes)).map(|minutes| minutes as u64),
         provider: scripts["provider"].as_str().filter(|provider| *provider == "claude" || is_worker_cli(provider)).map(str::to_owned),
         model: Some(text(&scripts["model"], MAX_MODEL)).filter(|model| !model.trim().is_empty()),
         permission_mode: scripts["permissionMode"].as_str().filter(|mode| ["manual", "acceptEdits", "auto", "plan"].contains(mode)).map(PermissionMode::from),
@@ -248,6 +251,22 @@ mod tests {
         let many: serde_json::Map<_, _> = (0..80).map(|n| (format!("/code/p{n}"), json!({ "setup": "a\u{0}".repeat(3000) }))).collect();
         let many = read(json!({ "projectScripts": many })).project_scripts.unwrap();
         assert_eq!((many.len(), many.values().next().unwrap().setup.len()), (MAX_PROJECT_SCRIPTS, MAX_SCRIPT));
+    }
+
+    /// keeps the check of a project and how long it may take, a wrong number left out
+    #[test]
+    fn keeps_the_check_of_a_project() {
+        let check = |scripts: serde_json::Value| {
+            let kept = read(json!({ "projectScripts": { "/code/a": scripts } })).project_scripts.unwrap().remove("/code/a").unwrap();
+            (kept.check, kept.check_minutes)
+        };
+        let command = Some("npm test".to_owned());
+        assert_eq!(check(json!({ "check": "npm test", "checkMinutes": 5 })), (command.clone(), Some(5)));
+        assert_eq!(check(json!({ "check": "", "checkMinutes": 1440 })), (None, Some(1440)));
+        for wrong in [json!(0), json!(-1), json!(1.5), json!(1441), json!("5"), json!(null)] {
+            assert_eq!(check(json!({ "check": "npm test", "checkMinutes": wrong })), (command.clone(), None), "{wrong}");
+        }
+        assert_eq!(check(json!({ "check": "a\u{0}".repeat(3000) })).0.map(|check| check.len()), Some(MAX_SCRIPT));
     }
 
     /// is told of errors, of the end and of what waits, each on its own switch

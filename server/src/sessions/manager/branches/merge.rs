@@ -7,6 +7,7 @@ use shared::types::{BranchNews, MergeProblem, MergeState, Num, OfficeEvent, Work
 use tokio::task::spawn_local;
 
 use super::check_free;
+use crate::git::worktrees::rebase::put_back_left;
 use crate::git::worktrees::starts::BaseRefs;
 use crate::git::worktrees::{Landing, branch_status, land_branch};
 use crate::i18n::{Merge, PullRequest, st};
@@ -24,6 +25,7 @@ impl SessionManager {
     pub async fn merge_branch(&self, id: &str, then_off: bool) -> Result<(), String> {
         let (session, worktree) = self.isolated(id)?;
         check_free(&session)?;
+        put_back_left(Path::new(&worktree.root), &worktree.branch).await.map_err(|error| error.0)?;
         let status = branch_status(&PathBuf::from(&worktree.root), &worktree.base).await.map_err(|error| error.0)?;
         let (tip, bases) = BaseRefs::of(Path::new(&worktree.root), &worktree.base).await.named();
         // read again: another click (another tab) may have asked meanwhile
@@ -66,8 +68,13 @@ impl SessionManager {
     async fn land(&self, session: Rc<Session>, worktree: WorktreeInfo, retried: bool, then_off: bool) {
         self.stop_setup(&worktree.root).await;
         let worktree = WorktreeInfo { setting_up: false, ..worktree };
-        let landing =
-            Landing { main_root: PathBuf::from(&worktree.main_root), worktree_root: PathBuf::from(&worktree.root), branch: worktree.branch.clone(), base: worktree.base.clone() };
+        let landing = Landing {
+            main_root: PathBuf::from(&worktree.main_root),
+            worktree_root: PathBuf::from(&worktree.root),
+            branch: worktree.branch.clone(),
+            base: worktree.base.clone(),
+            checked: None,
+        };
         if let Err(problem) = land_branch(landing).await {
             session.finish_preparing(true);
             if problem == MergeProblem::Behind && !retried {
@@ -83,20 +90,29 @@ impl SessionManager {
             self.merge_failed(&session, worktree, problem, then_off);
             return;
         }
-        if let Err(text) = self.move_out(&session, BranchNews::Merged).await {
-            self.merge_failed(&session, worktree, MergeProblem::Git { text }, then_off);
-            session.finish_preparing(!then_off);
-            return;
+        self.landed(&session, then_off, |text| self.merge_failed(&session, worktree, MergeProblem::Git { text }, then_off)).await;
+    }
+
+    /// What follows a landing, the session held: it leaves its worktree (`failed` told why when it cannot), what waited
+    /// goes, and it is switched off when asked.
+    pub(super) async fn landed(&self, session: &Rc<Session>, then_off: bool, failed: impl FnOnce(String)) {
+        let left = self.move_out(session, BranchNews::Merged).await;
+        let merged = left.is_ok();
+        if let Err(text) = left {
+            failed(text);
         }
         session.finish_preparing(!then_off);
         let id = session.snapshot().id;
-        if then_off && let Err(error) = self.forget(&id, None).await {
+        if merged
+            && then_off
+            && let Err(error) = self.forget(&id, None).await
+        {
             self.deps.log(&format!("cannot switch off {id} once merged: {error}"));
         }
     }
 
     fn merge_failed(&self, session: &Session, worktree: WorktreeInfo, problem: MergeProblem, then_off: bool) {
-        session.set_worktree(Some(WorktreeInfo { merge: Some(MergeState::Failed { problem, then_off }), ..worktree }));
+        session.set_worktree(Some(WorktreeInfo { merge: Some(MergeState::Failed { problem, then_off, queued: false }), ..worktree }));
         self.look_again(&session.snapshot().id);
     }
 

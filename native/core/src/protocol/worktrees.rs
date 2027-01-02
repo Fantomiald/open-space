@@ -4,7 +4,12 @@ use serde::{Deserialize, Serialize};
 
 pub use shared::types::{BranchAction, ChecksState, Forge, PullRequestState, ReviewState, StartPoints, Ticket};
 words!(SwitchOff { Merge = "merge", Keep = "keep", Discard = "discard" });
-words!(MergeStep { Asked = "asked", Failed = "failed" });
+words!(MergeStep { Asked = "asked", Failed = "failed", Queued = "queued" });
+words!(
+    /// What the server does of a session in the queue of its repository and base.
+    QueueStage { Waiting = "waiting", Preparing = "preparing", Rebasing = "rebasing", Checking = "checking", Landing = "landing", Fixing = "fixing" }
+);
+words!(QueueReturn { Conflict = "conflict", Red = "red" });
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -39,6 +44,29 @@ pub enum MergeProblem {
         text: String,
     },
     Stopped,
+    Conflict {
+        #[serde(default)]
+        files: Vec<String>,
+    },
+    Red {
+        #[serde(default)]
+        code: i64,
+        #[serde(default)]
+        output: String,
+    },
+    NoStart {
+        #[serde(default)]
+        code: i64,
+        #[serde(default)]
+        output: String,
+    },
+    TimedOut {
+        #[serde(default)]
+        minutes: u64,
+        #[serde(default)]
+        output: String,
+    },
+    NoCheck,
     #[serde(other)]
     Other,
 }
@@ -50,6 +78,14 @@ pub struct Merge {
     pub retried: Option<bool>,
     pub then_off: Option<bool>,
     pub problem: Option<MergeProblem>,
+    /// a failure that came from the queue, where trying again takes it back
+    pub queued: Option<bool>,
+    pub stage: Option<QueueStage>,
+    /// in the queue since then: its place
+    pub at: Option<f64>,
+    /// how many times the queue sent it back to its session, and why the last time
+    pub returns: Option<u64>,
+    pub why: Option<QueueReturn>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -62,6 +98,8 @@ pub struct WorktreeInfo {
     pub home: String,
     pub status: Option<BranchStatus>,
     pub can_pr: Option<bool>,
+    /// the project has a check command, which the queue runs before it merges
+    pub can_check: Option<bool>,
     pub borrowed: Option<bool>,
     pub own: Option<bool>,
     pub setting_up: Option<bool>,

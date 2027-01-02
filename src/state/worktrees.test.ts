@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { BranchRow, BranchStatus, FolderRepo, SessionInfo, SessionState, WorktreeInfo } from '../../shared/protocol.ts';
-import { asksBeforeSwitchingOff, branchCard, branchLines, branchPreview, branchSignature, checkedByDefault, keyOf, loss, occupants, shownFolder, startsIsolated } from './worktrees.ts';
+import type { BranchRow, BranchStatus, FolderRepo, QueueStage, SessionInfo, SessionState, WorktreeInfo } from '../../shared/protocol.ts';
+import { asksBeforeSwitchingOff, branchCard, branchLines, branchPreview, branchSignature, canQueue, checkedByDefault, keyOf, loss, occupants, queueOf, queueStage, shownFolder, startsIsolated } from './worktrees.ts';
 
 const session = (id: string, state: SessionState, extra: Partial<SessionInfo> = {}): SessionInfo => ({
   id, name: id, cwd: '/work/garden', model: '', activeModel: '', permissionMode: 'auto', state, stateSince: 1000, createdAt: 0, turns: 1, permissions: [],
@@ -55,12 +55,64 @@ describe("an isolated session's card", () => {
     assert.equal(branchCard(session('Lina', 'wait', { worktree: worktree({ status: status({ ahead: 1 }), merge: { step: 'asked', retried: false } }) }), undefined), null);
   });
 
+  it('stays in the queue at every stage, while it works too, and whatever was put off', () => {
+    const queued = (stage: QueueStage, state: SessionState = 'wait') => session('Lina', state, { worktree: worktree({ status: status({ ahead: 1 }), merge: { step: 'queued', stage, at: 1 } }) });
+    for (const stage of ['waiting', 'preparing', 'rebasing', 'checking', 'landing', 'fixing'] as const) assert.deepEqual(branchCard(queued(stage), undefined), { kind: 'queued' }, stage);
+    for (const state of ['work', 'perm', 'starting', 'error'] as const) assert.deepEqual(branchCard(queued('waiting', state), undefined), { kind: 'queued' }, state);
+    assert.deepEqual(branchCard(queued('waiting'), branchSignature(status({ ahead: 1 }))), { kind: 'queued' });
+  });
+
   it('asks before switching off only with work on the branch, and shows the main folder', () => {
     assert.equal(asksBeforeSwitchingOff(session('Lina', 'wait', { worktree: worktree({ status: status({ dirty: 1 }) }) })), true);
     assert.equal(asksBeforeSwitchingOff(session('Lina', 'wait', { worktree: worktree({ status: status() }) })), false);
     assert.equal(asksBeforeSwitchingOff(session('Lina', 'wait', { worktree: worktree() })), true, 'not known yet: asked');
     assert.equal(asksBeforeSwitchingOff(session('Lina', 'wait')), false);
     assert.equal(shownFolder(session('Lina', 'wait', { cwd: worktree().root, worktree: worktree() })), '/work/garden');
+  });
+});
+
+describe('the queue of a repository', () => {
+  const queued = (id: string, at: number, extra: Partial<WorktreeInfo> = {}, more: Partial<SessionInfo> = {}) =>
+    session(id, 'wait', { worktree: worktree({ ...extra, merge: { step: 'queued', stage: 'waiting', at } }), ...more });
+  const names = (list: readonly SessionInfo[], of: SessionInfo) => queueOf(list, of).map(({ session: { id }, place }) => `${place} ${id}`);
+
+  it('goes by the time each one took its place, whatever the order of the list', () => {
+    const zoe = queued('Zoe', 30), hugo = queued('Hugo', 10), lina = queued('Lina', 20);
+    assert.deepEqual(names([zoe, hugo, lina], lina), ['1 Hugo', '2 Lina', '3 Zoe']);
+    assert.deepEqual(names([queued('b', 5), queued('a', 5)], queued('a', 5)), ['1 a', '2 b'], 'the same moment: one order on every screen');
+  });
+
+  it('keeps two bases, two repositories and two computers apart, and leaves out who is not queued', () => {
+    const lina = queued('Lina', 20);
+    const list = [
+      lina, queued('Dev', 1, { base: 'develop' }), queued('Web', 2, { mainRoot: '/work/web' }), queued('Far', 3, {}, { machine: 'studio' }),
+      session('Asked', 'wait', { worktree: worktree({ merge: { step: 'asked', retried: false } }) }), session('Plain', 'wait'),
+      session('Failed', 'wait', { worktree: worktree({ merge: { step: 'failed', queued: true, problem: { kind: 'noCheck' } } }) }),
+    ];
+    assert.deepEqual(names(list, lina), ['1 Lina']);
+    assert.deepEqual(names(list, list[3]!), ['1 Far']);
+    assert.deepEqual(names(list, session('Plain', 'wait')), []);
+  });
+
+  it('says a session waits for its turn, or for its own work to end', () => {
+    const lina = queued('Lina', 1);
+    assert.equal(queueStage(lina), 'waiting');
+    for (const busy of [{ state: 'work' }, { state: 'perm' }, { background: { tasks: 1 } }, { queued: [{ id: 'm' }] }] as unknown as Partial<SessionInfo>[]) assert.equal(queueStage({ ...lina, ...busy }), 'working');
+    assert.equal(queueStage({ ...lina, state: 'work', worktree: worktree({ merge: { step: 'queued', stage: 'fixing', at: 1 } }) }), 'fixing', 'what it works on is what sent it back');
+    assert.equal(queueStage(session('Plain', 'wait')), null);
+  });
+});
+
+describe('taking a place in the queue', () => {
+  it('is offered while the session works, and at rest only with something to merge', () => {
+    const at = (state: SessionState, extra: Partial<WorktreeInfo>) => canQueue(session('Lina', state, { worktree: worktree(extra) }));
+    assert.equal(at('work', { status: status() }), true);
+    assert.equal(at('wait', { status: status() }), false);
+    assert.equal(at('wait', { status: status({ dirty: 1 }) }), true);
+    assert.equal(at('wait', { status: status({ ahead: 1 }), merge: { step: 'failed', problem: { kind: 'behind' } } }), true);
+    assert.equal(at('work', { merge: { step: 'asked', retried: false } }), false);
+    assert.equal(at('work', { merge: { step: 'queued', stage: 'waiting', at: 1 } }), false);
+    assert.equal(canQueue(session('Lina', 'work')), false, 'no branch of its own');
   });
 });
 

@@ -81,7 +81,7 @@ fn full() -> Value {
         "limitOrigin": { "agent": "claude", "backAt": 1 }, "agentLimits": { "codex": 1 }, "pendingHandoff": { "from": "claude", "since": null },
         "pendingSwitch": { "to": "codex", "reason": "limit" }, "accountChosen": true,
         "worktree": { "branch": "b", "base": "main", "root": "/r/w", "mainRoot": "/r", "home": "/r", "status": { "ahead": 1, "behind": 0, "files": 1, "dirty": 0, "head": "abc" },
-            "canPr": true, "borrowed": true, "merge": { "step": "failed", "problem": { "kind": "git", "text": "no" }, "thenOff": true } },
+            "canPr": true, "canCheck": true, "borrowed": true, "merge": { "step": "failed", "problem": { "kind": "git", "text": "no" }, "thenOff": true } },
         "checkout": "/r", "toldPlace": "/r", "toldSharedBrowser": true, "toldChrome": true, "toldSecrets": true, "toldWorkers": true, "toldMods": true, "agent": "x", "runEnd": "succeeded",
         "role": "dev", "allowedTools": ["Read"], "alwaysAllowed": ["Bash(ls)"], "steers": true, "restrict": { "plugins": ["a@b"], "mcpServers": ["c"], "claudeMd": ["d"], "skills": ["e"], "autoMemoryOff": true, "tools": ["Workflow"] }
     }"#;
@@ -261,6 +261,38 @@ fn keeps_the_good_of_a_list_and_drops_the_bad() {
     let sent = session("s1", json!({ "effort": "huge", "pullRequests": [{ "url": "javascript:alert(1)" }], "tags": "x", "unknown": true }));
     let kept = through(&json!({ "t": "session", "session": sent })).unwrap();
     assert_eq!(kept["session"], session(&prefixed("s1"), json!({ "pullRequests": [], "machine": M })));
+}
+
+/// keeps where a session stands in the queue of merges, word by word, and nothing else of it
+#[test]
+fn keeps_where_a_session_stands_in_the_queue() {
+    let sent = |merge: &Value| {
+        let worktree = json!({ "branch": "b", "base": "main", "root": "/r/w", "mainRoot": "/r", "home": "/r", "merge": merge });
+        through(&json!({ "t": "session", "session": session("s1", json!({ "worktree": worktree })) })).unwrap()["session"]["worktree"]["merge"].clone()
+    };
+    let failed = |problem: Value| json!({ "step": "failed", "problem": problem, "queued": true });
+    let mut kept: Vec<Value> = ["waiting", "preparing", "rebasing", "checking", "landing"].map(|stage| json!({ "step": "queued", "stage": stage, "at": 1 })).into();
+    kept.extend(["conflict", "red"].map(|why| json!({ "step": "queued", "stage": "fixing", "at": 1, "returns": 2, "why": why })));
+    kept.extend([
+        failed(json!({ "kind": "conflict", "files": ["a.ts"] })),
+        failed(json!({ "kind": "red", "code": 1, "output": "1 failed" })),
+        failed(json!({ "kind": "noStart", "code": 127, "output": "not found" })),
+        failed(json!({ "kind": "timedOut", "minutes": 20, "output": "" })),
+        failed(json!({ "kind": "noCheck" })),
+    ]);
+    for merge in kept {
+        assert_eq!(sent(&with(&merge, json!({ "odd": 1 }))), merge);
+    }
+    for odd in [
+        json!({ "step": "queued", "stage": "asleep", "at": 1 }),
+        json!({ "step": "queued", "stage": "waiting" }),
+        failed(json!({ "kind": "conflict", "files": "a.ts" })),
+        failed(json!({ "kind": "red", "output": "no code" })),
+    ] {
+        assert_eq!(sent(&odd), Value::Null, "{odd}");
+    }
+    let odd = json!({ "step": "queued", "stage": "fixing", "at": 1, "returns": "two", "why": "tired" });
+    assert_eq!(sent(&odd), json!({ "step": "queued", "stage": "fixing", "at": 1 }));
 }
 
 /// leads nowhere but to web addresses and to names of kept files

@@ -351,7 +351,7 @@ fn keys(app: &Snowkite, id: &str) -> Option<Item> {
 
 fn view_rows(app: &Snowkite, id: &str, several: bool, detached: bool) -> Vec<Item> {
     let words = &t().session.detail;
-    let mut rows = vec![];
+    let mut rows: Vec<Item> = crate::screens::branches::menu_item(app, id).into_iter().collect();
     if several {
         let zoomed = app.state.desk.ui().zoomed.as_deref() == Some(id);
         let session = id.to_owned();
