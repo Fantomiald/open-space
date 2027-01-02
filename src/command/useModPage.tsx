@@ -5,9 +5,10 @@ import { MAX_TEAM_TASK } from '../../shared/teams.ts';
 import { isModCallName, isModStoreName, MAX_MOD_CALL, MAX_SESSION_DRAFT, type ModAnswer, modPageUrl, type ModInfo } from '../../shared/mods.ts';
 import type { ClientMessage, SessionState } from '../../shared/protocol.ts';
 import { t } from '../i18n/index.ts';
-import { awaitModEnv, costsForMods, isModData, MOD_TOKENS, onModStore, pipelineForMods, quotaForMods, sessionsForMods, type ModData } from '../state/mods.ts';
+import { awaitModEnv, costsForMods, filesToAsk, isModData, MOD_TOKENS, onModStore, pipelineForMods, quotaForMods, sessionsForMods, type ModData } from '../state/mods.ts';
 import { awaitModAnswer, connectionOf } from '../state/mod-services.ts';
-import { canNow } from './useCan.ts';
+import { ModFilesChoice } from './ModFiles.tsx';
+import { canNow, useCan } from './useCan.ts';
 import { useSessions, type CommandPostState } from '../state/sessions.ts';
 import { Modal } from './Modal.tsx';
 
@@ -58,15 +59,20 @@ function currentTheme() {
  * refresh (the button, and the pace of its settings while `paced`), and the trigger it asks to start. The button runs
  * the mod's refresh trigger when its settings name one: it turns while the run works, then the page loads again.
  */
-export function useModPage(mod: ModInfo, paced: boolean) {
+export function useModPage(mod: ModInfo, paced: boolean, inBanner = false) {
   const words = t.mods;
   // on a linked phone, what a mod's page asks of the server that a phone may not have (its variables, its store) stays unanswered, without a word
   const send = useSessions((s) => s.send);
   const quietSend = useCallback((message: ClientMessage) => canNow(message.t) && send(message), [send]);
   const frame = useRef<HTMLIFrameElement>(null);
   const [loads, setLoads] = useState(0);
-  // the height its page says its content needs
+  // the height its page, or the question shown in its place, says its content needs
   const [fit, setFit] = useState<number | null>(null);
+  // its files: what the user is asked in place of the page, which loads again once what it may open changes
+  // never asked in the banner nor its previews, too small to read the paths one agrees to: the mod's settings offer it there
+  const answers = useCan('allowModFiles') && !inBanner;
+  const asksFiles = answers && !mod.draft && filesToAsk(mod).length > 0;
+  const access = JSON.stringify(mod.fileStates);
   // the trigger or the pipeline its page asked to start, until the user says yes or no
   const [asked, setAsked] = useState<{ kind: 'trigger' | 'pipeline'; id: string; name: string; task: string } | null>(null);
   // set while the page refreshes itself (the kit's OpenSpace.onRefresh): a refresh tells it rather than loading it again
@@ -122,8 +128,8 @@ export function useModPage(mod: ModInfo, paced: boolean) {
     refreshed.current = finish;
     const replies = pageRefresh.current?.replies ?? true;
     refresh();
-    // a page refreshing itself without saying when it is done: the button turns a moment
-    if (!replies) finish();
+    // a page refreshing itself without saying when it is done, or not shown while its files are asked for: the button turns a moment
+    if (!replies || asksFiles) finish();
   };
 
   // the pace set in its settings, while it is shown
@@ -247,11 +253,11 @@ export function useModPage(mod: ModInfo, paced: boolean) {
       for (const stop of callWaits) stop();
       pageRefresh.current = null;
     };
-  }, [loads, mod.version, mod.id, mod.url, mod.trigger, mod.pipeline, mod.connection, send, quietSend, words]);
+  }, [loads, access, asksFiles, mod.version, mod.id, mod.url, mod.trigger, mod.pipeline, mod.connection, send, quietSend, words]);
 
-  const page = (
+  const page = asksFiles ? <ModFilesChoice mod={mod} onFit={setFit} /> : (
     <iframe
-      key={`${mod.version}:${loads}`} ref={frame} className="cp-mod__page" title={mod.name} src={`${modPageUrl(mod.url, location)}?v=${mod.version}`}
+      key={`${mod.version}:${loads}:${access}`} ref={frame} className="cp-mod__page" title={mod.name} src={`${modPageUrl(mod.url, location)}?v=${mod.version}`}
       sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-presentation"
       allow="fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-write"
       referrerPolicy="no-referrer" onLoad={() => refreshed.current()}

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use rune::tok::TextStyle;
 use rune::{Cx, El, TextEdit, Tx, col, el, row, text};
-use snowkite_core::protocol::{ClientMessage, Mod, ModEnvValue, ModIcon, ModSettings, Preferences};
+use snowkite_core::protocol::{ClientMessage, Mod, ModEnvValue, ModFileAccess, ModIcon, ModSettings, Preferences};
 use snowkite_core::rules::js;
 use snowkite_core::rules::mods::tool_of_mod;
 use snowkite_core::words::t;
@@ -16,9 +16,10 @@ use crate::kit::fields::Field;
 use crate::kit::over::{Opt, over, select};
 use crate::kit::{Button, Choice, Tone, dot, segmented, sheet, switch};
 use crate::screens::mods::connect::{self, account_name};
+use crate::screens::mods::files;
 use crate::screens::mods::page::{Picker, picker as pick_icon};
 use crate::screens::questions::{KeyRows, secret_rows};
-use crate::screens::shared::marks::can_set;
+use crate::screens::shared::marks::{can, can_set};
 use crate::screens::shared::place;
 use crate::theme::sizes;
 use crate::{Snowkite, icons};
@@ -197,6 +198,34 @@ fn service(app: &Snowkite, of: &Mod) -> Option<El> {
     Some(place::panel_part(words.row, None, sheet::rows([row.build(theme, false, false)], theme), theme))
 }
 
+/// The files outside its folder it asks for: what was answered for each, changed at once.
+fn outside(app: &Snowkite, of: &Mod) -> Option<El> {
+    if of.file_states.is_empty() {
+        return None;
+    }
+    let (theme, words) = (&app.look.theme, &t().mods.files);
+    let answers = can(&app.state.store, "allowModFiles", None);
+    let lines = of.file_states.iter().map(|file| {
+        let (said, act) = match file.state {
+            ModFileAccess::Allowed => (words.states.allowed, Some((words.withdraw, Tone::Quiet))),
+            ModFileAccess::Ask => (words.states.ask, Some((words.allow, Tone::Secondary))),
+            ModFileAccess::Denied => (words.states.denied, Some((words.allow, Tone::Secondary))),
+            ModFileAccess::Closed => (words.states.closed, None),
+            ModFileAccess::Missing => (words.states.missing, None),
+            // one a newer server has: nothing to answer
+            ModFileAccess::Other(_) => ("", None),
+        };
+        let act = act.filter(|_| answers).map(|(act, tone)| {
+            let (id, asked, allow) = (of.id.clone(), [files::shown(file)], file.state != ModFileAccess::Allowed);
+            let button = Button::new(format!("mod-set-file-{}", file.name), act).tone(tone).small();
+            let button = button.on_press(move |app: &mut Snowkite, tx: &mut Tx| files::answer(app, &id, &asked, allow, tx)).build(theme);
+            el().shrink_by(0.0).child(button.label((words.act_on)(act, &file.real)))
+        });
+        row().w_full().gap(sizes::SPACE_3).items_center().child(files::line(&file.real, &[said], theme).grow(1.0)).children(act)
+    });
+    Some(place::panel_part(words.row, None, col().w_full().gap(sizes::SPACE_2).children(lines.collect::<Vec<_>>()), theme))
+}
+
 /// Where a mod shows besides its page: what is turned here is done at once.
 fn placed(app: &Snowkite, of: &Mod) -> El {
     let (theme, words, ui) = (&app.look.theme, &t().mods.settings_view, app.state.desk.ui());
@@ -252,6 +281,7 @@ pub fn settings(app: &Snowkite, id: &str, cx: &mut Cx<Snowkite>) -> El {
 
     let mut parts = vec![placed(app, of)];
     parts.extend(service(app, of));
+    parts.extend(outside(app, of));
 
     // its fields
     let name = Field::new("mod-set-name", words.name, &form.name).on_change(|app: &mut Snowkite, _| cut(&mut app.mod_windows.form.name, MAX_NAME)).on_submit(save);

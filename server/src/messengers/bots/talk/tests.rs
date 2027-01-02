@@ -1324,7 +1324,8 @@ mod claude {
         local(async {
             let folder = tempfile::tempdir().unwrap();
             let started = folder.path().join("started");
-            let agent = agent_on(folder.path(), &format!("touch {}; sleep 60; echo '{{\"result\":\"late\"}}'", started.display()));
+            // exec, with no program started between the file and the sleep: one forked as the stop arrives can miss its signal
+            let agent = agent_on(folder.path(), &format!(": > {}; exec sleep 60", started.display()));
             let answer = tokio::task::spawn_local({
                 let agent = agent.clone();
                 async move { agent.ask(("b1", "Telegram"), "", "hello", None).await }

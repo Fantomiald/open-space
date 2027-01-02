@@ -6,6 +6,7 @@ import { t } from '../i18n/index.ts';
 import { useSessions } from '../state/sessions.ts';
 import { AlertIcon, KeyIcon, SparklesIcon } from './Icons.tsx';
 import { useModAccount } from './ModConnect.tsx';
+import { ModFilesField } from './ModFiles.tsx';
 import { SecretRows } from './SecretPrompt.tsx';
 import { ModIconPicker } from './ModIconPicker.tsx';
 import { hasLogo, ModLogo, originOf } from './ModLogo.tsx';
@@ -80,6 +81,7 @@ export function ModSettingsView({ mod, onClose }: { mod: ModInfo; onClose: () =>
             </div>
           </PanelPart>
         )}
+        <ModFilesField mod={mod} />
         <PanelPart title={words.look}>
           <div className="cp-mod-form__fields">
             <label className="cp-field">

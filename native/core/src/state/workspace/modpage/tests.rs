@@ -670,3 +670,12 @@ fn a_mod_opened_for_the_first_time_is_said_to_be_seen_once() {
     let mut made = window_on(Mod { draft: true, opened: false, ..manifest() });
     assert!(see(&mut made).is_empty(), "one being made is not opened yet");
 }
+
+#[test]
+fn a_changed_answer_about_its_files_loads_the_page_again() {
+    let mut window = window();
+    let mut mod_ = manifest();
+    mod_.file_states = serde_json::from_value(json!([{ "name": "limits", "real": "/home/sam/limits.json", "state": "allowed" }])).unwrap();
+    hear(&mut window.state, json!({ "t": "mods", "mods": [mod_] }));
+    assert_eq!(window.page().load(), (7, 1), "what it was told before the answer is stale");
+}

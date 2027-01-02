@@ -23,7 +23,7 @@ use crate::devices::linked::answers::{DeviceAnswers, Held as HeldAnswer};
 use crate::devices::linked::computer_scope::{Caller, computer_may, computer_scope, shown_to};
 use crate::devices::linked::devices::{Claim, Devices, Link, Pairing, parse_claim_input, parse_link_input};
 use crate::devices::push::Pipe;
-use crate::machines::link::Dial;
+use crate::machines::link::{Dial, Timing};
 use crate::settings::preferences::default_preferences;
 use crate::web::http::sides::{self, ClaimOutcome, LinkOutcome};
 use crate::web::http::{Connection, Door, Options, Server};
@@ -36,9 +36,35 @@ pub async fn local<T>(test: impl Future<Output = T>) -> T {
     LocalSet::new().run_until(test).await
 }
 
-/// Waits until `ready` is true, or fails after five seconds.
+/// Longer than a loaded computer takes over anything: for a wait that only ends a test that would hang.
+pub const LONG: Duration = Duration::from_secs(60);
+
+/// A link that waits out a loaded computer: a silent one is dead after 30 s here, 20 s for real.
+pub const TIMING: Timing = Timing {
+    ping: Duration::from_millis(30),
+    dead: Duration::from_secs(30),
+    min_retry: Duration::from_millis(5),
+    max_retry: Duration::from_millis(40),
+    stale: Duration::from_secs(300),
+};
+
+/// For the tests of the silence itself: dead after 2 s, so that a stall of a loaded computer is not taken for it.
+pub const SILENT: Timing = Timing { dead: Duration::from_secs(2), ..TIMING };
+
+/// Waits until `ready` is true, or fails after [`LONG`].
 pub async fn until(what: &str, ready: impl Fn() -> bool) {
-    for _ in 0..1000 {
+    until_within(LONG, what, ready).await;
+}
+
+/// Waits for a [`SILENT`] link to be found dead. The stand-in's own server pings every 25 s and closes what does not
+/// answer: a longer wait would pass with a link that drops nothing on silence.
+pub async fn found_dead(ready: impl Fn() -> bool) {
+    until_within(Duration::from_secs(15), "found dead", ready).await;
+}
+
+async fn until_within(limit: Duration, what: &str, ready: impl Fn() -> bool) {
+    let end = tokio::time::Instant::now() + limit;
+    while tokio::time::Instant::now() < end {
         if ready() {
             return;
         }

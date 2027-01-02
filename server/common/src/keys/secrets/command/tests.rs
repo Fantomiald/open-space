@@ -200,7 +200,6 @@ async fn says_the_output_as_it_comes_and_hands_the_input_over() {
         loop {
             match session.next().await.unwrap() {
                 Said::Output(bytes) => rest += std::str::from_utf8(&bytes).unwrap(),
-                Said::Word(Word::More) if rest.is_empty() => {}
                 Said::Word(Word::More) => session.tell(Told::InputEnd),
                 Said::Word(word) => break assert_eq!(word, Word::Ended(0)),
             }

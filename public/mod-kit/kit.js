@@ -102,6 +102,34 @@
     calls.set(id, { resolve, reject });
     say({ kind: 'call', call: id, operation, args });
   });
+  // the files of mod.json ("files"), outside the mod's folder: the version of each as last read or saved, by name
+  const versions = new Map();
+  const noAccess = (error) => {
+    if (error.reason === 'disconnected') error.reason = 'not-allowed';
+    throw error;
+  };
+  const files = {
+    /**
+     * The text of the file named `name`, null when it is not there yet. Rejects with an Error whose `reason` is
+     * 'not-allowed' (the user has not allowed it in Snowkite) or 'failed'.
+     */
+    async read(name) {
+      const { text, version } = await call('file-read', { name }).catch(noAccess);
+      versions.set(name, version);
+      return text;
+    },
+    /**
+     * Saves `text` in the file named `name`. A file that changed since it was last read or saved is not written over:
+     * rejects with `reason` 'changed' and `text`, the file as it is now.
+     */
+    async write(name, text) {
+      const answer = await call('file-write', { name, text, version: versions.get(name) ?? '' }).catch(noAccess);
+      versions.set(name, answer.version);
+      if (answer.saved) return;
+      const message = language.startsWith('fr') ? 'Le fichier a changé depuis sa lecture.' : 'The file changed since it was read.';
+      throw Object.assign(new Error(message), { reason: 'changed', text: answer.text });
+    },
+  };
   /** Opens Snowkite's new session with `text` written in its field: the user picks the folder and sends it, or not. `ticket`: { key, title, url }, what it is for; `folder`: the one picked to begin with. */
   const draftSession = (text, { ticket, folder } = {}) => say({ kind: 'draft-session', text: String(text), ...(folder ? { folder: String(folder) } : {}), ...(ticket ? { ticket: { key: String(ticket.key ?? ''), title: String(ticket.title ?? ''), url: String(ticket.url ?? '') } } : {}) });
   /** Shows a session of `watch('sessions')`, by its `id`. */
@@ -887,7 +915,7 @@
     return dismiss;
   }
 
-  window.OpenSpace = { ready, watch, data, env, onRefresh, toast, runTrigger, launchPipeline, draftSession, openSession, connect, call, store, last, json, format, h, icon, get language() { return language; } };
+  window.OpenSpace = { ready, watch, data, env, onRefresh, toast, runTrigger, launchPipeline, draftSession, openSession, connect, call, files, store, last, json, format, h, icon, get language() { return language; } };
   const contentHeight = () => {
     const body = document.body;
     // what the content covers, nested parts included (a wrapper in display: contents has no box of its own)

@@ -42,7 +42,7 @@ function Ask() {
 }
 
 function Strip({ mod }: { mod: ModInfo }) {
-  const { page } = useModPage(mod, false);
+  const { page } = useModPage(mod, false, true);
   return <div className="cp-studio__strip" role="group" aria-label={mod.name}>{page}</div>;
 }
 

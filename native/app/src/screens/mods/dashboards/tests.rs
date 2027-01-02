@@ -161,7 +161,7 @@ impl Bench {
     /// What was sent to the server since last asked, but the ordinary life of the window.
     fn said(&mut self) -> Vec<Value> {
         let all: Vec<Value> = self.sent.try_iter().map(|one| serde_json::from_str(&one).expect("JSON")).collect();
-        all.into_iter().filter(|one| matches!(one["t"].as_str(), Some("preferences" | "create" | "deleteMod" | "installMod" | "modSeen"))).collect()
+        all.into_iter().filter(|one| matches!(one["t"].as_str(), Some("preferences" | "create" | "deleteMod" | "installMod" | "modSeen" | "allowModFiles"))).collect()
     }
 
     /// The dashboards last asked for, and nothing else was.
@@ -819,4 +819,18 @@ fn a_mod_of_the_catalogue_is_installed_from_the_menu_and_put_there() {
 fn a_dashboard_with_nothing_on_it_is_not_no_dashboard() {
     let bench = Bench::sized((1500.0, 900.0), &mods(), &json!([board("one", &[])]));
     assert!(bench.says(t().mods.dashboards.empty));
+}
+
+#[test]
+fn a_tile_asks_about_its_mods_files_in_place_of_its_page() {
+    let file = |state: &str| json!([{ "name": "limits", "real": "/home/sam/team/limits.json", "state": state }]);
+    let clock = |state: &str| json!([a_mod("clock", json!({ "fileStates": file(state) }))]);
+    let dashboards = json!([board("one", &[tile("clock", [0, 0, 4, 10])])]);
+    let mut bench = Bench::sized((1500.0, 900.0), &clock("ask"), &dashboards);
+    assert!(bench.says("Let Clock change this file?") && bench.says("/home/sam/team/limits.json"));
+    assert!(bench.rt.native_views().is_empty());
+    bench.press("files-clock-allow");
+    assert_eq!(bench.said(), [json!({ "t": "allowModFiles", "id": "clock", "files": [{ "name": "limits", "real": "/home/sam/team/limits.json" }], "allow": true })]);
+    bench.hears(&json!({ "t": "mods", "mods": clock("allowed") }));
+    assert_eq!(bench.rt.native_views().len(), 1);
 }

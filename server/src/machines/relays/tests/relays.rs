@@ -7,11 +7,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use shared::types::{ClientMessage, MachineState, ServerMessage, SessionOptions};
 
-use super::{POLL, TIMING, World, online, pause, state};
+use super::{POLL, World, online, pause, state};
 use crate::base::json as js;
 use crate::i18n::st;
 use crate::machines::link::Timing;
-use crate::machines::link::tests::{StandIn, local, session, until};
+use crate::machines::link::tests::{LONG, SILENT, StandIn, TIMING, found_dead, local, session, until};
 use crate::machines::relays::{MachineRelays, PageRelay};
 
 /// A page of this computer, with what it was sent.
@@ -89,7 +89,7 @@ async fn a_session_an_agent_starts_on_a_machine_is_told_once_it_started() {
         let world = world().await;
         let relays = world.open();
         online(&relays).await;
-        let started = relays.start(&world.id, go(), Duration::from_secs(5));
+        let started = relays.start(&world.id, go(), LONG);
         let machine = async {
             let options = asked(&world).await;
             assert_eq!(options["text"], "Go");
@@ -110,14 +110,14 @@ async fn gives_back_why_the_machine_refused_a_session() {
         let world = world().await;
         let relays = world.open();
         online(&relays).await;
-        let refused = relays.start(&world.id, go(), Duration::from_secs(5));
+        let refused = relays.start(&world.id, go(), LONG);
         let machine = async {
             let options = asked(&world).await;
             world.machine.raw(&json!({ "t": "toast", "kind": "error", "text": "Not in there", "ref": options["ref"] }).to_string());
         };
         let (refused, ()) = tokio::join!(refused, machine);
         assert_eq!(refused.unwrap_err(), "Not in there");
-        let trust = relays.start(&world.id, go(), Duration::from_secs(5));
+        let trust = relays.start(&world.id, go(), LONG);
         let machine = async {
             until("create", || arrived(&world, "create").len() == 2).await;
             let code = json!({ "hooks": [], "mcpServers": [], "settings": [], "instructions": true });
@@ -137,10 +137,10 @@ async fn says_why_no_session_started_on_a_machine() {
         let relays = world.open();
         online(&relays).await;
         assert_eq!(relays.start(&world.id, go(), Duration::from_millis(20)).await.unwrap_err(), (st().machines.start_unknown)("box"));
-        assert_eq!(relays.start("gone", go(), Duration::from_secs(5)).await.unwrap_err(), (st().machines.offline)(""));
+        assert_eq!(relays.start("gone", go(), LONG).await.unwrap_err(), (st().machines.offline)(""));
         world.machine.close();
         until("offline", || state(&relays) == Some(MachineState::Offline)).await;
-        assert_eq!(relays.start(&world.id, go(), Duration::from_secs(5)).await.unwrap_err(), (st().machines.offline)("box"));
+        assert_eq!(relays.start(&world.id, go(), LONG).await.unwrap_err(), (st().machines.offline)("box"));
     })
     .await;
 }
@@ -170,14 +170,14 @@ async fn tells_a_page_its_link_dropped_and_gives_back_what_was_typed() {
 async fn a_page_closed_on_a_silent_link_loses_nothing() {
     local(async {
         let world = world().await;
-        let relays = world.open();
+        let relays = MachineRelays::new(world.options(SILENT));
         let one = Page::new(&relays);
         linked(&[&one]).await;
         online(&relays).await;
         world.machine.swallow(true, true);
         assert!(one.route(json!({ "t": "send", "sessionId": world.own("s1"), "text": "as the page closes" })));
         drop(one);
-        until("offline", || state(&relays) == Some(MachineState::Offline)).await;
+        found_dead(|| state(&relays) == Some(MachineState::Offline)).await;
         world.machine.swallow(false, false);
         online(&relays).await;
         until("applied", || !world.machine.held.applied.borrow().is_empty()).await;

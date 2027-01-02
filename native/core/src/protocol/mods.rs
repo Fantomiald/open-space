@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Secret, present};
 
-pub use shared::types::{ModIcon, ModRefusal, ModSort};
+pub use shared::types::{ModFile, ModFileAccess, ModFileAsked, ModFileState, ModIcon, ModRefusal, ModSort};
 
 /// The outside services a mod may work with once the user connected it.
 pub use shared::types::ModService;
@@ -113,6 +113,10 @@ pub struct Mod {
     pub uses: Option<String>,
     /// it has what its service asks for
     pub connected: bool,
+    /// the files outside its folder its page asks to read and change
+    pub files: Vec<ModFile>,
+    /// where each leads now, and what the user answered
+    pub file_states: Vec<ModFileState>,
     /// made to be shown in the banner
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub banner: bool,

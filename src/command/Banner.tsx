@@ -102,7 +102,7 @@ function Painted({ kind }: { kind: PaintedBanner }) {
 }
 
 function ModStrip({ mod }: { mod: ModInfo }) {
-  const { page, question } = useModPage(mod, true);
+  const { page, question } = useModPage(mod, true, true);
   return <div className="cp-aquarium" data-mod role="group" aria-label={mod.name}>{page}{question}</div>;
 }
 

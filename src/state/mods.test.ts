@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { ModFileAccess } from '../../shared/mods.ts';
 import { NO_TOKENS } from '../../shared/usage.ts';
 import type { SessionInfo } from '../../shared/protocol.ts';
 import type { Team, TeamRun } from '../../shared/teams.ts';
-import { costsForMods, isModData, MOD_HEAD, modBox, NOT_PLACED, openingSpots, pipelineForMods, resizeMod, sessionsForMods } from './mods.ts';
+import { costsForMods, filesToAsk, isModData, MOD_HEAD, modBox, NOT_PLACED, openingSpots, pipelineForMods, resizeMod, sessionsForMods } from './mods.ts';
 
 const page = { width: 1440, height: 900 };
 
@@ -50,6 +51,17 @@ describe('mod windows', () => {
     assert.ok(tiny.width >= 240 && tiny.height >= 120 + MOD_HEAD);
     assert.equal(tiny.left + tiny.width, 500);
     assert.equal(tiny.top + tiny.height, 400);
+  });
+
+  it('asks only for the files not answered for, and says beside them which are never opened', () => {
+    const files = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, path: `~/${name}.json`, label: `The ${name} file` }));
+    const states = (...each: ModFileAccess[]) => ({ files, fileStates: each.map((state, at) => ({ name: files[at].name, real: `/home/${files[at].name}.json`, state })) });
+    assert.deepEqual(filesToAsk(states('ask', 'allowed', 'denied', 'closed', 'missing')), [
+      { name: 'a', real: '/home/a.json', label: 'The a file', state: 'ask' },
+      { name: 'd', real: '/home/d.json', label: 'The d file', state: 'closed' },
+      { name: 'e', real: '/home/e.json', label: 'The e file', state: 'missing' },
+    ]);
+    for (const answered of [states('allowed', 'denied', 'closed'), states('closed'), states()]) assert.deepEqual(filesToAsk(answered), [], 'no question');
   });
 
   it('only gives a mod what it may ask for', () => {

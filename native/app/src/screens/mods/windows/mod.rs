@@ -34,7 +34,7 @@ use crate::icons::tools::{Tile, mod_logo, origin_of};
 use crate::kit::shown::skeleton_line;
 use crate::kit::{Button, Dialog, Tone, frames, icon_button};
 use crate::screens::menus::{Item, MenuItems, context_menu, menu_under};
-use crate::screens::mods::connect;
+use crate::screens::mods::{connect, files};
 use crate::screens::rail::pin_item;
 use crate::screens::shared::marks::can;
 use crate::screens::window::{out, stack};
@@ -75,6 +75,8 @@ pub struct ModWindows {
     opened: Vec<String>,
     /// the size a window of its own had when it was last asked to be no taller than its content
     fitted: BTreeMap<String, Fitted>,
+    /// the height the question about a mod's files takes, by mod: its window grows to show the answers
+    asking: BTreeMap<String, f64>,
     form: settings::Form,
     #[cfg(all(target_os = "macos", debug_assertions))]
     proof: Option<proof::Proof>,
@@ -108,6 +110,11 @@ fn placement(app: &Snowkite, id: &str) -> ModPlacement {
 
 fn own_size(of: &Mod) -> Size {
     Size { width: of.width as f64, height: of.height as f64 }
+}
+
+/// The question about a mod's files was laid out, this tall.
+pub fn asking(app: &mut Snowkite, id: &str, height: f64) {
+    app.mod_windows.asking.insert(id.to_owned(), height);
 }
 
 /// The window the free ones stay within.
@@ -156,7 +163,7 @@ fn seats(app: &Snowkite) -> Vec<Seat<'_>> {
                 How::Free => lifted.or_else(|| {
                     let held = app.mod_windows.held.as_ref().filter(|held| held.id == id).and_then(|held| held.rect);
                     let spot = unplaced.iter().position(|each| each.id == id).and_then(|at| spots.get(at)).copied().unwrap_or(Point { x: 0.0, y: 0.0 });
-                    let fit = page::shown(app, WINDOW, id, None).fit;
+                    let fit = if files::asks(app, of) { app.mod_windows.asking.get(id).copied() } else { page::shown(app, WINDOW, id, None).fit };
                     Some(held.unwrap_or_else(|| mod_box(own_size(of), &placed, spot, surface, fit)))
                 }),
             };
@@ -290,10 +297,13 @@ fn head(app: &Snowkite, of: &Mod, refreshing: bool, ends: El, cx: &mut Cx<Snowki
     context_menu(format!("{key}-head"), bar, move |app| items(app, &listed))
 }
 
-/// What is under the title bar: the page, the choice of its account before it, or who is writing it.
+/// What is under the title bar: the page, the choice of its account or of its files before it, or who is writing it.
 fn body(app: &Snowkite, of: &Mod, shown: bool, cx: &mut Cx<Snowkite>) -> El {
     if let Some(tool) = connect::lacks(app, of) {
         return connect::choice(app, of, tool);
+    }
+    if files::asks(app, of) {
+        return files::choice(app, of);
     }
     if !of.draft {
         return page::page(app, WINDOW, &of.id, shown, cx);

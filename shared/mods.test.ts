@@ -10,7 +10,7 @@ describe('mods', () => {
   });
 
   it('reads a manifest half written, or wrong, as a mod that still shows', () => {
-    assert.deepEqual(readManifest(null, 'ventes'), { name: 'ventes', description: '', icon: 'puzzle', logo: null, width: MOD_SIZE.width.initial, height: MOD_SIZE.height.initial, draft: false, refresh: 0, env: [], trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null });
+    assert.deepEqual(readManifest(null, 'ventes'), { name: 'ventes', description: '', icon: 'puzzle', logo: null, width: MOD_SIZE.width.initial, height: MOD_SIZE.height.initial, draft: false, refresh: 0, env: [], trigger: null, pipeline: null, refreshTrigger: null, catalog: null, connection: null, files: [] });
     const read = readManifest({ name: '  Mes   apps ', description: 'x'.repeat(500), icon: 'unicorn', width: 5000, height: 10, draft: true }, 'apps');
     assert.equal(read.name, 'Mes apps');
     assert.equal(read.description.length, 120);
@@ -71,6 +71,23 @@ describe('mods', () => {
     assert.equal(hasNewData(10, 10), false);
     assert.equal(hasNewData(11, 10), true);
   });
+
+  it('keeps the files a mod asks for only when each is named once and its path can be shown as it is', () => {
+    const files = (raw: unknown) => readManifest({ files: raw }, 'x').files;
+    assert.deepEqual(files([{ name: 'limits', path: '~/team/limits.json', label: '  The limits \u202e of the team ' }, { name: 'drive', path: 'D:\\team\\limits.json' }]), [
+      { name: 'limits', path: '~/team/limits.json', label: 'The limits of the team' },
+      { name: 'drive', path: 'D:\\team\\limits.json', label: '' },
+    ]);
+    const good = { name: 'a', path: '/srv/a.json' };
+    for (const wrong of [
+      'x', null, { path: '/srv/a.json' }, { name: 'a.b', path: '/srv/a.json' }, { name: 'a' }, { name: 'a', path: 4 }, { name: 'a', path: 'team/limits.json' }, { name: 'a', path: '~' },
+      { name: 'a', path: '~other/a.json' }, { name: 'a', path: '/srv/a\n.json' }, { name: 'a', path: '/srv/\u202ea.json' }, { name: 'a', path: '/srv/a\u2066.json' }, { name: 'a', path: `/${'a'.repeat(500)}` },
+    ]) assert.deepEqual(files([wrong]), [], JSON.stringify(wrong));
+    assert.deepEqual(files([good, { name: 'a', path: '/srv/b.json' }]), [{ ...good, label: '' }], 'the first of a name');
+    assert.equal(files(Array.from({ length: 12 }, (_, at) => ({ name: `f${at}`, path: '/srv/a.json' }))).length, 10);
+    assert.equal(files([{ ...good, label: 'x'.repeat(200) }])[0]!.label.length, 80);
+    assert.deepEqual(files('nope'), []);
+  });
 });
 
 describe('modPageUrl', () => {
@@ -81,4 +98,5 @@ describe('modPageUrl', () => {
   it('moves it to the phone mods port through Tailscale', () => {
     assert.equal(modPageUrl(url, { protocol: 'https:', hostname: 'mac.tail1.ts.net' }), 'https://mac.tail1.ts.net:8443/mods/abc/ventes/');
   });
+
 });

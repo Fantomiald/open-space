@@ -1,6 +1,6 @@
 // The mods' windows over the office (ModWindows.tsx): where each one sits, how it is resized, and what Snowkite
 // tells a mod's page when it asks (the kit's OpenSpace.watch). Pure functions.
-import { MOD_SIZE, type ModInfo } from '../../shared/mods.ts';
+import { MOD_SIZE, type ModFileState, type ModInfo } from '../../shared/mods.ts';
 import type { Quota, SessionInfo } from '../../shared/protocol.ts';
 import type { MemberStep, TeamsState } from '../../shared/teams.ts';
 import { displayName } from '../../shared/session-names.ts';
@@ -67,6 +67,17 @@ export function resizeMod(start: Box, edge: Edge, dx: number, dy: number, surfac
   const left = edge.includes('w') ? start.left + start.width - size.width : start.left;
   const top = edge.includes('n') ? start.top + start.height - size.height : start.top;
   return { left: Math.round(within(left, 0, surface.width - size.width)), top: Math.round(within(top, surface.top ?? 0, surface.height - size.height)), ...size };
+}
+
+/**
+ * What the user is asked about a mod's files (ModFiles.tsx): the ones they have not answered for, and beside them the ones
+ * that cannot be answered for (never opened to a mod, or in a folder not there yet). Empty when there is nothing to answer. What they already answered is not asked again, so that a
+ * "Not now" for one file never takes back the yes given to another.
+ */
+export function filesToAsk({ files, fileStates }: Pick<ModInfo, 'files' | 'fileStates'>): (ModFileState & { label: string })[] {
+  if (!fileStates.some((file) => file.state === 'ask')) return [];
+  return fileStates.filter((file) => !['allowed', 'denied'].includes(file.state))
+    .map((file) => ({ ...file, label: files.find((each) => each.name === file.name)?.label ?? '' }));
 }
 
 /** The pages waiting for the variables of a mod (the kit's OpenSpace.env): the server's answer goes to each. */

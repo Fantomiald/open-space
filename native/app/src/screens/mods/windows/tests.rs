@@ -777,3 +777,102 @@ fn its_settings_name_its_account_change_it_and_disconnect_it() {
     bench.press("mod-set-connect");
     assert_eq!(bench.rt.state.state.desk.ui().mod_connecting.as_deref(), Some("clock"));
 }
+
+// ---- the files outside its folder
+
+const REAL: &str = "/home/sam/team/limits.json";
+
+/// The mod "limits", its one file answered as `state`.
+fn limits(state: &str) -> Value {
+    a_mod(
+        "limits",
+        json!({ "files": [{ "name": "limits", "path": "~/team/limits.json", "label": "The team's limits" }], "fileStates": [{ "name": "limits", "real": REAL, "state": state }] }),
+    )
+}
+
+fn asking(mods: Value) -> Bench {
+    let mut bench = Bench::sized((1500.0, 900.0), mods);
+    bench.float("limits");
+    bench.said();
+    bench
+}
+
+fn answered(allow: bool) -> Value {
+    json!({ "t": "allowModFiles", "id": "limits", "files": [{ "name": "limits", "real": REAL }], "allow": allow })
+}
+
+#[test]
+fn a_mod_asking_for_a_file_shows_where_it_leads_and_no_page_until_the_answer() {
+    let mut bench = asking(json!([limits("ask")]));
+    assert!(bench.says("Let Limits change this file?") && bench.says(REAL) && bench.says("The team's limits"), "{}", bench.rt.accessibility_json());
+    assert!(bench.rt.native_views().is_empty(), "nothing of the mod is drawn over the question");
+    bench.press("files-limits-allow");
+    assert_eq!(bench.said(), [answered(true)]);
+    // the server lists it allowed: its page
+    bench.hears(&json!({ "t": "mods", "mods": [limits("allowed")] }));
+    assert_eq!(bench.rt.native_views().len(), 1);
+    assert!(!bench.drawn("files-limits-allow"));
+}
+
+#[test]
+fn not_now_says_no_and_the_page_shows() {
+    let mut bench = asking(json!([limits("ask")]));
+    bench.press("files-limits-later");
+    assert_eq!(bench.said(), [answered(false)]);
+    bench.hears(&json!({ "t": "mods", "mods": [limits("denied")] }));
+    assert_eq!(bench.rt.native_views().len(), 1);
+}
+
+#[test]
+fn a_closed_file_is_said_and_never_answered_for() {
+    let closed = json!({ "name": "keys", "real": "/home/sam/.ssh/config", "state": "closed" });
+    let mut both = limits("ask");
+    both["fileStates"].as_array_mut().expect("a list").push(closed.clone());
+    let mut bench = asking(json!([both]));
+    assert!(bench.says("/home/sam/.ssh/config") && bench.says("Snowkite never opens this file to a mod") && bench.says("Let Limits change this file?"));
+    bench.press("files-limits-allow");
+    assert_eq!(bench.said(), [answered(true)], "the closed one is not part of the yes");
+    // closed files alone ask nothing
+    bench.hears(&json!({ "t": "mods", "mods": [a_mod("limits", json!({ "fileStates": [closed] }))] }));
+    assert!(!bench.drawn("files-limits-allow"));
+    assert_eq!(bench.rt.native_views().len(), 1);
+}
+
+#[test]
+fn a_mod_with_an_account_to_connect_asks_for_it_first() {
+    let mut both = limits("ask");
+    both["connection"] = json!("jira");
+    let bench = asking(json!([both]));
+    assert!(!bench.drawn("files-limits-allow") && bench.drawn("choice-limits"), "{}", bench.rt.accessibility_json());
+}
+
+#[test]
+fn its_settings_list_its_files_and_take_a_yes_back() {
+    let mut bench = asking(json!([limits("allowed")]));
+    bench.act(|desk| desk.open_addons(Some(AddonsPage::Mods)));
+    bench.act(|desk| desk.open_mod_settings(Some("limits")));
+    bench.said();
+    assert!(bench.says(REAL) && bench.says("Allowed"), "{}", bench.rt.accessibility_json());
+    assert!(bench.says(&format!("Withdraw: {REAL}")));
+    bench.press("mod-set-file-limits");
+    assert_eq!(bench.said(), [answered(false)]);
+    bench.hears(&json!({ "t": "mods", "mods": [limits("denied")] }));
+    assert!(bench.says(&format!("Allow: {REAL}")));
+    bench.press("mod-set-file-limits");
+    assert_eq!(bench.said(), [answered(true)]);
+    bench.hears(&json!({ "t": "mods", "mods": [limits("closed")] }));
+    assert!(!bench.drawn("mod-set-file-limits"), "nothing to answer for a closed file");
+}
+
+#[test]
+fn a_window_left_free_grows_to_show_the_answers() {
+    let mut low = limits("ask");
+    low["height"] = json!(240);
+    let mut bench = asking(json!([low.clone()]));
+    let [_, top, _, height] = bench.rect("mod-limits");
+    let [_, allow, _, tall] = bench.rect("files-limits-allow");
+    assert!(height > 240.0 + MOD_HEAD as f32 && allow + tall <= top + height, "{top} {height} {allow}");
+    low["fileStates"][0]["state"] = json!("allowed");
+    bench.hears(&json!({ "t": "mods", "mods": [low] }));
+    assert_eq!(bench.rect("mod-limits")[3], 240.0 + MOD_HEAD as f32, "its own size again");
+}
