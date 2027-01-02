@@ -181,7 +181,7 @@ impl Draw<'_> {
             .child(tile(icons::sessions(), true))
             .child(tile(icons::pipeline(), false))
             .child(tile(icons::automaton(), false))
-            .child(tile(icons::mcp(), false))
+            .child(tile(icons::tools(), false))
             .child(tile(icons::mods(), false));
         let tools = card().child(tile(icons::search(), false)).child(tile(icons::settings(), false));
         let come = Transition::offset(-24.0, 0.0).combined(Transition::opacity());

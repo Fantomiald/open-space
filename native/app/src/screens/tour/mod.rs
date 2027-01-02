@@ -3,6 +3,7 @@
 
 mod film;
 mod pieces;
+pub use pieces::hand;
 #[cfg(test)]
 mod tests;
 
@@ -16,6 +17,7 @@ use snowkite_core::state::page_tour::{self, SEEN, TourPage, seen};
 use snowkite_core::words::t;
 
 use crate::kit::{Button, Dialog, Tone, icon_button, ring};
+use crate::screens::swarm;
 use crate::theme::{Theme, sizes};
 use crate::{MAIN, Place, Snowkite, icons, keys};
 
@@ -103,6 +105,7 @@ fn next(app: &mut Snowkite, tx: &mut Tx) {
 /// What the page is used with first: the keyboard goes there once its tour is over.
 fn starts_with(page: TourPage) -> &'static str {
     match page {
+        TourPage::Swarm => "swarm-new",
         TourPage::Automata => "auto-describe",
         TourPage::Pipelines => "pipe-ask",
         TourPage::Tools => "tools-ask",
@@ -228,7 +231,10 @@ fn picture(app: &Snowkite, open: &Open, room: [f32; 2], cx: &mut Cx<Snowkite>) -
     let still = cx.is_reduced_motion();
     app.tour.still.set(still);
     let seconds = (!still).then_some((app.tour.now - since).max(0.0));
-    let drawn =
-        el().key(format!("tour-scene-{}-{step}", page.as_str())).size(room[0], room[1]).transition(Transition::none()).child(film::film(page, step, seconds, room, theme, cx));
+    let shown = match page {
+        TourPage::Swarm => swarm::film::film(step, seconds, room, theme),
+        _ => film::film(page, step, seconds, room, theme, cx),
+    };
+    let drawn = el().key(format!("tour-scene-{}-{step}", page.as_str())).size(room[0], room[1]).transition(Transition::none()).child(shown);
     row().clip_soft(0.0).fill(theme.colors.floor).child(drawn.inert().a11y_hidden())
 }

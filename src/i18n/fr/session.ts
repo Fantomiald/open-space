@@ -108,7 +108,7 @@ export const session = {
     stopTitle: (description: string) => `Arrêter « ${description} »`,
   },
   message: {
-    element: 'Élément de la page',
+    element: 'Élément montré',
     more: 'Actions du message',
     copy: 'Copier',
     copied: 'Copié',
@@ -249,7 +249,7 @@ export const session = {
       tests: (passed: number, failed: number) => (failed ? `${failed} ${failed > 1 ? 'échecs' : 'échec'} sur ${passed + failed}` : `${passed} ${passed > 1 ? 'tests réussis' : 'test réussi'}`),
       fixed: 'échouait avant', more: (count: number) => `${count} lignes de plus`,
     },
-    viewer: { overlay: 'Superposer', overlaySlide: (left: string, right: string) => `${left} à gauche, ${right} à droite`, previous: 'Précédent', next: 'Suivant', loading: 'Chargement…', unreadable: 'Impossible de lire ce fichier.', close: 'Fermer', original: 'Ouvrir l’original', onClaude: 'Ouvrir sur claude.ai' },
+    viewer: { overlay: 'Superposer', overlaySlide: (left: string, right: string) => `${left} à gauche, ${right} à droite`, previous: 'Précédent', next: 'Suivant', loading: 'Chargement…', unreadable: 'Impossible de lire ce fichier.', noVideo: 'Cette vidéo ne se lit pas ici.', close: 'Fermer', original: 'Ouvrir l’original', onClaude: 'Ouvrir sur claude.ai' },
     /** a page a session published on claude.ai (its Artifact tool) */
     artifact: { open: (title: string) => `Voir « ${title} » en grand`, enlarge: 'Voir en grand', onClaude: 'Ouvrir sur claude.ai' },
     compacted: (auto: boolean, before: number, after: number, idle = false) => `Conversation ${idle ? 'compactée pendant la pause' : auto ? 'compactée automatiquement' : 'compactée'}: ${tokenCount(before, 'fr-FR')} → ${tokenCount(after, 'fr-FR')} jetons`,
@@ -612,6 +612,7 @@ export const session = {
       buttons: { lock: 'Verrouiller', appSwitcher: 'Apps ouvertes', volumeUp: 'Monter le son', volumeDown: 'Baisser le son' },
       pinch: 'Pincer', drag: 'glisser',
     },
+    pointedNothing: 'Aucun élément ici, essaie ailleurs sur l’écran.',
     elements: {
       hide: 'Masquer les éléments', title: 'Éléments de l’écran',
       reading: 'Lecture de l’écran…',
@@ -809,6 +810,8 @@ export const session = {
     shown: 'Afficher',
     shows: { tags: 'Les tags', pulls: 'Les pull requests', time: 'Depuis quand' },
     sortBy: 'Trier par',
+    sortedBy: (sort: string) => `Tri à part: ${sort}`,
+    sortAsList: (sort: string) => `Comme la liste (${sort})`,
     sorts: { state: 'État', tag: 'Tag', name: 'Nom', created: 'Date de création' },
     sectionUp: 'Monter',
     sectionDown: 'Descendre',

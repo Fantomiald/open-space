@@ -2,7 +2,7 @@
 
 use crate::rules::js;
 
-pub const RELEASES: [&str; 1] = ["3.5"];
+pub const RELEASES: [&str; 1] = ["3.6"];
 
 pub fn capture_of(release: &str) -> String {
     format!("/whats-new/{release}.webp")

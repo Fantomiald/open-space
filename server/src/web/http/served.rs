@@ -108,6 +108,10 @@ const PAGE_SKELETON: &str = "<!doctype html><meta charset=\"utf-8\"><meta name=\
 /// viewer closes on it).
 const ESCAPE_RELAY: &str = "<script>addEventListener('keydown',function(e){if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
 
+/// Before every page: its sandbox refuses it `localStorage`, `sessionStorage` and its cookies, and a script that reads them
+/// would stop there. They are kept in memory, for as long as the page is shown.
+const STORAGE: &str = concat!("<script>", include_str!("page_storage.js"), "</script>");
+
 /// How a file is answered. `ranged`: a part of it may be asked for; `page`: it is shown as one.
 #[derive(Debug, Default)]
 pub struct Served {
@@ -147,6 +151,9 @@ pub fn attachment_answer(name: &str, title: Option<&str>) -> Served {
         // a video is played, by ranges: the browser asks for the parts it needs to start, then to jump ahead
         if VIDEO_EXTENSIONS.contains(&extension.as_str()) {
             return Served { ranged: true, ..served(&base) };
+        }
+        if extension == "pdf" {
+            return Served { ranged: true, ..served(&[(CONTENT_TYPE, "application/pdf"), (CACHE_CONTROL, IMMUTABLE)]) };
         }
         // a sound too, played in the thread's small player
         if let Some(sound) = preview_type(&extension.to_lowercase()).filter(|kind| kind.starts_with("audio/")) {
@@ -205,8 +212,9 @@ pub fn preview_answer(kind: &str) -> Served {
 pub fn page(source: &str, csp: &str) -> Response<Body> {
     let start = source.trim_start_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
     let whole = start.get(..9).is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"));
-    let skeleton = if whole { "" } else { PAGE_SKELETON };
-    apply(reply::text(StatusCode::OK, format!("{skeleton}{source}{ESCAPE_RELAY}")), page_headers(csp).headers)
+    // after the doctype, or the page would be drawn as an old one
+    let (head, rest) = if whole { start.split_at(start.find('>').map_or(0, |end| end + 1)) } else { (PAGE_SKELETON, source) };
+    apply(reply::text(StatusCode::OK, format!("{head}{STORAGE}{rest}{ESCAPE_RELAY}")), page_headers(csp).headers)
 }
 
 fn apply(mut response: Response<Body>, headers: Vec<(HeaderName, String)>) -> Response<Body> {

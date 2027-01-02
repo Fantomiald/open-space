@@ -14,7 +14,7 @@ const SCRIPT: &str = include_str!("element.js");
 /// The name of the world the script runs in.
 pub const WORLD: &str = "snowkite";
 const MAX_FIELD: usize = 1600;
-const MAX_LABEL: usize = 80;
+pub const MAX_LABEL: usize = 80;
 /// Around the element in its picture, in pixels.
 const MARGIN: f64 = 12.0;
 
@@ -30,7 +30,7 @@ pub fn script(x: f64, y: f64, pick: bool) -> String {
     format!("{}({x}, {y}, {pick})", SCRIPT.trim_end())
 }
 
-fn said(value: &Value, most: usize) -> Option<String> {
+pub fn said(value: &Value, most: usize) -> Option<String> {
     let text: String = value.as_str()?.chars().filter(|letter| !letter.is_control()).take(most).collect();
     (!text.is_empty()).then_some(text)
 }
@@ -86,9 +86,13 @@ impl Pointed {
     /// The words for the agent: `intro`, then the page's data in a block of JSON. A backtick or a "<" of the page is written
     /// as its code, so that nothing in it ends the block or looks like a tag.
     pub fn told(&self, intro: &str) -> String {
-        let data = json::stringify(&Value::Object(self.data.clone())).replace('`', "\\u0060").replace('<', "\\u003c");
-        format!("{intro}\n\n```json\n{data}\n```")
+        block(intro, &self.data)
     }
+}
+
+pub fn block(intro: &str, data: &Map<String, Value>) -> String {
+    let data = json::stringify(&Value::Object(data.clone())).replace('`', "\\u0060").replace('<', "\\u003c");
+    format!("{intro}\n\n```json\n{data}\n```")
 }
 
 /// The part of a page's picture (JPEG) an element takes; None when none of it shows.
@@ -96,12 +100,16 @@ pub fn cut(picture: &[u8], at: &ElementBox) -> Option<Vec<u8>> {
     let mut decoder = JpegDecoder::new(ZCursor::new(picture));
     let pixels = decoder.decode().ok()?;
     let (width, height) = decoder.dimensions()?;
+    cut_out(&pixels, (width, height), at, MARGIN)
+}
+
+pub fn cut_out(pixels: &[u8], (width, height): (usize, usize), at: &ElementBox, margin: f64) -> Option<Vec<u8>> {
     if pixels.len() != width * height * 3 || at.width.0 <= 0.0 || at.height.0 <= 0.0 {
         return None;
     }
     let side = |from: f64, share: f64, all: usize| {
         let all = all as f64;
-        ((from * all - MARGIN).clamp(0.0, all) as usize, ((from + share) * all + MARGIN).clamp(0.0, all) as usize)
+        ((from * all - margin).clamp(0.0, all) as usize, ((from + share) * all + margin).clamp(0.0, all) as usize)
     };
     let ((left, right), (top, bottom)) = (side(at.x.0, at.width.0, width), side(at.y.0, at.height.0, height));
     let kept: Vec<u8> = (top..bottom).flat_map(|row| &pixels[(row * width + left) * 3..(row * width + right) * 3]).copied().collect();

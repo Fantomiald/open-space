@@ -177,7 +177,7 @@ fn more(id: &str, theme: &Theme) -> El {
         let menu = match card {
             BranchCard::Ready(status) => {
                 let signature = branch_signature(status);
-                let item = Item::new(words.later).key(format!("branch-{id}-later")).icon(icons::timer()).help(words.later_title);
+                let item = Item::new(words.later).key(format!("branch-{id}-later")).icon(icons::clock()).help(words.later_title);
                 menu.item(item.on_select(move |app, tx| app.act(tx, |desk| desk.snooze_branch(&later, &signature))))
             }
             BranchCard::Queued | BranchCard::Failed => menu,

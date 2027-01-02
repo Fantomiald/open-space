@@ -289,6 +289,26 @@ fn a_section_is_dragged_before_another_and_moved_back_with_the_keys() {
 }
 
 #[test]
+fn a_section_is_sorted_its_own_way_then_like_the_list_again() {
+    let named = |id: &str, since: u64, name: &str| session(id, since, json!({ "name": name, "title": name }));
+    let all = vec![named("a", 400, "Zoo"), named("b", 300, "Bar"), named("c", 200, "Zoo"), named("d", 100, "Bar")];
+    let mut served = Served::new(all, sections(json!({ "c": "one", "d": "one" })));
+    let words = &t().session.list;
+    let by_state = ["a", "b", "section:one", "c", "d", "section:two", "empty:section:two"];
+    assert_eq!(served.rows(), by_state);
+    served.press(Key::Down);
+    served.press(Key::Down);
+    assert_eq!(served.window.rt.state.sessions.cursor.as_deref(), Some("section:one"));
+    served.pick(&[words.sort_by, words.sorts.name]);
+    assert_eq!(served.rows(), ["a", "b", "section:one", "d", "c", "section:two", "empty:section:two"]);
+    assert!(served.there("section:one-sorted") && !served.there("section:two-sorted"), "only the one sorted apart says so");
+    served.pick(&[words.sort_by, words.sorts.state]);
+    assert!(!served.there("section:one-sorted"), "the same sort as the list is not apart");
+    served.pick(&[words.sort_by, &(words.sort_as_list)(words.sorts.state)]);
+    assert_eq!(served.rows(), by_state);
+}
+
+#[test]
 fn a_drag_let_go_elsewhere_or_escaped_moves_nothing() {
     let mut served = three();
     let (x, y) = served.middle("b");

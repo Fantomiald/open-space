@@ -4,7 +4,7 @@ import { readPreference, writePreference } from '../lib/preferences.ts';
 import { dashboardsShown } from '../state/dashboards-shown.ts';
 import { useSessions } from '../state/sessions.ts';
 import { captureOf, type MinorNotes, parseChangelog, releaseToShow, type Release } from '../state/whats-new.ts';
-import { AgentIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, MessageIcon, PipelineIcon, QuestionIcon, SparklesIcon } from './Icons.tsx';
+import { AgentIcon, BackIcon, ChevronRightIcon, CloseIcon, ExternalLinkIcon, KeyboardIcon, PencilIcon, PointIcon, RailIcon } from './Icons.tsx';
 import { Modal } from './Modal.tsx';
 import { REPOSITORY } from './SettingsDialog.tsx';
 
@@ -16,13 +16,13 @@ type Action = 'automata' | 'tools' | 'mods' | 'settings' | 'dashboards' | 'keys'
 interface Item { id: string; icon: ComponentType; action?: Action }
 
 const LOOKS: Record<Release, { items: readonly Item[] }> = {
-  '3.5': {
+  '3.6': {
     items: [
-      { id: 'describe', icon: SparklesIcon, action: 'pipelines' },
-      { id: 'tours', icon: QuestionIcon, action: 'automata' },
-      { id: 'runs', icon: PipelineIcon },
-      { id: 'agents', icon: AgentIcon },
-      { id: 'answers', icon: MessageIcon },
+      { id: 'swarm', icon: AgentIcon },
+      { id: 'keys', icon: KeyboardIcon, action: 'shortcuts' },
+      { id: 'rename', icon: PencilIcon },
+      { id: 'point', icon: PointIcon },
+      { id: 'icons', icon: RailIcon },
     ],
   },
 };

@@ -177,6 +177,7 @@ places! {
     automations: screens::automations::board::Automations,
     editor: screens::automations::editor::Editor,
     dashboards: screens::mods::dashboards::Dashboards,
+    swarm: screens::swarm::Swarm,
     tools_page: screens::tools::ToolsPage,
     mods_page: screens::mods::page::ModsPage,
     mod_connect: screens::mods::connect::ModConnect,

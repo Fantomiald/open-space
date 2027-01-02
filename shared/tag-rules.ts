@@ -2,10 +2,10 @@ import { foldTag, hasTag, MAX_TAG, withoutTag, withTags, type TagsByHand } from 
 import { sectionName } from './list-sections.ts';
 import type { PullRequestState, ReviewState, SessionState } from './protocol.ts';
 
-export const RULE_PR_STATES = ['open', 'draft', 'approved', 'changes', 'merged', 'closed', 'none'] as const;
+export const RULE_PR_STATES = ['open', 'draft', 'approved', 'changes', 'merged', 'shipped', 'closed', 'none'] as const;
 export type RulePrState = (typeof RULE_PR_STATES)[number];
 export const RULE_PR_TARGETS = ['any', 'main', 'staging'] as const;
-export type RulePrTarget = (typeof RULE_PR_TARGETS)[number];
+export type RulePrTarget = string;
 export const RULE_RUN_STATES = ['working', 'waiting', 'idle'] as const;
 export type RuleRunState = (typeof RULE_RUN_STATES)[number];
 export const RULE_TEXT_FIELDS = ['title', 'branch', 'message'] as const;
@@ -26,7 +26,7 @@ export interface StatusGroup { on: boolean; repos: string[]; rows: TagRule[] }
 export interface TagRules { rules: TagRule[]; status?: StatusGroup }
 
 export interface CodeRepo { root: string; main: string; branch?: string }
-export interface RulePullRequest { state: PullRequestState; review: ReviewState; base?: string; head?: string }
+export interface RulePullRequest { state: PullRequestState; review: ReviewState; base?: string; head?: string; shipped?: boolean }
 export interface RuleSubject {
   name: string;
   title?: string;
@@ -44,6 +44,7 @@ export const MAX_RULE_CONDITIONS = 8;
 export const MAX_RULE_ACTIONS = 8;
 export const MAX_RULE_REPOS = 30;
 export const MAX_RULE_TEXT = 80;
+export const MAX_BRANCH = 200;
 const MAX_REPO_PATH = 500;
 export const NO_RULES: TagRules = { rules: [] };
 
@@ -62,7 +63,7 @@ function parseCondition(raw: unknown): RuleCondition | null {
     const fields = RULE_TEXT_FIELDS.filter((field) => Array.isArray(raw.fields) && raw.fields.includes(field));
     return text ? { kind: 'text', text, fields: fields.length ? fields : [...RULE_TEXT_FIELDS] } : null;
   }
-  if (raw.kind === 'pr') return { kind: 'pr', state: oneOf(RULE_PR_STATES, raw.state, 'open'), target: oneOf(RULE_PR_TARGETS, raw.target, 'any') };
+  if (raw.kind === 'pr') return { kind: 'pr', state: oneOf(RULE_PR_STATES, raw.state, 'open'), target: (typeof raw.target === 'string' && raw.target.trim().slice(0, MAX_BRANCH)) || 'any' };
   if (raw.kind === 'run') return { kind: 'run', state: oneOf(RULE_RUN_STATES, raw.state, 'working') };
   return null;
 }
@@ -99,7 +100,7 @@ export function parseTagRules(raw: unknown): TagRules | undefined {
   };
 }
 
-export const STATUS_TAGS = { main: 'To MEP', staging: 'To staging', merged: 'Done', none: 'In progress' } as const;
+export const STATUS_TAGS = { main: 'To MEP', staging: 'To staging', shipped: 'Done', none: 'In progress' } as const;
 
 export function statusRows(withSections: boolean): TagRule[] {
   const row = (condition: RuleCondition, name: string): TagRule => ({
@@ -108,7 +109,7 @@ export function statusRows(withSections: boolean): TagRule[] {
   return [
     row({ kind: 'pr', state: 'open', target: 'main' }, STATUS_TAGS.main),
     row({ kind: 'pr', state: 'open', target: 'staging' }, STATUS_TAGS.staging),
-    row({ kind: 'pr', state: 'merged', target: 'any' }, STATUS_TAGS.merged),
+    row({ kind: 'pr', state: 'shipped', target: 'any' }, STATUS_TAGS.shipped),
     row({ kind: 'pr', state: 'none', target: 'any' }, STATUS_TAGS.none),
   ];
 }
@@ -137,13 +138,21 @@ export function runStateOf(subject: RuleSubject): RuleRunState {
   return subject.state === 'perm' || subject.state === 'wait' ? 'waiting' : 'idle';
 }
 
+const isProduction = (branch: string) => branch === 'main' || branch === 'master';
+const isShipped = (request: RulePullRequest) => request.state === 'merged' && (!!request.shipped || !request.base || isProduction(request.base));
+
+const progressOf = (request: RulePullRequest) => (request.state === 'closed' ? 3 : isShipped(request) ? 2 : request.state === 'merged' ? 1 : 0);
+
+const decidingOf = (requests: readonly RulePullRequest[] = []) =>
+  requests.reduce<RulePullRequest | undefined>((found, each) => (found && progressOf(found) < progressOf(each) ? found : each), undefined);
+
 function prMatches(condition: Extract<RuleCondition, { kind: 'pr' }>, subject: RuleSubject): boolean {
-  const latest = subject.pullRequests?.at(-1);
+  const latest = decidingOf(subject.pullRequests);
   if (condition.state === 'none') return !!subject.repo && !latest;
   if (!latest) return false;
+  if (condition.state === 'shipped') return isShipped(latest);
   const base = latest.base ?? '';
-  if (condition.target === 'main' && base !== 'main' && base !== 'master') return false;
-  if (condition.target === 'staging' && base !== 'staging') return false;
+  if (condition.target !== 'any' && !(condition.target === 'main' ? isProduction(base) : base === condition.target)) return false;
   const open = latest.state === 'open' || latest.state === 'draft';
   if (condition.state === 'open') return open;
   if (condition.state === 'approved') return open && latest.review === 'approved';

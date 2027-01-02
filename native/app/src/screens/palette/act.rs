@@ -155,6 +155,7 @@ pub fn run_action(app: &mut Snowkite, id: &str, tx: &mut Tx) {
             "mods" => desk.open_addons(Some(AddonsPage::Mods)),
             "pipelines" => desk.open_teams(true, None),
             "dashboards" => desk.set_view(View::Dashboards),
+            "swarm" => desk.set_view(View::Swarm),
             "usage" => desk.open_settings(true, Some(SettingsSection::Usage), None),
             "rewind" => desk.open_settings(true, Some(SettingsSection::Usage), Some("rewind")),
             "settings" => desk.open_settings(true, None, None),

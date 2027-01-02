@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde_json::Value;
 use snowkite_core::protocol::{ListSections, SavedTag, Session, TeamRun};
 use snowkite_core::rules::list_sections::{Listed, filed_runs, is_pinned};
 use snowkite_core::state::list::list_groups::{GroupKind, Kept, ListOptions, ListSort, Need, RunFace, list_groups, need_of};
@@ -60,13 +61,20 @@ pub fn hides(app: &Snowkite, what: &str) -> bool {
     hidden(app).iter().any(|each| each == what)
 }
 
-pub fn sort_of(name: &str) -> ListSort {
+pub fn sort_named(name: &str) -> Option<ListSort> {
     match name {
-        "tag" => ListSort::Tag,
-        "name" => ListSort::Name,
-        "created" => ListSort::Created,
-        _ => ListSort::State,
+        "state" => Some(ListSort::State),
+        "tag" => Some(ListSort::Tag),
+        "name" => Some(ListSort::Name),
+        "created" => Some(ListSort::Created),
+        _ => None,
     }
+}
+
+/// By section id, those the user sorts their own way: the others follow the list.
+pub fn section_sorts(app: &Snowkite) -> HashMap<String, ListSort> {
+    let sorts = app.state.desk.kept("listSectionSorts").and_then(Value::as_object);
+    sorts.into_iter().flatten().filter_map(|(id, name)| Some((id.clone(), sort_named(name.as_str()?)?))).collect()
 }
 
 /// The list and the pipelines each name why a run waits.
@@ -108,7 +116,8 @@ pub fn lines(app: &Snowkite, statuses: &RunStatuses, folded: &[String], sort: Li
     let preferences = store.preferences();
     let saved_tags: &[SavedTag] = preferences.and_then(|preferences| preferences.saved_tags.as_deref()).unwrap_or_default();
     let by_tag = preferences.and_then(|preferences| preferences.sections_by_tag).unwrap_or(true);
-    let options = ListOptions { sections: Some(&sections), kept, runs: Some(statuses), by_tag, sort, faces: Some(&faces), saved_tags };
+    let section_sorts = section_sorts(app);
+    let options = ListOptions { sections: Some(&sections), kept, runs: Some(statuses), by_tag, sort, section_sorts: Some(&section_sorts), faces: Some(&faces), saved_tags };
     let mut lines = vec![];
     for group in list_groups(outside_ended_runs(all, runs, &filed), seen, &options) {
         let closed = group.kind != GroupKind::Unsorted && folded.contains(&group.key);

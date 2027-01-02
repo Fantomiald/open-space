@@ -1255,6 +1255,9 @@ pub struct PullRequestLink {
     /// it conflicts with its base; absent: not known
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conflicts: Option<bool>,
+    /// merged elsewhere first, its code is in main or master now
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shipped: Option<bool>,
     pub watched: bool,
     pub checked_at: Num,
 }

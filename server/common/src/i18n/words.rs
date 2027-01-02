@@ -182,6 +182,8 @@ pub struct Prompt {
     pub run_name: fn(&str) -> String,
     pub webhook_data: fn(&str) -> String,
     pub page_element: &'static str,
+    pub screen_element: &'static str,
+    pub screen_area: &'static str,
     pub script_output: fn(&str) -> String,
     pub show_result: &'static str,
     pub mods: fn(&str) -> String,

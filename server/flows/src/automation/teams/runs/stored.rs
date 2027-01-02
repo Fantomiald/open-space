@@ -117,6 +117,7 @@ fn sent_file_of(raw: &Value) -> Option<SentFile> {
         image,
         page: raw["page"] == Value::Bool(true),
         video: raw["video"] == Value::Bool(true),
+        bundle: raw["bundle"].as_str().filter(|bundle| is_stored(bundle)).map(str::to_owned),
         size: Num(size),
     })
 }

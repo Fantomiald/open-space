@@ -21,6 +21,9 @@ mod own {
 
     // ponytail: made as the mods' is (screens/mods/windows), which keeps its own to itself; one for both when that
     // screen is written
+    /// What the sandbox of a page refuses it, kept in memory: a page not sent yet did not go through the server, which adds it.
+    const STORAGE: &str = include_str!("../../../../../../server/src/web/http/page_storage.js");
+
     pub struct Web {
         #[cfg_attr(target_os = "macos", expect(dead_code, reason = "it is on screen as long as it is held"))]
         view: wry::WebView,
@@ -48,6 +51,7 @@ mod own {
             let builder = builder
                 .with_url(url)
                 .with_initialization_script(top_only(&bridge(&own)))
+                .with_initialization_script(STORAGE)
                 .with_on_page_load_handler(move |event, _| {
                     if matches!(event, wry::PageLoadEvent::Finished) {
                         loaded(Heard::Loaded);

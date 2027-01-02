@@ -42,7 +42,7 @@ use crate::screens::menus::Leaving;
 use crate::screens::notices::ask_switch_off;
 use crate::{Place, Snowkite};
 use answers::Answer;
-use lines::{Kind, Line, key_of, lines, sections, sort_of, statuses};
+use lines::{Kind, Line, key_of, lines, sections, sort_named, statuses};
 use menus::{list_menu, options_menu, section_menu, session_menu};
 use naming::{Named, Naming};
 use runs::face as face_of_run;
@@ -138,7 +138,7 @@ fn folded(app: &Snowkite) -> Vec<String> {
 }
 
 fn sort(app: &Snowkite) -> ListSort {
-    sort_of(kept(app, "listSort").and_then(Value::as_str).unwrap_or_default())
+    kept(app, "listSort").and_then(Value::as_str).and_then(sort_named).unwrap_or_default()
 }
 
 fn rest_shown(app: &Snowkite) -> bool {
@@ -649,6 +649,11 @@ fn rename(app: &mut Snowkite, id: &str, tx: &mut Tx) {
 }
 
 /// What the menus of a session call back.
+/// The menu of a session, or of the pipeline it is of, for a page that does not show the list: it is named there.
+pub(crate) fn menu_elsewhere(app: &Snowkite, id: &str) -> crate::screens::menus::MenuItems {
+    menus::session_menu_with(app, id, |app, tx| app.act(tx, |desk| desk.set_view(desk::View::Focus)))
+}
+
 fn actions() -> crate::screens::menus::SessionActions {
     crate::screens::menus::SessionActions { on_rename: Some(Rc::new(rename)), on_leave: Some(Rc::new(leaving::leave)), ..Default::default() }
 }

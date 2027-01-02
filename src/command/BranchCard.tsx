@@ -7,7 +7,7 @@ import { displayName } from '../state/queue.ts';
 import { useCan, useCanSet } from './useCan.ts';
 import { useSessions } from '../state/sessions.ts';
 import { branchCard, branchSignature, queueOf, queueStage, shownFiles } from '../state/worktrees.ts';
-import { BranchIcon, CheckIcon, CloseIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, StartingIcon, TimerIcon, FailedIcon } from './Icons.tsx';
+import { BranchIcon, CheckIcon, ClockIcon, CloseIcon, MergeIcon, MoreIcon, PullRequestIcon, RefreshIcon, RemoveIcon, StartingIcon, TimerIcon, FailedIcon } from './Icons.tsx';
 import { useDismiss } from './useDismiss.ts';
 import { useMenuBelow } from './useMenuBelow.ts';
 import { askSure } from '../state/sure.ts';
@@ -134,7 +134,7 @@ function CardMenu({ onLater, onDiscard }: { onLater?: () => void; onDiscard: () 
       <button type="button" className="cp-icon-button" data-size="small" aria-expanded={open} aria-haspopup="menu" aria-label={words.more} title={words.more} onClick={() => setOpen(!open)}><MoreIcon /></button>
       {open && (
         <div ref={menu} className="cp-detail__menu cp-branch-card__menu" popover="manual" role="menu" aria-label={words.more}>
-          {onLater && <button type="button" role="menuitem" title={words.laterTitle} onClick={pick(onLater)}><TimerIcon />{words.later}</button>}
+          {onLater && <button type="button" role="menuitem" title={words.laterTitle} onClick={pick(onLater)}><ClockIcon />{words.later}</button>}
           <button type="button" role="menuitem" data-variant="danger" onClick={pick(onDiscard)}><RemoveIcon />{words.discard}</button>
         </div>
       )}

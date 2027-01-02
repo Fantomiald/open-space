@@ -40,6 +40,12 @@ describe('the tag rules', () => {
     assert.deepEqual(ruleOutcome(status(false), staging, ['To MEP'], relative), { tags: ['To staging'] });
     const merged = subject({ pullRequests: [{ state: 'merged', review: 'approved', base: 'main' }] });
     assert.deepEqual(ruleOutcome(status(), merged, ['To MEP'], relative).tags, ['Done']);
+    const waiting = subject({ pullRequests: [{ state: 'merged', review: 'approved', base: 'staging' }] });
+    assert.deepEqual(ruleOutcome(status(), waiting, ['To staging'], relative), { tags: ['To staging'] }, 'not in production yet');
+    const shipped = { state: 'merged' as const, review: 'none' as const, base: 'dev', shipped: true };
+    assert.deepEqual(ruleOutcome(status(), subject({ pullRequests: [shipped] }), [], relative).tags, ['Done']);
+    const going = { state: 'open' as const, review: 'none' as const, base: 'staging' };
+    for (const pullRequests of [[going, shipped], [shipped, going]]) assert.deepEqual(ruleOutcome(status(), subject({ pullRequests }), [], relative).tags, ['To staging'], 'the least advanced one decides');
     assert.deepEqual(ruleOutcome(status(), subject(), [], relative).tags, ['In progress']);
     assert.deepEqual(ruleOutcome(status(), subject({ repo: undefined }), [], relative), { tags: [] }, 'a chat without code gets no status');
     const closed = subject({ pullRequests: [{ state: 'closed', review: 'none', base: 'main' }] });

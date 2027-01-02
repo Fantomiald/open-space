@@ -3,7 +3,7 @@ import type { Preferences, SessionInfo } from '../../shared/protocol.ts';
 import { isSavedTag, MAX_SAVED_TAGS, MAX_TAG, type SavedTag } from '../../shared/tags.ts';
 import { MAX_SECTION_NAME } from '../../shared/list-sections.ts';
 import {
-  MAX_RULES, RULE_ACTION_KINDS, RULE_CONDITION_KINDS, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, RULE_TEXT_FIELDS, ruleId, ruleReach, seenRepos, statusRowOf, statusRows,
+  MAX_BRANCH, MAX_RULES, RULE_ACTION_KINDS, RULE_CONDITION_KINDS, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, RULE_TEXT_FIELDS, ruleId, ruleReach, seenRepos, statusRowOf, statusRows,
   type RuleAction, type RuleActionKind, type RuleCondition, type RuleConditionKind, type StatusGroup, type TagRule, type TagRules as Rules,
 } from '../../shared/tag-rules.ts';
 import { t } from '../i18n/index.ts';
@@ -22,6 +22,8 @@ const relative = (folder: string) => homeRelative(folder);
 const lastPart = (folder: string) => folder.split('/').filter(Boolean).pop() ?? folder;
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const NEW = '__new';
+const isOffered = (target: string): target is (typeof RULE_PR_TARGETS)[number] => RULE_PR_TARGETS.some((each) => each === target);
+const targetName = (target: string) => (isOffered(target) ? t.settings.rules.prTargets[target] : target || '…');
 
 function blankCondition(kind: RuleConditionKind): RuleCondition {
   if (kind === 'repo') return { kind, repos: [] };
@@ -32,7 +34,7 @@ function blankCondition(kind: RuleConditionKind): RuleCondition {
 
 function ready(draft: Draft) {
   if (!draft.actions.length || draft.actions.some((action) => !action.value.trim())) return false;
-  return draft.when.length > 0 && draft.when.every((condition) => (condition.kind === 'text' ? !!condition.text.trim() && condition.fields.length > 0 : condition.kind === 'repo' ? condition.repos.length > 0 : true));
+  return draft.when.length > 0 && draft.when.every((condition) => (condition.kind === 'text' ? !!condition.text.trim() && condition.fields.length > 0 : condition.kind === 'repo' ? condition.repos.length > 0 : condition.kind === 'pr' ? condition.state === 'none' || condition.state === 'shipped' || !!condition.target.trim() : true));
 }
 
 function TagChip({ name }: { name: string }) {
@@ -64,7 +66,7 @@ function Condition({ condition }: { condition: RuleCondition }) {
   }
   if (condition.kind === 'pr') {
     if (condition.state === 'none') return <Word>{words.noPr}</Word>;
-    return <><Word>{words.pr}</Word><span>{words.prStates[condition.state]}</span>{condition.target !== 'any' && <><Word>{words.to}</Word><span>{t.settings.rules.prTargets[condition.target]}</span></>}</>;
+    return <><Word>{words.pr}</Word><span>{words.prStates[condition.state]}</span>{condition.state !== 'shipped' && condition.target !== 'any' && <><Word>{words.to}</Word><span>{targetName(condition.target)}</span></>}</>;
   }
   return <><Word>{words.runIs}</Word><span>{words.runStates[condition.state]}</span></>;
 }
@@ -168,12 +170,16 @@ function ConditionEditor({ condition, onChange, onRemove, subjects }: { conditio
               <select value={condition.state} aria-label={words.kinds.pr} onChange={(e) => onChange({ ...condition, state: e.target.value as typeof condition.state })}>
                 {RULE_PR_STATES.map((state) => <option key={state} value={state}>{words.prStates[state]}</option>)}
               </select>
-              {condition.state !== 'none' && (
+              {condition.state !== 'none' && condition.state !== 'shipped' && (
                 <>
                   <span className="cp-rules__word">{words.to}</span>
-                  <select value={condition.target} aria-label={words.to} onChange={(e) => onChange({ ...condition, target: e.target.value as typeof condition.target })}>
+                  <select value={isOffered(condition.target) ? condition.target : NEW} aria-label={words.to} onChange={(e) => onChange({ ...condition, target: e.target.value === NEW ? '' : e.target.value })}>
                     {RULE_PR_TARGETS.map((target) => <option key={target} value={target}>{words.prTargets[target]}</option>)}
+                    <option value={NEW}>{words.otherBranch}</option>
                   </select>
+                  {!isOffered(condition.target) && (
+                    <input className="cp-rules__text" value={condition.target} maxLength={MAX_BRANCH} placeholder={words.branchName} aria-label={words.branchName} spellCheck={false} autoCapitalize="none" onChange={(e) => onChange({ ...condition, target: e.target.value })} />
+                  )}
                 </>
               )}
             </>

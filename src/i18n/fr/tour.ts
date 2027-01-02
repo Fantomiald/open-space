@@ -5,6 +5,16 @@ export const tour = {
   next: 'Suivant',
   go: 'C’est parti',
   pages: {
+    swarm: {
+      title: 'Tous tes agents, en direct',
+      note: 'Une vue à regarder, à explorer et à partager.',
+      steps: [
+        { title: 'Chacun a sa place', text: 'Tes pipelines à gauche et à droite, tes sessions en haut et en bas, leurs sous-agents au bout. Personne ne se place à la main.' },
+        { title: 'La couleur dit où il en est', text: 'Une lumière qui tourne: il travaille. Ambre: il t’attend. Vert: il a fini. Rouge: il s’est arrêté.' },
+        { title: 'Un clic ouvre la conversation', text: 'Elle glisse à droite et tu réponds, les autres continuent à côté. Le clic droit donne tout le reste.' },
+        { title: 'Approche-toi, puis montre-la', text: 'Zoome à la molette, glisse pour te déplacer. Masque les noms, passe en plein écran: tu peux la partager.' },
+      ],
+    },
     automata: {
       title: 'Ce qui revient chaque jour se fait sans toi',
       note: 'Quatre choses à savoir, et tu lances le premier.',

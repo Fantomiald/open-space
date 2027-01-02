@@ -11,13 +11,16 @@ use rune_kit::headless;
 use serde_json::Value;
 use snowkite_core::help::links::is_safe_url;
 use snowkite_core::net::link::Link;
+use snowkite_core::state::workspace::files::{Preview, preview_of};
 use snowkite_core::words::t;
 
 use super::load::{Decoding, Fetch, Shown};
 use super::prose::Prose;
+use super::reading::{code, extension, table};
 use super::shelf::{Holds, Shelf, What};
 use super::web::Web;
 use crate::desktop::files::{open_file, save_as};
+use crate::desktop::preview::{Copy, Document};
 use crate::desktop::webview::{Heard, why_not};
 use crate::kit::{Button, Tone, digits, icon_button};
 use crate::screens::window::out;
@@ -43,6 +46,12 @@ pub enum Kind {
     Video,
     Markdown,
     Text,
+    /// a text with the colours of its language
+    Code,
+    /// a CSV
+    Table,
+    /// what the system alone can draw: a Word, an Excel, a HEIC
+    Document,
 }
 
 /// Where what is shown comes from.
@@ -105,11 +114,14 @@ impl View {
 struct Page {
     // before the slot, which holds it
     web: Option<Web>,
+    document: Option<Document>,
     shelf: Option<Shelf>,
     slot: NativeView,
     size: (u32, u32),
     awaited: bool,
     trouble: Option<String>,
+    /// the web view has no way to play it
+    unplayable: bool,
     /// the width and height of the video, once it said them
     video: Option<(f32, f32)>,
 }
@@ -231,7 +243,7 @@ impl Viewer {
     }
 
     fn in_web_view(&self) -> bool {
-        matches!(self.viewed.kind, Kind::Page | Kind::Pdf | Kind::Video)
+        matches!(self.viewed.kind, Kind::Page | Kind::Pdf | Kind::Video | Kind::Document)
     }
 
     /// What came is made ready to be drawn.
@@ -240,7 +252,19 @@ impl Viewer {
         match self.viewed.kind {
             Kind::Picture if self.image.is_none() => self.image = Some(Decoding::new(ImageCache::new(waker.unwrap_or_else(|| Arc::new(|| {}))).load(bytes.clone()))),
             // as a browser reads it: what is not UTF-8 is marked, not refused
-            Kind::Markdown | Kind::Text if self.text.is_none() => self.text = Some(String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').to_owned()),
+            Kind::Markdown | Kind::Text | Kind::Code | Kind::Table if self.text.is_none() => {
+                let text = String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').to_owned();
+                let drawn = match self.viewed.kind {
+                    Kind::Code => code(&self.viewed.name, &text),
+                    Kind::Table => table(&text),
+                    _ => None,
+                };
+                // too long to be drawn: as it is written
+                if let (None, Kind::Code | Kind::Table) = (&drawn, self.viewed.kind) {
+                    self.viewed.kind = Kind::Text;
+                }
+                self.text = Some(drawn.unwrap_or(text));
+            }
             _ => {}
         }
     }
@@ -283,9 +307,14 @@ pub(super) fn poll(app: &mut Snowkite, tx: &mut Tx) -> bool {
     if !viewer.in_web_view() {
         return changed;
     }
-    if viewer.page.web.is_none() && viewer.page.trouble.is_none() && matches!(viewer.fetch, Fetch::Here(_)) {
+    if viewer.page.web.is_none() && viewer.page.document.is_none() && viewer.page.trouble.is_none() && matches!(viewer.fetch, Fetch::Here(_)) {
         if let Some(why) = why_not() {
             viewer.page.trouble = Some(why);
+            changed = true;
+        } else if viewer.page.slot.in_window() && viewer.viewed.kind == Kind::Document {
+            let copy = Copy::new(&viewer.fetch.bytes(), &format!("file.{}", extension(&viewer.viewed.name))).ok();
+            viewer.page.document = copy.and_then(|copy| Document::open(&viewer.page.slot, copy));
+            viewer.page.trouble = viewer.page.document.is_none().then(String::new);
             changed = true;
         } else if viewer.page.slot.in_window() {
             if let Some(url) = viewer.address(link.as_ref()) {
@@ -317,6 +346,10 @@ fn hear(app: &mut Snowkite, heard: Heard, tx: &mut Tx) {
                 && let (Some(width), Some(height)) = (side(0), side(1))
             {
                 viewer.page.video = Some((width, height));
+            }
+            if viewer.viewed.kind == Kind::Video && said["videoFailed"] == true {
+                viewer.page.web = None;
+                viewer.page.unplayable = true;
             }
         }
         // a page that asks for a bad address is not worth a word
@@ -361,12 +394,13 @@ pub(super) fn overlay(app: &Snowkite, cx: &mut Cx<Snowkite>) -> Option<El> {
     let stage = match viewer.viewed.kind {
         _ if let Some((pair, at)) = laid => overlay_of(app, viewer, pair, at, wide, high),
         Kind::Picture => picture(app, viewer, wide, high),
-        Kind::Page | Kind::Pdf => web(app, viewer, wide.min(1280.0), high + 40.0),
+        Kind::Page | Kind::Pdf | Kind::Document => web(app, viewer, wide.min(1280.0), high + 40.0),
         Kind::Video => {
             let (width, height) = viewer.page.video.unwrap_or((16.0, 9.0));
             let width = wide.min(1024.0).min(high * width / height);
             web(app, viewer, width, width * viewer.page.video.map_or(9.0 / 16.0, |(width, height)| height / width))
         }
+        Kind::Code | Kind::Table => sheet(app, viewer, wide.min(1024.0), high + 40.0),
         Kind::Markdown | Kind::Text => sheet(app, viewer, wide.min(832.0), high + 40.0),
     };
     let shown_with = if laid.is_some() { 1 } else { viewer.gallery.len() };
@@ -511,7 +545,9 @@ fn bar(app: &Snowkite, viewer: &Viewer, pair: bool, width: f32) -> El {
     };
     // a file not sent yet has no address: only a picture can be handed over
     let nowhere = viewed.original == Original::Itself && matches!(&viewed.source, Source::Here(bytes) if picture_end(bytes).is_none());
-    line.children(caption).children(over).children(count).children(kept).children((!nowhere).then(|| original.build(theme)))
+    let elsewhere =
+        viewer.page.unplayable.then(|| Button::new("viewer-elsewhere", words.viewer.original).on_press(|app: &mut Snowkite, tx: &mut Tx| play_elsewhere(app, tx)).build(theme));
+    line.children(caption).children(over).children(count).children(elsewhere).children(kept).children((!nowhere).then(|| original.build(theme)))
 }
 
 /// The name of a file when it has an extension ("cover.png"), else the one it is stored under (a pasted picture is just
@@ -538,17 +574,17 @@ fn picture_end(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// A copy of a picture, in a new folder nobody else on the computer can read or guess.
-fn copy(bytes: &[u8], end: &str) -> std::io::Result<std::path::PathBuf> {
-    let folder = std::env::temp_dir().join(format!("snowkite-{}", super::shelf::token()));
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(&folder)?;
-    let file = folder.join(format!("picture.{end}"));
-    std::fs::write(&file, bytes)?;
-    Ok(file)
+/// The film in the system's own player, which may know it.
+fn play_elsewhere(app: &mut Snowkite, tx: &mut Tx) {
+    let Some(viewer) = &app.media.viewer else { return };
+    // only what is a film or a sound by its name: the system would run some others
+    if !matches!(preview_of(&viewer.viewed.name), Some(Preview::Video | Preview::Audio)) {
+        return;
+    }
+    let copy = Copy::new(&viewer.fetch.bytes(), &format!("file.{}", extension(&viewer.viewed.name))).map(Copy::leave).map_err(|error| error.to_string());
+    if let Err(why) = copy.and_then(|file| tx.open_path(file).map_err(|error| error.to_string())) {
+        app.warn(&why, tx);
+    }
 }
 
 /// The file itself: a picture in the system's own viewer, a page or a PDF in a window of the app, the rest to be kept.
@@ -557,7 +593,8 @@ fn open_original(app: &mut Snowkite, tx: &mut Tx) {
     if let (Kind::Picture, Fetch::Here(bytes)) = (viewer.viewed.kind, &viewer.fetch)
         && let Some(end) = picture_end(bytes)
     {
-        let opened = copy(bytes, end).map_err(|error| error.to_string()).and_then(|file| tx.open_path(file).map_err(|error| error.to_string()));
+        let opened =
+            Copy::new(bytes, &format!("picture.{end}")).map(Copy::leave).map_err(|error| error.to_string()).and_then(|file| tx.open_path(file).map_err(|error| error.to_string()));
         if let Err(why) = opened {
             app.warn(&why, tx);
         }
@@ -667,6 +704,11 @@ fn picture(app: &Snowkite, shown: &Viewer, wide: f32, high: f32) -> El {
 
 /// A page, a PDF or a video, in the system's web view.
 fn web(app: &Snowkite, viewer: &Viewer, width: f32, height: f32) -> El {
+    if viewer.page.unplayable {
+        let words = &t().session.feed;
+        let film = preview_of(&viewer.viewed.name) != Some(Preview::Audio);
+        return note(app, if film { words.viewer.no_video } else { words.files.unplayable }, width);
+    }
     if let Some(why) = &viewer.page.trouble {
         let words = t().session.feed.viewer.unreadable;
         return note(app, &if why.is_empty() { words.to_owned() } else { format!("{words} {why}") }, width);
@@ -696,7 +738,7 @@ fn web(app: &Snowkite, viewer: &Viewer, width: f32, height: f32) -> El {
 fn sheet(app: &Snowkite, viewer: &Viewer, width: f32, height: f32) -> El {
     let Some(words) = &viewer.text else { return state(app, viewer, width) };
     let c = &app.look.theme.colors;
-    let inside = if viewer.viewed.kind == Kind::Markdown {
+    let inside = if matches!(viewer.viewed.kind, Kind::Markdown | Kind::Code | Kind::Table) {
         Prose::new("viewer-text", words).build(app)
     } else {
         text(words.clone()).font(sizes::CODE).color(c.text).selectable(true).wrap().wrap_anywhere().w_full()

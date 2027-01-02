@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from 'react';
-import type { RailPage } from '../../shared/rail.ts';
 import { hasNews, unreadMods } from '../../shared/dashboards.ts';
 import { Tooltip } from '../design/Tooltip.tsx';
 import { t } from '../i18n/index.ts';
+import type { PageHere } from '../state/rail.ts';
 import { stateGroups, userQueue } from '../state/status.ts';
 import { listedCount } from '../state/list-groups.ts';
 import { seatedRuns } from '../state/automata.ts';
@@ -56,7 +56,7 @@ export function Header() {
   const modPage = useSessions((s) => s.modPage);
   const sessionsShown = !modPage && view === 'focus' && !automataOpen && !teamsOpen && !addons && !recapOpen;
   const pages = useRailPages();
-  const tabs: Record<RailPage, Omit<TabProps, 'label' | 'children'>> = {
+  const tabs: Record<PageHere, Omit<TabProps, 'label' | 'children'>> = {
     pipelines: { pressed: teamsOpen, onClick: () => openTeams(true) },
     automata: { pressed: automataOpen, count: counts.automata, signal: !automataOpen && counts.automata > 0 ? 'working' : null, onClick: () => openAutomata(true) },
     tools: { pressed: addons === 'tools', onClick: () => openAddons('tools') },

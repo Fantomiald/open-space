@@ -33,6 +33,7 @@ Sur un ordinateur, Snowkite est une app native, écrite en Rust. Un téléphone 
 - **Rangées toutes seules.** Des règles posent les tags et les sections selon le dépôt, le titre, la branche ou l'état de la pull request.
 - **Pendant ton absence.** Après deux heures sans toi, Snowkite s'ouvre sur ce qui t'attend, ce qui a raté et ce qui est fini.
 - **Dans l'encoche de ton Mac.** Elle montre qui travaille, qui a fini et qui t'attend. Autorise, réponds ou lance une session depuis là. Sans encoche, sous Windows et Linux aussi, c'est une petite pastille.
+- **Swarm.** Une page montre tes pipelines, tes sessions et leurs sous-agents en direct. Un clic ouvre la conversation sans quitter la vue, et les noms se masquent pour la partager.
 - Cmd+K cherche partout.
 
 ![Une demande d'autorisation dans le fil: la commande, la raison donnée par l'agent, et Autoriser, Refuser, Toujours dans cette session](docs/images/thread.png)

@@ -4,9 +4,10 @@
 
 use std::collections::HashSet;
 
-use rune::{Color, Cursor, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, row, text};
+use rune::{Color, Cursor, El, ScrollSpec, Shadow, SurfaceFit, TextStyle, Tx, col, el, row, text};
 use snowkite_core::net::files::{attachment, download};
 use snowkite_core::protocol::{CheckStatus, ResultCheck, ResultInfo, SentFile};
+use snowkite_core::state::thread::feed::page_copy;
 use snowkite_core::state::thread::results::ResultVersion;
 use snowkite_core::words::t;
 
@@ -49,7 +50,10 @@ fn gallery(session: &str, key: &str, files: &[SentFile], labels: &[String]) -> V
             let stored = file.stored.as_deref().unwrap_or_default();
             let kept = || Original::Download { path: download(session, stored, &file.title), title: file.title.clone() };
             let viewed = Viewed {
-                source: Source::Server(attachment(session, stored)),
+                source: Source::Server(match file {
+                    SentFile { page: true, .. } => page_copy(file.bundle.as_deref(), Some(stored), session).unwrap_or_else(|| attachment(session, stored)),
+                    _ => attachment(session, stored),
+                }),
                 name: file.title.clone(),
                 kind: match file {
                     SentFile { page: true, .. } => Kind::Page,
@@ -147,28 +151,39 @@ fn line(app: &Snowkite, session: &str, key: &str, files: &[SentFile], labels: &[
     let shown = gallery(session, key, files, labels);
     let all: Vec<Viewed> = shown.iter().map(|(_, viewed)| viewed.clone()).collect();
     let few = files.len() < 3;
+    let sides: Vec<Option<(f32, f32)>> = (0..files.len()).map(|at| shown.iter().find(|(each, _)| *each == at).and_then(|(_, viewed)| size_of(app, viewed))).collect();
+    // one height for all: the tallest's, when it is smaller than the room
+    let tallest = sides.iter().flatten().map(|(_, tall)| *tall).reduce(f32::max);
+    let waits = sides.iter().any(Option::is_none);
+    let high = if few { tallest.filter(|_| !waits).map_or(LARGE, |tall| tall.min(LARGE)) } else { THUMB };
     let items: Vec<(El, f32)> = (0..files.len())
         .map(|at| {
             let place = shown.iter().position(|(each, _)| *each == at);
-            item(app, &format!("{key}-item-{at}"), label_of(files, labels, at), place.map(|place| (&all[..], place)), few)
+            item(app, &format!("{key}-item-{at}"), label_of(files, labels, at), place.map(|place| (&all[..], place)), (sides[at], high, few))
         })
         .collect();
-    let widest = items.iter().map(|(_, width)| *width).fold(0.0, f32::max);
-    let whole = if few { widest * items.len() as f32 } else { items.iter().map(|(_, width)| width).sum() };
+    let whole = items.iter().map(|(_, width)| width).sum::<f32>();
     let line = row().key(format!("{key}-line")).w_full().min_w(0.0).items_start().gap(GAP).px(SIDE).pb(GAP).role("list");
     let line = if few { line } else { line.scroll_x() };
     let items = items.into_iter().map(|(item, width)| {
         let item = item.role("listitem").gap(6.0);
-        // two share the card; more keep their size, and a wide one leaves the next in sight
-        if few { item.grow(1.0).flex_basis(0.0).min_w(0.0) } else { item.w(width) }
+        // two share the card by their widths, which keeps them of one height; more keep their size, and a wide one leaves
+        // the next in sight
+        if few { item.grow(width).flex_basis(0.0).min_w(0.0) } else { item.w(width) }
     });
     (line.children(items), whole + GAP * files.len().saturating_sub(1) as f32 + 2.0 * SIDE)
 }
 
-/// One file over its label, and how wide it is.
-fn item(app: &Snowkite, key: &str, label: &str, shown: Option<(&[Viewed], usize)>, few: bool) -> (El, f32) {
+fn size_of(app: &Snowkite, viewed: &Viewed) -> Option<(f32, f32)> {
+    match (&viewed.source, viewed.kind) {
+        (Source::Server(path), Kind::Picture) => media::picture(app, path, &viewed.name, SurfaceFit::Fit).as_ref().and_then(media::size_of),
+        _ => Some((LARGE * 1.6, LARGE)),
+    }
+}
+
+/// One file over its label, and how wide it is at the height `high` of its line.
+fn item(app: &Snowkite, key: &str, label: &str, shown: Option<(&[Viewed], usize)>, (side, high, few): (Option<(f32, f32)>, f32, bool)) -> (El, f32) {
     let c = &app.look.theme.colors;
-    let high = if few { LARGE } else { THUMB };
     let named = text(label.to_owned()).font(sizes::SMALL).color(c.text_secondary).truncate().w_full().help(label.to_owned());
     let Some((all, at)) = shown else {
         let missing = t().session.feed.files.missing;
@@ -178,18 +193,18 @@ fn item(app: &Snowkite, key: &str, label: &str, shown: Option<(&[Viewed], usize)
     let viewed = &all[at];
     let picture = match (&viewed.source, viewed.kind) {
         (Source::Server(path), Kind::Picture) => media::picture(app, path, &viewed.name, SurfaceFit::Fit),
+        (Source::Server(path), kind) => media::thumb(app, path, &viewed.name, kind, 0).map(|thumb| el().w_full().h_full().pixels_fit(thumb.pixels(), SurfaceFit::Fit)),
         _ => None,
     };
-    let (wide, tall) = picture.as_ref().and_then(media::size_of).unwrap_or((high * 1.6, high));
-    let scale = if few { (high / tall).min(1.0) } else { high / tall };
+    let (wide, tall) = side.unwrap_or((high * 1.6, high));
     // a tall picture still has room to be pressed, and a wide one does not hide that others follow
-    let width = (wide * scale).clamp(64.0, if few { f32::MAX } else { 720.0 });
+    let width = (wide * high / tall).clamp(64.0, if few { f32::MAX } else { 720.0 });
     let mark = match viewed.kind {
         Kind::Video => {
             Some(row().size(48.0, 48.0).radius(24.0).items_center().justify_center().fill(c.overlay_strong).child(icons::sized(icons::play(), sizes::ICON_LG).color(c.text)))
         }
         // as the thread's own pages: what it holds shows once it is open
-        Kind::Page => Some(icons::sized(icons::pages(), 28.0).color(c.text_faint)),
+        Kind::Page if picture.is_none() => Some(icons::sized(icons::pages(), 28.0).color(c.text_faint)),
         _ => None,
     };
     let (all, name) = (all.to_vec(), (t().session.feed.artifact.open)(label));
@@ -202,7 +217,7 @@ fn item(app: &Snowkite, key: &str, label: &str, shown: Option<(&[Viewed], usize)
         .cursor(Cursor::ZoomIn)
         .w_full()
         .max_w(width)
-        .aspect_ratio(width / (tall * scale))
+        .aspect_ratio(width / high)
         .items_center()
         .justify_center()
         .radius(sizes::RADIUS_MD)
@@ -212,7 +227,7 @@ fn item(app: &Snowkite, key: &str, label: &str, shown: Option<(&[Viewed], usize)
         .hover_border(c.accent)
         .focus_ring(2.0, -2.0, c.focus)
         .on_press(move |app: &mut Snowkite, tx: &mut Tx| media::open_among(app, all.clone(), at, tx))
-        .children(picture)
+        .children(picture.map(|picture| el().absolute(0.0, 0.0).w_full().h_full().child(picture)))
         .children(mark);
     (col().child(open).child(named), width)
 }

@@ -157,6 +157,11 @@ pub enum SimulatorAction {
     Devices,
     Check,
     Elements,
+    Point {
+        x: f64,
+        y: f64,
+        pick: bool,
+    },
     Film,
     Cut,
     DropVideo,

@@ -192,7 +192,7 @@ const leanTeam: TeamInput = {
 // ── What a session tells ────────────────────────────────────────────────────
 
 const diff = { path: 'src/app.ts', created: false, added: 1, removed: 1, hunks: [{ oldStart: 1, newStart: 1, lines: ['-old', '+new'] }], truncated: true as const };
-const sentFile = { title: 'report.pdf', stored: 'abc.pdf', image: false, page: true as const, video: true as const, size: 1024 };
+const sentFile = { title: 'report.pdf', stored: 'abc.pdf', image: false, page: true as const, video: true as const, bundle: 'abc.bundle', size: 1024 };
 const bareSentFile = { title: 'gone.bin', stored: null, image: false, size: 0 };
 const questions = [{ question: 'Which color?', header: 'Color', multiSelect: false, hint: 'the button', options: [{ label: 'Red', description: 'warm' }, { label: 'Blue', description: 'cold' }] }];
 const bareQuestions = [{ question: 'Which color?', header: 'Color', multiSelect: true, options: [{ label: 'Red', description: 'warm' }, { label: 'Blue', description: 'cold' }] }];
@@ -346,6 +346,7 @@ const simulatorActions = {
   rotate: [{ kind: 'rotate', to: 'landscape_left' }, { kind: 'rotate' }],
   fold: [{ kind: 'fold', to: 'book' }],
   stop: [{ kind: 'stop' }], home: [{ kind: 'home' }], back: [{ kind: 'back' }], devices: [{ kind: 'devices' }], check: [{ kind: 'check' }], elements: [{ kind: 'elements' }],
+  point: [{ kind: 'point', x: 0.5, y: 0.25, pick: true }],
   film: [{ kind: 'film' }], cut: [{ kind: 'cut' }], dropVideo: [{ kind: 'dropVideo' }], lock: [{ kind: 'lock' }], appSwitcher: [{ kind: 'appSwitcher' }],
   volumeUp: [{ kind: 'volumeUp' }], volumeDown: [{ kind: 'volumeDown' }],
 } satisfies Variants<Sent<'simulator'>['action'], 'kind'>;
@@ -672,7 +673,7 @@ const fullSession: Full<SessionInfo> = {
   git: { dirty: 1, unpushed: 2, noUpstream: true, branch: 'os/alpha' },
   pullRequests: [{
     forge: 'github', host: 'github.com', repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12', title: 'Fix the button', state: 'open', base: 'main', head: 'fix/button',
-    checks: 'failure', review: 'changes_requested', conflicts: true, headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
+    checks: 'failure', review: 'changes_requested', conflicts: true, shipped: true, headSha: commit, changesAt: '2027-01-15T10:00:00Z', watched: true, checkedAt: at,
   }],
   repo: { root: cwd, main: cwd, branch: 'main' }, firstMessage: 'Fix the button.', manual: { tags: true, section: true, added: ['Pro'], removed: ['Old'] }, autoTag: 'Shop', resting: true,
   queued: [{ id: 'queued-1', text: 'And the tests.', images: 1, files: 2, handoff: 'claude', relay: { from: 'codex', since: 4 }, quiet: true, keptImages: [`${'a'.repeat(64)}.png`], keptFiles: [`${'d'.repeat(16)}/prices.csv`], sender: { id: otherId, name: 'Tom' }, held: true, steering: true }],

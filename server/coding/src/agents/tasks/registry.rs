@@ -574,7 +574,7 @@ fn shown(run: &str, request: &DelegateRequest, picture: &ImageUpload, saved: Sav
     OfficeEvent::Files {
         who: "chef".to_owned(),
         caption: Some((st().workers.image_caption)(&agent_label(&request.worker))),
-        files: vec![SentFile { title, stored: Some(saved.name), image: true, page: false, video: false, size: Num(saved.size as f64) }],
+        files: vec![SentFile { title, stored: Some(saved.name), image: true, page: false, video: false, bundle: None, size: Num(saved.size as f64) }],
         generated: Some(GeneratedPicture {
             by: request.worker.clone(),
             prompt: text::slice(&request.task, 0, Some(PROMPT_KEPT)),

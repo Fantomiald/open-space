@@ -136,7 +136,7 @@ fn groups(page: &Page, room: Room) -> Vec<El> {
     let searched = js::trim(query);
     if none && !searched.is_empty() {
         let add = Button::new("tools-none-add", words().server.title).icon(icons::plus()).on_press(|app: &mut Snowkite, tx: &mut Tx| add::open(app, tx));
-        let none = frames::empty(icons::mcp(), &(said.none)(searched), Some(said.none_text), page.theme);
+        let none = frames::empty(icons::tools(), &(said.none)(searched), Some(said.none_text), page.theme);
         groups.push(col().w_full().py(32.0).items_center().child(none).child(add.build(page.theme)));
     }
     groups

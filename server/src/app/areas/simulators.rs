@@ -1,17 +1,21 @@
 //! The iOS simulators and Android emulators (crate::simulators), as the app gives them to the pages and the sessions: the
 //! devices, their settings, and the app of a session's folder run on them (crate::simulators::apps).
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD;
 use bytes::Bytes;
-use futures_util::future::{LocalBoxFuture, join_all};
+use futures_util::future::{LocalBoxFuture, Shared, join_all};
 use futures_util::{FutureExt, StreamExt};
+use shared::lists::redact::mask_known;
 use shared::types::{
-    AppLog, ClientMessage, Hello, OwnMessage, SessionInfo, SessionState, SimulatorAction, SimulatorApp, SimulatorAppAction, SimulatorDevice, SimulatorFold, SimulatorOrientation,
-    SimulatorPhase, SimulatorSettings, SimulatorSettingsAction, SimulatorState,
+    AppLog, ClientMessage, Hello, Num, OwnMessage, PageElement, ScreenElement, SessionInfo, SessionState, SimulatorAct, SimulatorAction, SimulatorApp, SimulatorAppAction,
+    SimulatorDevice, SimulatorFold, SimulatorOrientation, SimulatorPhase, SimulatorSettings, SimulatorSettingsAction, SimulatorState,
 };
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
@@ -35,6 +39,7 @@ use crate::simulators::film::film_screen;
 use crate::simulators::host::{Host, NodeHost, host_environment};
 use crate::simulators::manager::{Picture, Quality};
 use crate::simulators::phones::Phones;
+use crate::simulators::pointed;
 use crate::simulators::settings::{SettingsControl, SettingsDeps};
 use crate::simulators::{Deps, Run, RunOptions, Simulators, run, run_detached, run_in, shot_in};
 use crate::web::http::sides::{self, ClientSocket, Pictures};
@@ -44,6 +49,36 @@ const HOST_SCRIPT: &str = "simulator-host.mjs";
 /// The window of macOS that asks which app to install.
 const PICK_APP: &str = r#"POSIX path of (choose file of type {"com.apple.application-bundle"})"#;
 const PICKING: Duration = Duration::from_secs(10 * 60);
+const SIMULATOR_LANE: f64 = 97.0;
+const READ_AGAIN: Duration = Duration::from_millis(800);
+const TOO_OLD: Duration = Duration::from_secs(5);
+const READING: Duration = Duration::from_secs(8);
+const SETTLED: Duration = Duration::from_millis(600);
+const MAX_READS: u32 = 5;
+
+type Reading = Shared<LocalBoxFuture<'static, Rc<Vec<ScreenElement>>>>;
+
+#[derive(Clone, PartialEq)]
+struct Look {
+    udid: String,
+    orientation: SimulatorOrientation,
+    fold: Option<SimulatorFold>,
+    act: Option<SimulatorAct>,
+    agent_touches: f64,
+    user_moves: u64,
+}
+
+struct OnScreen {
+    look: Option<Look>,
+    elements: Option<Rc<Vec<ScreenElement>>>,
+    read: Instant,
+    reading: Option<Reading>,
+}
+
+struct Moved {
+    times: u64,
+    last: Instant,
+}
 
 pub struct Simulator {
     hub: Rc<Hub>,
@@ -60,6 +95,9 @@ struct Plugged {
     /// the server's own programs, as `run` gives them
     run: Run,
     dropped: DroppedApps,
+    on_screen: RefCell<HashMap<String, OnScreen>>,
+    moved: RefCell<HashMap<String, Moved>>,
+    hovers: Cell<u64>,
     /// the phones watching a screen, each cut off once unlinked
     viewers: RefCell<Vec<(String, oneshot::Sender<()>)>>,
 }
@@ -131,7 +169,7 @@ fn is_over(session: &SessionInfo) -> bool {
 }
 
 /// What a device of a session became: told to the pages, and to the app launched on it.
-fn shown(hub: Rc<Hub>, apps: Rc<OnceCell<Weak<SimulatorApps>>>) -> impl Fn(&str, Option<SimulatorState>) {
+fn shown_by(hub: Rc<Hub>, apps: Rc<OnceCell<Weak<SimulatorApps>>>) -> impl Fn(&str, Option<SimulatorState>) {
     move |id, simulator| {
         let shown = simulator.as_ref().map(|simulator| (simulator.udid.clone(), simulator.phase.clone()));
         hub.broadcast(OwnMessage::Simulator { session_id: id.to_owned(), simulator });
@@ -150,7 +188,104 @@ fn follow(emulators: &Emulators, udid: &str, args: Vec<String>, on_line: OnLine)
     Ok(starter(environment)(Program { program, args: before.into_iter().chain(args).collect(), cwd: None, node: None, on_line }))
 }
 
+fn shown(element: &ScreenElement) -> PageElement {
+    PageElement { label: pointed::name_of(element), at: pointed::box_of(element), text: None, picture: None }
+}
+
+async fn read_screen(phones: &Phones, id: &str) -> Rc<Vec<ScreenElement>> {
+    let read = tokio::time::timeout(READING, phones.elements(id)).await;
+    Rc::new(read.ok().and_then(Result::ok).and_then(|(_, elements)| elements).unwrap_or_default())
+}
+
 impl Plugged {
+    fn moves(&self, id: &str) {
+        let mut all = self.moved.borrow_mut();
+        let moved = all.entry(session_of_simulator(id).to_owned()).or_insert_with(|| Moved { times: 0, last: Instant::now() });
+        (moved.times, moved.last) = (moved.times + 1, Instant::now());
+    }
+
+    fn look(&self, id: &str) -> Option<Look> {
+        let state = self.state_of(id)?;
+        let user_moves = self.moved.borrow().get(session_of_simulator(id)).map_or(0, |moved| moved.times);
+        let agent_touches = state.pointer.map_or(0.0, |pointer| pointer.touches.0);
+        Some(Look { udid: state.udid, orientation: state.orientation, fold: state.fold, act: state.act, agent_touches, user_moves })
+    }
+
+    fn state_of(&self, id: &str) -> Option<SimulatorState> {
+        self.phones.states().into_iter().find(|(each, _)| each == id).map(|(_, state)| state)
+    }
+
+    async fn settled(&self, id: &str) {
+        loop {
+            let since = self.moved.borrow().get(session_of_simulator(id)).map_or(SETTLED, |moved| moved.last.elapsed());
+            if since >= SETTLED {
+                return;
+            }
+            tokio::time::sleep(SETTLED.saturating_sub(since)).await;
+        }
+    }
+
+    async fn read_still(&self, id: &str) -> Rc<Vec<ScreenElement>> {
+        let mut tries = 0;
+        loop {
+            self.settled(id).await;
+            let look = self.look(id);
+            let elements = read_screen(&self.phones, id).await;
+            tries += 1;
+            if look == self.look(id) || tries == MAX_READS {
+                self.on_screen.borrow_mut().insert(id.to_owned(), OnScreen { look, elements: Some(elements.clone()), read: Instant::now(), reading: None });
+                return elements;
+            }
+        }
+    }
+
+    fn on_screen(self: &Rc<Self>, id: &str) -> Result<Rc<Vec<ScreenElement>>, Reading> {
+        let look = self.look(id);
+        let mut all = self.on_screen.borrow_mut();
+        all.retain(|_, seen| seen.reading.is_some() || seen.read.elapsed() < TOO_OLD);
+        let seen = all.entry(id.to_owned()).or_insert_with(|| OnScreen { look: None, elements: None, read: Instant::now(), reading: None });
+        if seen.look != look {
+            (seen.look, seen.elements) = (look, None);
+        }
+        let known = seen.elements.clone();
+        let old = known.is_none() || seen.read.elapsed() >= READ_AGAIN;
+        if let Some(known) = known.clone().filter(|_| !old) {
+            return Ok(known);
+        }
+        let reading = seen.reading.get_or_insert_with(|| {
+            let (plugged, id) = (self.clone(), id.to_owned());
+            let reading = async move { plugged.read_still(&id).await }.boxed_local().shared();
+            spawn_local(reading.clone());
+            reading
+        });
+        known.ok_or_else(|| reading.clone())
+    }
+
+    fn found(&self, elements: &[ScreenElement], id: &str, (x, y): (f64, f64)) -> Option<(ScreenElement, Vec<String>)> {
+        if let Some(element) = pointed::element_at(elements, x, y) {
+            return Some((element.clone(), Vec::new()));
+        }
+        let state = self.state_of(id)?;
+        let size = state.size.map(|size| (size.width.0, size.height.0))?;
+        let size = if state.orientation == SimulatorOrientation::LandscapeLeft { (size.1, size.0) } else { size };
+        Some((pointed::area_at((x, y), size, st().prompt.screen_area), pointed::names_near(elements, (x, y), size)))
+    }
+
+    async fn pointed(self: &Rc<Self>, id: &str, at: (f64, f64)) -> Option<PageElement> {
+        let elements = match self.on_screen(id) {
+            Ok(elements) => elements,
+            Err(reading) => reading.await,
+        };
+        let screen = self.phones.capture(id).await.ok()?;
+        let (element, near) = self.found(&elements, id, at)?;
+        let device = self.state_of(id).map(|state| format!("{}, {}", state.name, state.version)).unwrap_or_default();
+        let mut found = shown(&element);
+        found.text = Some(pointed::told(&element, &near, &device, st().prompt.screen_element));
+        let place = found.at.clone();
+        found.picture = tokio::task::spawn_blocking(move || pointed::cut(&screen, &place)).await.ok().flatten().map(|cut| BASE64_STANDARD.encode(cut));
+        Some(found)
+    }
+
     /// `run` and `hosts`: the server's own programs; `code` and `start`: those that run what a session's folder holds.
     /// `os` and `arch` are those the iOS simulators are looked for on.
     fn new(hub: &Rc<Hub>, os: &'static str, arch: &'static str, (run, code, start): (Run, Run, Start), (host, light_host): (Rc<dyn Host>, Rc<dyn Host>)) -> Self {
@@ -169,7 +304,7 @@ impl Plugged {
             run_detached: Box::new(run_detached),
             film: Box::new(film_screen),
             held: Box::new(move |id| android.get().and_then(Weak::upgrade).is_some_and(|android| android.holding(id))),
-            on_state: Box::new(shown(hub.clone(), apps)),
+            on_state: Box::new(shown_by(hub.clone(), apps)),
             on_support: Box::new(move |support| supported.broadcast(OwnMessage::SimulatorSupport { support: support.clone() })),
             log: Box::new(move |what, why| log.log(what, why)),
             now: Box::new(crate::base::now_ms),
@@ -186,13 +321,13 @@ impl Plugged {
             record: Rc::new(record),
             connect: Box::new(|port, token| Rc::new(EmulatorControl::new(port, token))),
             held: Box::new(move |id| ios.upgrade().is_some_and(|ios| ios.holding(id))),
-            on_state: Box::new(shown(hub.clone(), apps)),
+            on_state: Box::new(shown_by(hub.clone(), apps)),
             on_support: Box::new(move |support| supported.broadcast(OwnMessage::AndroidSupport { support: support.clone() })),
             log: Box::new(move |what, why| log.log(what, why)),
             now: Box::new(crate::base::now_ms),
         });
         let _ = android_of.set(Rc::downgrade(&emulators));
-        let gone = shown(hub.clone(), apps_of.clone());
+        let gone = shown_by(hub.clone(), apps_of.clone());
         let phones = Rc::new(Phones::new(devices, emulators, Box::new(move |id| gone(id, None))));
         let apps = Self::apps(hub, &phones, code, start);
         let _ = apps_of.set(Rc::downgrade(&apps));
@@ -211,7 +346,18 @@ impl Plugged {
             }),
             on_state: Box::new(move |id, settings| told.broadcast(OwnMessage::SimulatorSettings { session_id: id.to_owned(), settings })),
         });
-        Self { hub: hub.clone(), phones, settings: Rc::new(settings), apps, run, dropped: DroppedApps::default(), viewers: RefCell::default() }
+        Self {
+            hub: hub.clone(),
+            phones,
+            settings: Rc::new(settings),
+            apps,
+            run,
+            dropped: DroppedApps::default(),
+            on_screen: RefCell::default(),
+            moved: RefCell::default(),
+            hovers: Cell::default(),
+            viewers: RefCell::default(),
+        }
     }
 
     fn apps(hub: &Rc<Hub>, phones: &Rc<Phones>, code: Run, start: Start) -> Rc<SimulatorApps> {
@@ -630,6 +776,34 @@ impl Simulator {
         Ok(())
     }
 
+    async fn point(&self, page: &Page, id: &str, at: (f64, f64), pick: bool) {
+        let plugged = self.plugged();
+        let tell = |element| self.hub.send(page, OwnMessage::PointedElement { session_id: id.to_owned(), lane: Num(SIMULATOR_LANE), pick, element });
+        let hover = plugged.hovers.get() + 1;
+        plugged.hovers.set(hover);
+        let mut element = if pick {
+            plugged.pointed(id, at).await
+        } else {
+            let elements = match plugged.on_screen(id) {
+                Ok(elements) => elements,
+                Err(reading) => {
+                    tell(None);
+                    reading.await
+                }
+            };
+            if plugged.hovers.get() != hover {
+                return;
+            }
+            plugged.found(&elements, id, at).map(|(element, _)| shown(&element))
+        };
+        if let (Some(found), Some(app)) = (&mut element, self.hub.app()) {
+            let hide = |text: &mut String| *text = mask_known(text, &app.known_secrets(), true);
+            hide(&mut found.label);
+            found.text.iter_mut().for_each(hide);
+        }
+        tell(element);
+    }
+
     async fn set(&self, id: &str, action: SimulatorSettingsAction) -> Result<(), String> {
         let settings = self.plugged().settings.clone();
         settings
@@ -653,8 +827,16 @@ impl Area for Simulator {
     /// Kept to this computer's browsers, and to phones with full access, by the devices' scopes before it gets here.
     async fn handle(&self, message: ClientMessage, from: &Asker) -> Result<Option<ClientMessage>, String> {
         match message {
+            ClientMessage::Simulator { session_id, action: SimulatorAction::Point { x, y, pick }, .. } => {
+                if self.awake(&session_id) {
+                    self.point(&from.page, &session_id, (x.0, y.0), pick).await;
+                }
+            }
             ClientMessage::Simulator { session_id, action, all } => {
                 if self.awake(&session_id) {
+                    if !matches!(action, SimulatorAction::Elements | SimulatorAction::Devices) {
+                        self.plugged().moves(&session_id);
+                    }
                     self.act(&from.page, &session_id, action, all).await.map_err(|error| {
                         self.hub.log("simulator", Some(&error.to_string()));
                         (st().simulator.failed)(&error.to_string())
@@ -663,17 +845,20 @@ impl Area for Simulator {
             }
             // a touch lost while the simulator goes off is not worth telling
             ClientMessage::SimulatorInput { session_id, input, all } => {
+                self.plugged().moves(&session_id);
                 let phones = self.phones();
                 let ids = if all { phones.live_of(session_of_simulator(&session_id)) } else { vec![session_id] };
                 join_all(ids.iter().map(|id| phones.input(id, input.clone()))).await;
             }
             ClientMessage::SimulatorSettings { session_id, action } => {
                 if self.awake(&session_id) {
+                    self.plugged().moves(&session_id);
                     self.set(&session_id, action).await?;
                 }
             }
             ClientMessage::SimulatorApp { session_id, action } => {
                 if self.awake(&session_id) {
+                    self.plugged().moves(&session_id);
                     self.plugged().app_action(&from.page, &session_id, action).await.map_err(|why| {
                         self.hub.log("simulator app", Some(&why));
                         (st().simulator.failed)(&why)

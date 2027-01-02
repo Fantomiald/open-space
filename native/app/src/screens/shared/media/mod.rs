@@ -15,7 +15,9 @@ mod audio;
 mod load;
 mod pictures;
 mod prose;
+mod reading;
 mod shelf;
+mod thumbs;
 mod viewer;
 mod web;
 
@@ -27,6 +29,8 @@ pub(in crate::screens) use web::Web;
 pub use audio::audio_player;
 pub use pictures::{gallery, picture, pixels, sent_pictures, size_of, user_picture, user_picture_lost, user_pictures};
 pub use prose::{Mark, Prose, copied, has_table, texts};
+pub use reading::{extension, reading};
+pub use thumbs::thumb;
 pub use viewer::{Kind, Original, Source, Viewed, open, open_among};
 
 /// A shell block to paste into the terminal of its session, and to run there too when `run`.
@@ -47,6 +51,7 @@ pub struct Media {
     widths: HashMap<String, f32>,
     pictures: RefCell<load::Pictures>,
     sounds: RefCell<audio::Sounds>,
+    thumbs: RefCell<thumbs::Thumbs>,
     viewer: Option<viewer::Viewer>,
     /// the server was there at the last frame
     connected: bool,
@@ -79,10 +84,12 @@ impl Place for Media {
         if std::mem::replace(&mut app.media.connected, app.connected) != app.connected && app.connected {
             app.media.pictures.get_mut().forget_failures();
             app.media.sounds.get_mut().forget_failures();
+            app.media.thumbs.get_mut().forget_failures();
             changed = true;
         }
         changed |= app.media.pictures.get_mut().poll(app.link.as_ref(), tx);
         changed |= app.media.sounds.get_mut().poll(app.link.as_ref(), tx);
+        changed |= app.media.thumbs.get_mut().poll(app.link.as_ref(), app.waker.clone(), tx);
         changed | viewer::poll(app, tx)
     }
 }

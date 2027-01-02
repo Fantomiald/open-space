@@ -11,10 +11,10 @@ use crate::screens::menus::{Item, MenuItems, SessionActions, list_menu_items};
 use crate::screens::window::session;
 use crate::{Snowkite, icons};
 
-/// The tabs of a window that have nothing to say, but for the one shown and `other`.
-pub fn calm(app: &Snowkite, shown: &str, other: &str) -> Vec<String> {
+/// The tabs of a window that have nothing to say, but for the one shown.
+fn calm(app: &Snowkite, shown: &str) -> Vec<String> {
     let group = app.state.desk.tabs().group_of(shown).unwrap_or_default();
-    group.iter().filter(|id| *id != shown && *id != other && app.state.is_calm(id)).cloned().collect()
+    group.iter().filter(|id| *id != shown && app.state.is_calm(id)).cloned().collect()
 }
 
 /// Moves a tab in its window, before the tab `before` (none: last).
@@ -82,9 +82,6 @@ fn in_window(app: &Snowkite, id: &str, group: &[String]) -> Vec<Item> {
         }
         items.push(item);
     }
-    let closed = own();
-    items.push(Item::new(words.close).key("tab-close").icon(icons::close()).on_select(move |app: &mut Snowkite, tx| close_one(app, &closed, tx)));
-
     let windows = app.state.desk.shown().iter().enumerate().filter(|(_, other)| !group.contains(other)).filter_map(|(at, other)| {
         let name = face(app, find(app, other)?, None).name;
         Some(Item::new((words.window_of)((at + 1) as f64, &name)).key(format!("tab-to-{other}")).icon(icons::columns()).on_select(mover(id, other, None)))
@@ -93,14 +90,20 @@ fn in_window(app: &Snowkite, id: &str, group: &[String]) -> Vec<Item> {
     if !windows.is_empty() {
         items.push(Item::new(words.move_to).key("tab-move").icon(icons::columns()).submenu(windows));
     }
-    let others: Vec<String> = group.iter().filter(|tab| *tab != id).cloned().collect();
-    let quiet = bar_of(app, id).map(|shown| calm(app, &shown, id)).unwrap_or_default();
-    let closes = |label: &str, key: &str, ids: Vec<String>| {
-        (!ids.is_empty()).then(|| Item::new(label).key(key).icon(icons::close()).on_select(move |app: &mut Snowkite, tx| close_tabs(app, &ids, tx)))
-    };
-    let more: Vec<Item> = [closes(words.close_others, "tab-close-others", others), closes(words.close_calm, "tab-close-calm", quiet)].into_iter().flatten().collect();
-    if !more.is_empty() {
-        items.push(Item::new(words.close_more).key("tab-close-more").icon(icons::close()).submenu(more));
+    let closed = own();
+    let this = Item::new(if group.len() > 1 { words.close_this } else { words.close }).key("tab-close");
+    let this = this.on_select(move |app: &mut Snowkite, tx| close_one(app, &closed, tx));
+    if group.len() == 1 {
+        items.push(this.icon(icons::close()));
+        return items;
     }
+    let closes = |label: &str, key: &str, ids: Vec<String>| Item::new(label).key(key).on_select(move |app: &mut Snowkite, tx| close_tabs(app, &ids, tx));
+    let others = group.iter().filter(|tab| *tab != id).cloned().collect();
+    let mut choices = vec![this, closes(words.close_others, "tab-close-others", others)];
+    let quiet = bar_of(app, id).map(|shown| calm(app, &shown)).unwrap_or_default();
+    if !quiet.is_empty() {
+        choices.push(closes(words.close_calm, "tab-close-calm", quiet));
+    }
+    items.push(Item::new(words.close_menu).key("tab-close-menu").icon(icons::close()).submenu(choices));
     items
 }

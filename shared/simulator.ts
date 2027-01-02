@@ -111,6 +111,7 @@ export type SimulatorAction =
   | { kind: 'start' | 'copy'; udid: string; beside?: true }
   | { kind: 'rotate'; to?: SimulatorOrientation }
   | { kind: 'fold'; to: SimulatorFold }
+  | { kind: 'point'; x: number; y: number; pick: boolean }
   | { kind: 'stop' | 'home' | 'back' | 'devices' | 'check' | 'elements' | 'film' | 'cut' | 'dropVideo' | SimulatorButton };
 
 /** The other buttons of the device, and its list of open apps. */

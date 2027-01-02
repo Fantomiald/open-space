@@ -286,6 +286,7 @@
 {"t":"simulator","sessionId":"sess-1","action":{"kind":"devices"}}
 {"t":"simulator","sessionId":"sess-1","action":{"kind":"check"}}
 {"t":"simulator","sessionId":"sess-1","action":{"kind":"elements"}}
+{"t":"simulator","sessionId":"sess-1","action":{"kind":"point","x":0.5,"y":0.25,"pick":true}}
 {"t":"simulator","sessionId":"sess-1","action":{"kind":"film"}}
 {"t":"simulator","sessionId":"sess-1","action":{"kind":"cut"}}
 {"t":"simulator","sessionId":"sess-1","action":{"kind":"dropVideo"}}

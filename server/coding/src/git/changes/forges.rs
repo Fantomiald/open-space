@@ -26,6 +26,8 @@ use crate::i18n::st;
 mod tests;
 
 pub const FORGES: [Forge; 3] = [Forge::Github, Forge::Gitlab, Forge::Gitea];
+/// The branches that are production, the first there is.
+pub(super) const PRODUCTION: [&str; 2] = ["main", "master"];
 const CLI_TIMEOUT: Duration = Duration::from_secs(20);
 const MOST_OUTPUT: u64 = 8 * 1024 * 1024;
 
@@ -546,6 +548,33 @@ impl Forges {
             return Err(failed(cli, &why_failed(&result)));
         }
         json::parse(&result.stdout).ok_or_else(|| (st().forges.unreadable)(cli))
+    }
+
+    /// Whether the code of a merged pull request is in main, or in master; why it could not be known. A release that squashes
+    /// what it takes leaves no trace of it.
+    pub async fn shipped(&self, target: &ForgeTarget, repo: &str, number: f64) -> Result<bool, String> {
+        if target.forge == Forge::Gitlab {
+            return self.shipped_gitlab(target, repo, number).await;
+        }
+        if target.forge != Forge::Github {
+            return Ok(false);
+        }
+        let place = if target.host == "github.com" { repo.to_owned() } else { format!("{}/{repo}", target.host) };
+        let view = self.ask(target, &["pr", "view", &text::number(number), "-R", &place, "--json", "mergeCommit"]).await?;
+        let commit = as_string(&view["mergeCommit"]["oid"], "");
+        if commit.is_empty() {
+            return Ok(false);
+        }
+        let mut compared = Err(String::new());
+        for branch in PRODUCTION {
+            let path = format!("repos/{repo}/compare/{commit}...{branch}?per_page=1");
+            compared = self.ask(target, &["api", "--hostname", &target.host, &path, "--jq", "{status}"]).await;
+            if compared.is_ok() {
+                break;
+            }
+        }
+        // the branch is ahead of the commit, or on it: it holds it
+        compared.map(|said| matches!(as_string(&said["status"], ""), "ahead" | "identical"))
     }
 
     /// Reads a pull request from its forge; why it could not.

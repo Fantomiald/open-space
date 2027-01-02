@@ -5,7 +5,6 @@
 //! (`page_csp`, server/src/web/http/served.rs): scripts of its own, and no way to Snowkite.
 
 use std::borrow::Cow;
-use std::hash::{BuildHasher, RandomState};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -13,6 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use snowkite_core::net::link::Link;
+
+use crate::desktop::preview::token;
 
 /// What the server gives a page, less who may frame it: nobody does here.
 const PAGE: &str = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms; default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https:; frame-ancestors 'none'; base-uri 'none'";
@@ -22,7 +23,7 @@ const NOTHING: &str = "sandbox; default-src 'none'; frame-ancestors 'none'";
 /// It says how large the video is, for the viewer to take its shape, and hands on Escape as a page of the server does.
 const VIDEO: &str = "<!doctype html><meta charset=\"utf-8\"><style>html,body{margin:0;height:100%;background:#000}video{display:block;width:100%;height:100%;object-fit:contain}</style>\
 <video src=\"file\" controls autoplay playsinline></video>\
-<script>const v=document.querySelector('video');v.onloadedmetadata=()=>parent.postMessage({videoSize:[v.videoWidth,v.videoHeight]},'*');\
+<script>const v=document.querySelector('video');v.onloadedmetadata=()=>parent.postMessage({videoSize:[v.videoWidth,v.videoHeight]},'*');v.onerror=()=>parent.postMessage({videoFailed:true},'*');\
 addEventListener('keydown',(e)=>{if(e.key==='Escape')parent.postMessage('open-space:escape','*')})</script>";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,11 +53,6 @@ struct Answer<'a> {
     mime: &'a str,
     policy: &'a str,
     body: Cow<'a, [u8]>,
-}
-
-/// What nobody can guess: std seeds these from the system's random numbers.
-pub(super) fn token() -> String {
-    [0, 1].map(|part| format!("{:016x}", RandomState::new().hash_one(part))).concat()
 }
 
 impl Shelf {
@@ -180,9 +176,11 @@ fn write(mut stream: &TcpStream, found: Option<Answer>, asked: Option<&str>) -> 
         Some(Ok(part)) => ("206 Partial Content", format!("Content-Range: bytes {}-{}/{size}\r\n", part.start, part.end - 1), &body[part]),
         Some(Err(())) => ("416 Range Not Satisfiable", format!("Content-Range: bytes */{size}\r\n"), &body[..0]),
     };
+    // a page of an origin of its own asks leave for its modules, its fonts and what it fetches
+    let shared = if policy.starts_with(NOTHING) { "" } else { "Access-Control-Allow-Origin: *\r\n" };
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n{extra}Accept-Ranges: bytes\r\nContent-Security-Policy: {policy}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n{extra}Accept-Ranges: bytes\r\nContent-Security-Policy: {policy}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\n{shared}Connection: close\r\n\r\n",
         body.len()
     )?;
     stream.write_all(body)

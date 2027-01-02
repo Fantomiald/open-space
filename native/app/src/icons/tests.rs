@@ -78,10 +78,8 @@ fn every_icon_of_the_page_is_here_with_the_same_shape() {
         assert_eq!(found.map(|(_, file, _)| *file), Some(shape.as_str()), "{name}");
         asked += 1;
     }
-    // the page's OverviewIcon took its place, though the header of a session here still draws it; the two that hide the
-    // list are of the Mac's title bar, which the page does not have
-    let left = ["panel_right", "fold_list", "unfold_list"];
-    assert!(asked > 170 && asked + left.len() == ALL.len(), "{asked} on the page, {} here", ALL.len());
+    // the Swarm is a page of the window alone
+    assert!(asked > 170 && asked + 1 == ALL.len(), "{asked} on the page, {} here", ALL.len());
 }
 
 #[test]

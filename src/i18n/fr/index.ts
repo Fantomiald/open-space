@@ -17,6 +17,7 @@ import { focus } from './focus.ts';
 import { git } from './git.ts';
 import { onboarding } from './onboarding.ts';
 import { recap } from './recap.ts';
+import { swarm } from './swarm.ts';
 import { tour } from './tour.ts';
 
-export const fr = { common, session, composer, settings, board, mods, addons, automata, search, usage, branches, showcase, teams, focus, git, onboarding, recap, tour, computer };
+export const fr = { common, session, composer, settings, board, mods, addons, automata, search, usage, branches, showcase, teams, focus, git, onboarding, recap, tour, computer, swarm };

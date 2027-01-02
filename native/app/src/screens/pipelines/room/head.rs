@@ -22,6 +22,7 @@ use crate::kit::{Button, Dialog, Field, Tone, digits, dot, frames, icon_button};
 use crate::screens::menus::{Item, MenuItems, menu_under};
 use crate::screens::rail;
 use crate::screens::shared::marks::pull_request_pill;
+use crate::screens::swarm;
 use crate::screens::window::{out, session as session_window, tabs};
 use crate::theme::{Theme, sizes};
 use crate::{Snowkite, icons};
@@ -456,9 +457,11 @@ fn controls(app: &Snowkite, shown: &Shown, cx: &mut Cx<Snowkite>) -> El {
     let hides = if in_tabs { t().focus.open_tabs.close_window } else { words.hide };
     let close = icon_button(format!("room-close-{id}"), if shown.detached { t().common.out.close } else { hides }, icons::close());
     let close = close.on_press(move |app: &mut Snowkite, tx: &mut Tx| if in_tabs { app.act(tx, |desk| desk.close_window(&closed)) } else { super::hide(app, &closed, tx) });
-    controls
-        .child(menu_under(format!("room-more-{id}"), more, move |app| menu(app, &items)))
-        .children((shown.detached || shown.several || !app.state.desk.tabbed()).then(|| close.build(theme)))
+    let controls = controls.child(menu_under(format!("room-more-{id}"), more, move |app| menu(app, &items)));
+    if let Some(buttons) = swarm::panel_buttons(app, id).filter(|_| !shown.detached) {
+        return controls.children(buttons);
+    }
+    controls.children((shown.detached || shown.several || !app.state.desk.tabbed()).then(|| close.build(theme)))
 }
 
 /// Stops a run, or lets it go on.

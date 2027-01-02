@@ -10,7 +10,7 @@ use serde_json::json;
 use snowkite_core::help::format::age;
 use snowkite_core::protocol::{ClientMessage, Conversation, Effort, PermissionMode, Ticket};
 use snowkite_core::rules::providers::{Capability, provider_can};
-use snowkite_core::state::desk::{self, NewSessionDraft, ToastKind};
+use snowkite_core::state::desk::{self, NewSessionDraft, SwarmPanel, ToastKind};
 use snowkite_core::state::list::labels::Words;
 use snowkite_core::state::list::starts::{StartFrom, issue_ticket};
 use snowkite_core::state::store::{Connection, drafts::LAUNCHER_DRAFT};
@@ -139,7 +139,7 @@ pub struct NewSession {
 /// Whether the launcher is on screen.
 fn shown(state: &State) -> bool {
     let ui = state.desk.ui();
-    ui.launcher_open || state.desk.shown().is_empty() && ui.columns.is_empty() && !ui.sessions_covered()
+    ui.launcher_open || ui.swarm_panel() == Some(SwarmPanel::New) || state.desk.shown().is_empty() && ui.columns.is_empty() && !ui.sessions_covered()
 }
 
 /// Writes the words of the field, and keeps them for the next start of the app.

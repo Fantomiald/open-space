@@ -94,7 +94,7 @@ impl Phones {
                 self.check().await;
                 Ok(())
             }
-            A::Devices | A::Elements => Ok(()),
+            A::Devices | A::Elements | A::Point { .. } => Ok(()),
             A::Stop => {
                 self.stop(id).await;
                 Ok(())

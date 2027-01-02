@@ -4,23 +4,23 @@ import type { ReactNode } from 'react';
 import type { ApiProvider } from '../../shared/api-accounts.ts';
 import type { ModIcon } from '../../shared/mods.ts';
 import {
-  BadgeCheck, Split, Forward, TextQuote, AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Eraser, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight,
-  Bell, BellOff, ChevronDown, ChevronUp, CircleStop, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, MessagesSquare, Monitor, Moon, Sun,
+  BadgeCheck, Split, Forward, TextQuote, AppWindow, Crown, Hand, Archive, ShieldCheck, ShieldOff, Eraser, GitBranch, GitCommitHorizontal, GitFork, GitMerge, GitPullRequest, GitPullRequestDraft, GitPullRequestClosed, EyeOff, ArrowLeft, Check, ArrowRight,
+  Bell, BellOff, ChevronDown, ChevronUp, CircleStop, Download, Ellipsis, ExternalLink, File, Link, FileText, Image, Info, LayoutGrid, Maximize2, Minimize2, MessageSquare, MessagesSquare, Monitor, Moon, Sun,
   Paperclip, Pause, Pencil, Palette, Play, Plus, Power, CircleDollarSign, Keyboard, NotebookPen, MessageSquareText, ChartColumn, Clock, Minus, Folder, FolderOpen,
   FolderPlus, FilePlus, Save, FileCode, FileBraces, FileImage, FileCog, FileLock, FileArchive, FilePlay, FileMusic, FileSpreadsheet, Copy, Languages, Activity, Webhook, TrendingUp, CalendarDays, Bot,
   CornerDownLeft, Gauge, Timer, Hourglass, Sparkles, ChevronLeft, ChevronRight, RotateCw, CopyPlus, Brain, Shrink, ListChecks, Workflow, Inbox, Search, Settings,
   SlidersHorizontal, Layers, SkipForward, Smartphone, SquareTerminal, Star, Type, Tag, Trash2, User, Users, Volume2, RotateCcw, VolumeX, X, Zap, Globe, KeyRound, PictureInPicture2, Pin, PinOff,
-  SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, Space, AtSign, ArrowUp, Square, CircleHelp, CircleX,
-  Wrench, Plug, ListFilter, MousePointer2, LayoutDashboard, GripVertical, FastForward, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
-  CircleCheck, CircleOff, Cloud, Cpu, Trophy, MessageCircle, SquareSlash, Mic, MicOff, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, CalendarClock, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
+  SquareArrowOutUpRight, House, RotateCwSquare, Camera, Tablet, SquareArrowDownLeft, CodeXml, Eye, FolderSearch, List, Puzzle, Shapes, Coins, ChartLine, Heart, Rocket, Scale, FlaskConical, Columns2, Space, AtSign, ArrowUp, Square, CircleHelp, CircleX,
+  Wrench, Plug, Settings2, MousePointer2, LayoutDashboard, GripVertical, FastForward, Lock, LockOpen, Undo2, Redo2, Logs, LoaderCircle, Circle,
+  CircleCheck, CircleOff, Cloud, Cpu, Trophy, MessageCircle, SquareSlash, Mic, MicOff, ArchiveRestore, CircleUserRound, CornerUpLeft, TriangleAlert, ShieldQuestionMark, CircleDashed, LogIn, LogOut, Scan, Server, MapPin, Contrast, ALargeSmall, Volume1, SquareStack, SunMoon, ScanText, Video, Triangle,
   Bug, Database, Package, ChartPie, Target, Table, SquareKanban, Mail, Radio, SquareDashedMousePointer, Send, Ticket, Flag, Bookmark, AlarmClock, BookOpen, Briefcase, Building2, Lightbulb, Music, Headphones, Gamepad2, CreditCard, Wallet, Receipt, ShoppingCart, Store, Gift, Flame, Leaf, PawPrint, Coffee, Utensils, BicepsFlexed, GraduationCap, Car, Plane, Map as MapShape, Compass,
-  PanelLeft, PanelLeftDashed, History, SquareMenu, type LucideIcon,
+  PanelLeft, PanelLeftDashed, History, PanelRight, PanelsTopLeft, type LucideIcon,
 } from 'lucide-react';
 
 const icon = (Shape: LucideIcon) => () => <Shape className="cp-icon" size={16} strokeWidth={1.75} aria-hidden="true" />;
 
 /** The mods (shared/mods.ts): the header's button and the pictures a mod may wear. */
-export const ModsIcon = icon(Puzzle);
+export const ModsIcon = icon(Shapes);
 export const MOD_ICONS: Record<ModIcon, () => ReactNode> = {
   puzzle: icon(Puzzle), chart: icon(ChartLine), bars: icon(ChartColumn), coins: icon(Coins), timer: icon(Timer), list: icon(List), bell: icon(Bell),
   calendar: icon(CalendarDays), star: icon(Star), heart: icon(Heart), bolt: icon(Zap), globe: icon(Globe), note: icon(NotebookPen), terminal: icon(SquareTerminal),
@@ -38,22 +38,23 @@ export const LayersIcon = icon(Layers);
 export const MicIcon = icon(Mic);
 export const MicOffIcon = icon(MicOff);
 /** The dashboards of mods, beside the rooms. */
-export const DashboardIcon = icon(LayoutDashboard);
+export const DashboardIcon = icon(PanelsTopLeft);
 /** The corner that resizes a dashboard's tile. */
 export const GripIcon = icon(GripVertical);
 /** Each action of a session on its own in its thread, with its diff or what it gave back (Preferences.detailedActions). */
 export const ColumnsIcon = icon(Columns2);
 export const SpaceIcon = icon(Space);
-export const OverviewIcon = icon(SquareMenu);
+export const OverviewIcon = icon(PanelRight);
 export const FailedIcon = icon(CircleX);
 export const QuestionIcon = icon(CircleHelp);
 export const ToolIcon = icon(Wrench);
 export const McpIcon = icon(Plug);
-export const SessionsIcon = icon(MessagesSquare);
+export const ToolsIcon = icon(Wrench);
+export const SessionsIcon = icon(MessageSquare);
 /** The other computer a session runs on. */
 export const MachineIcon = icon(Server);
 
-export const FilterIcon = icon(ListFilter);
+export const SortIcon = icon(Settings2);
 export const InfoIcon = icon(Info);
 export const PagesIcon = icon(AppWindow);
 /** The floating windows docked back in the grid. */
@@ -187,6 +188,8 @@ export const CostIcon = icon(CircleDollarSign);
 export const KeyboardIcon = icon(Keyboard);
 export const PinchIcon = icon(Shrink);
 export const NotesIcon = icon(NotebookPen);
+export const MemoryIcon = icon(Brain);
+export const WorktreesIcon = icon(GitFork);
 export const MessageIcon = icon(MessageSquareText);
 export const ChartIcon = icon(ChartColumn);
 export const ClockIcon = icon(Clock);
@@ -218,12 +221,12 @@ export const AgentIcon = icon(Bot);
 /** The custom agent, which has no logo of its own, shown where the agents' logos are. */
 export const AgentLogoIcon = () => <Bot className="cp-icon" data-brand size={16} strokeWidth={1.75} aria-hidden="true" />;
 /** an automaton: a headless agent of the user's orchestrator, watched read-only (shared/automata.ts) */
-export const AutomatonIcon = icon(CalendarClock);
+export const AutomatonIcon = icon(Timer);
+export const TimerIcon = icon(Timer);
 export const WebhookIcon = icon(Webhook);
 export const EnterIcon = icon(CornerDownLeft);
 export const LogsIcon = icon(Logs);
 export const GaugeIcon = icon(Gauge);
-export const TimerIcon = icon(Timer);
 /** The prompt cache of a conversation, counted down (src/command/CacheBand.tsx) */
 export const CacheIcon = icon(Hourglass);
 export const SparklesIcon = icon(Sparkles);

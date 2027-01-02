@@ -15,6 +15,7 @@ pub mod host;
 pub mod keys;
 pub mod manager;
 pub mod phones;
+pub mod pointed;
 pub mod settings;
 
 #[cfg(test)]

@@ -363,7 +363,7 @@ fn the_apps_own_shortcuts_stay_with_the_app() {
     it.click(x, y);
     it.sent();
     let command = |c| KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, logo: true, ..Mods::NONE } };
-    for c in ['q', 'w', 'h', 'm'] {
+    for c in ['q', 'h', 'm'] {
         it.rt.key(command(c));
         it.rt.frame(1.0 / 60.0);
     }
@@ -372,6 +372,8 @@ fn the_apps_own_shortcuts_stay_with_the_app() {
     assert_eq!(briefs(it.sent()), ["keyDown a KeyA 4"]);
     // ⌘V is Rune's: it reads the clipboard, which comes back through `paste`
     it.rt.key(command('v'));
+    assert!(briefs(it.sent()).is_empty());
+    it.rt.key(command('w'));
     assert!(briefs(it.sent()).is_empty());
 }
 

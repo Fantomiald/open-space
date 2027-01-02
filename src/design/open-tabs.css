@@ -42,7 +42,6 @@
 .cp-open-tab__name > small { flex: none; font-size: var(--text-2xs); color: var(--color-text-muted); }
 .cp-open-tab[data-preview] .cp-open-tab__text { font-style: italic; }
 .cp-open-tab__text { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-align: left; }
-.cp-open-tab__text[data-cut] { mask-image: linear-gradient(90deg, #000 calc(100% - 1.125rem), transparent); }
 .cp-app[data-mode][data-view] .cp-open-tab.cp-open-tab input.cp-open-tab__rename { box-sizing: border-box; width: 100%; height: 1.75rem; min-height: 0; padding: 0 0.5rem; border: var(--border-width) solid var(--color-border-strong); border-radius: 0.4375rem; background: var(--color-surface-sunken); color: var(--color-text); font: inherit; font-size: var(--text-sm); }
 .cp-open-tab:has(> .cp-open-tab__rename) > .cp-open-tab__close { display: none; }
 .cp-open-tab__draft { display: grid; flex: none; margin-left: 0.625rem; color: var(--color-text-muted); }

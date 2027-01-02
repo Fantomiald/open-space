@@ -7,7 +7,7 @@ use rune::{Cx, El, Tx, row};
 use snowkite_core::protocol::{ClientMessage, SimulatorAction};
 use snowkite_core::rules::simulator::session_of_simulator;
 use snowkite_core::state::Change;
-use snowkite_core::state::simulator;
+use snowkite_core::state::{simulator, workspace};
 
 use crate::screens::menus::Item;
 use crate::{Place, Snowkite};
@@ -18,6 +18,7 @@ mod film;
 mod film_tests;
 #[cfg(test)]
 mod handed_tests;
+pub(super) mod pointing;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -50,6 +51,7 @@ pub struct SimulatorEyes {
     players: BTreeMap<String, film::Player>,
     /// the films on their way to a message box, by device: leaving the panel does not stop one
     attaching: BTreeMap<String, film::Attaching>,
+    pointing: Option<pointing::Pointing>,
 }
 
 impl SimulatorEyes {
@@ -70,7 +72,10 @@ fn act(app: &mut Snowkite, id: &str, action: SimulatorAction, tx: &mut Tx) {
 }
 
 impl Place for SimulatorEyes {
-    fn changed(app: &mut Snowkite, change: &Change, _: &mut Tx) {
+    fn changed(app: &mut Snowkite, change: &Change, tx: &mut Tx) {
+        if matches!(change, Change::Workspace(workspace::Change::Pointed)) {
+            pointing::answered(app, tx);
+        }
         // read by the poll of the window that shows them, on its own clock
         if let Change::Simulator(simulator::Change::Elements(id)) = change
             && let Some(reading) = app.simulator_eyes.readings.get_mut(id)

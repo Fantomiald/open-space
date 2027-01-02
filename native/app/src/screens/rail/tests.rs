@@ -556,7 +556,7 @@ fn a_page_is_hidden_by_its_menu_and_shown_again_by_the_one_of_the_rail() {
 
     bench.menu_at(28.0, 850.0);
     bench.click("rail-pages");
-    assert_eq!(bench.names("menu-item-check-box").len(), 5, "{:?}", bench.tree());
+    assert_eq!(bench.names("menu-item-check-box").len(), 6, "{:?}", bench.tree());
     bench.click("rail-page-tools");
     assert_eq!(json!(bench.said()), hidden(&[]));
     assert!(bench.there("rail-page-mods"), "several may be ticked");

@@ -152,6 +152,17 @@ fn sorts_inside_each_section_by_tag_name_or_creation() {
     assert_eq!(order(ListSort::Name, &["a"]), "abdc");
 }
 
+/// sorts a section its own way, the others like the list
+#[test]
+fn sorts_a_section_its_own_way_and_the_others_like_the_list() {
+    let all = ["a", "b", "c", "d", "e"].map(|id| session(id, json!({ "name": id, "createdAt": id.as_bytes()[0] })));
+    let sections = sections(json!({ "sections": [{ "id": "one", "name": "One" }, { "id": "two", "name": "Two" }], "placed": { "a": "one", "b": "one", "c": "two", "d": "two" } }));
+    let own = HashMap::from([("one".to_owned(), ListSort::Name)]);
+    let options = ListOptions { sort: ListSort::Created, section_sorts: Some(&own), ..in_sections(&sections) };
+    let expected = [group("section:", &["e"]), group("section:one", &["a", "b"]), group("section:two", &["d", "c"])];
+    assert_eq!(keys(&list_groups(&all, &seen(&["a", "b", "c", "d", "e"]), &options)), expected);
+}
+
 /// sorts by tag in the order of the saved tags, then the other tags by name, then no tag
 #[test]
 fn sorts_by_tag_in_the_order_of_the_saved_tags() {

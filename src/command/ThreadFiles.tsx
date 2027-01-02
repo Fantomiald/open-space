@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { TEXT_EXTENSIONS, type SentFile, type UploadedFile } from '../../shared/protocol.ts';
+import type { SentFile, UploadedFile } from '../../shared/protocol.ts';
 import type { PostPage } from '../../shared/teams.ts';
 import { t } from '../i18n/index.ts';
 import { formatSize } from '../lib/format.ts';
 import { pageCopy } from '../state/feed.ts';
 import { fileUrl } from '../state/machines.ts';
 import { previewOf } from '../state/files.ts';
+import { readingOf } from '../state/reading.ts';
 import { AudioPlayer } from './AudioPlayer.tsx';
 import { DownloadIcon, ExternalLinkIcon, FileIcon, FileTextIcon, PlayIcon } from './Icons.tsx';
 import { pageTitle } from './PagesView.tsx';
@@ -40,9 +41,6 @@ export function UserFiles({ images, files, sessionId, onView }: { images: readon
   );
 }
 
-/** A text file bigger than this is only offered for download: the viewer would choke on it. */
-const MAX_READ_BYTES = 5_000_000;
-
 /** A file a session sent: a picture or a text to open in large, any other file to download (its own name kept). */
 function SentFileView({ file, onView, caption, sessionId }: { file: SentFile; onView: OnView; caption: string; sessionId: string }) {
   const words = t.session.feed.files;
@@ -51,10 +49,11 @@ function SentFileView({ file, onView, caption, sessionId }: { file: SentFile; on
   // older threads have no `video` mark: their stored name tells
   if (file.video || /\.(mp4|m4v|webm|mov)$/.test(file.stored)) return <SentVideo src={src} download={`${src}?name=${encodeURIComponent(file.title)}`} title={file.title} size={file.size} caption={caption} onView={onView} />;
   if (file.page) {
+    const copy = pageCopy({ bundle: file.bundle ?? null, stored: file.stored }, sessionId) ?? src;
     const download = `${src}?name=${encodeURIComponent(file.title)}`;
     return (
       <div className="cp-artifact">
-        <PagePreview src={src} title={file.title} onOpen={() => onView({ src, alt: file.title, caption: caption || file.title, kind: 'page', link: { href: download, label: words.download, download: file.title } })} />
+        <PagePreview src={copy} title={file.title} onOpen={() => onView({ src: copy, alt: file.title, caption: caption || file.title, kind: 'page', link: { href: download, label: words.download, download: file.title } })} />
         <p className="cp-artifact__bar">
           <span className="cp-artifact__title">{file.title}</span>
           <a className="cp-icon-button" href={download} download={file.title} aria-label={words.download} title={words.download}><DownloadIcon /></a>
@@ -70,9 +69,8 @@ function SentFileView({ file, onView, caption, sessionId }: { file: SentFile; on
     );
   }
   if (previewOf(file.stored) === 'audio') return <AudioPlayer src={src} download={`${src}?name=${encodeURIComponent(file.title)}`} title={file.title} size={file.size} />;
-  const extension = file.stored.split('.').pop() ?? '';
-  if (TEXT_EXTENSIONS.has(extension) && file.size <= MAX_READ_BYTES) {
-    const kind = extension === 'md' || extension === 'markdown' ? 'markdown' : 'text';
+  const kind = readingOf(file.title, file.size) ?? readingOf(file.stored, file.size);
+  if (kind) {
     const download = `${src}?name=${encodeURIComponent(file.title)}`;
     return (
       <button type="button" className="cp-file" title={words.read} onClick={() => onView({ src, alt: file.title, caption: caption || file.title, kind, link: { href: download, label: words.download, download: file.title } })}>
@@ -121,9 +119,7 @@ function UploadedFileView({ file, sessionId, onView }: { file: UploadedFile; ses
       </button>
     );
   }
-  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-  const readable = TEXT_EXTENSIONS.has(extension) && file.size <= MAX_READ_BYTES;
-  const kind = preview === 'pdf' ? 'pdf' : readable ? (extension === 'md' || extension === 'markdown' ? 'markdown' : 'text') : null;
+  const kind = readingOf(file.name, file.size);
   if (!kind) {
     return <a className="cp-file" href={download} download={file.name} title={words.download}><FileCard name={file.name} size={file.size} icon={<FileIcon />} download /></a>;
   }

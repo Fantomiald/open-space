@@ -56,5 +56,8 @@
   "t.common.notch.wantsSeveral": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots.",
   "t.common.notch.wantsLimit": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots.",
   "t.common.notch.wantsYou": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots.",
-  "t.common.notch.fiveHours": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots."
+  "t.common.notch.fiveHours": "L’encoche et la pastille n’existent que dans la fenêtre native, qui lit les mêmes mots.",
+  "t.swarm.atRest": "La page Swarm n’existe que dans la fenêtre native, qui lit les mêmes mots.",
+  "t.swarm.hideNames": "La page Swarm n’existe que dans la fenêtre native, qui lit les mêmes mots.",
+  "t.swarm.showNames": "La page Swarm n’existe que dans la fenêtre native, qui lit les mêmes mots."
 }

@@ -69,7 +69,7 @@ The key is kept in `mcp-key` under `OFFICE_DIR`.
 | `save_tag_rule` | Session, external | Makes a rule or replaces one (`id`, a PR status row too): `when` (all must hold: `repo`, `text`, `pr`, `run`) and `actions` (`add`, `remove` a tag, `section`), `on`, `position`. A new tag joins your tags. |
 | `delete_tag_rule` | Session, external | Deletes a rule or a PR status row. The tags and sections it gave stay. |
 | `move_tag_rule` | Session, external | Moves a rule (or a row within its group) to `position`: the highest rule wins the section. |
-| `set_status_rules` | Session, external | Makes the PR status group (open to main or master: To MEP, to staging: To staging, merged: Done, no PR: In progress), or changes it: `on`, `repos`, `sections` (also file into a section of the same name), `reset`, `delete`. |
+| `set_status_rules` | Session, external | Makes the PR status group (open to main or master: To MEP, to staging: To staging, in production (its code is in main or master): Done, no PR: In progress), or changes it: `on`, `repos`, `sections` (also file into a section of the same name), `reset`, `delete`. |
 | `rename_tag` | Session, external | Renames a tag everywhere: sessions, pipeline runs, your saved tags and the sections filed by tag. |
 | `tune_session` | Session, external | Changes a session's `model`, `effort` or `permissionMode`. From a session, only one it started with `create_session`, and the permission mode only goes down. |
 | `duplicate_session` | Session, external | Copies a session's conversation into a new session. From a session, only one it started with `create_session`. |
