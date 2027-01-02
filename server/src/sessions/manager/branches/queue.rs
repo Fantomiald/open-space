@@ -112,7 +112,10 @@ impl SessionManager {
         if !self.can_check(main_root) {
             return Err(st().worktree.no_check.to_owned());
         }
-        put_back_left(Path::new(&worktree.root), &worktree.branch).await.map_err(|error| error.0)?;
+        // preparing: a rebase of a place just left is still running, it is not one left behind
+        if !session.is_preparing() {
+            put_back_left(Path::new(&worktree.root), &worktree.branch).await.map_err(|error| error.0)?;
+        }
         let status = branch_status(Path::new(&worktree.root), &worktree.base).await.map_err(|error| error.0)?;
         // read again: another click (another tab) may have asked meanwhile, or it was switched off
         let now = self.may_queue(&session)?;

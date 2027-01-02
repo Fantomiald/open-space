@@ -863,3 +863,29 @@ async fn try_again_puts_back_the_rebase_a_killed_server_left() {
     })
     .await;
 }
+
+/// The rebase of a branch that was left goes on to its end: a new press must not take it for one a killed server left.
+#[cfg(unix)]
+#[tokio::test]
+async fn pressed_again_while_the_rebase_of_a_left_place_runs_it_is_not_cut() {
+    local(async {
+        let project = project().await;
+        let id = project.done("Ada", 0, &[("one.ts", "1\n")]).await;
+        commit(&project.repo, "other.ts", "by hand\n");
+        // the rebase stays in its checkout while `hold` is there
+        let base = project.world.base.display().to_string();
+        write(project.repo.join(".git/info/attributes"), "other.ts filter=slow\n");
+        git(&project.repo, &["config", "filter.slow.smudge", &format!("touch '{base}/smudging'; while [ -f '{base}/hold' ]; do sleep 0.02; done; cat")]);
+        git(&project.repo, &["config", "filter.slow.clean", "cat"]);
+        project.hold();
+        project.queue(&id).await;
+        until("the rebase", || project.world.base.join("smudging").exists()).await;
+        project.server.manager.leave_queue(&id).expect("left");
+        project.queue(&id).await;
+        project.let_go();
+        project.server.merged(&id).await;
+        assert_eq!(project.main(), ["init", "change other.ts", "change one.ts"]);
+        project.server.stop().await;
+    })
+    .await;
+}
